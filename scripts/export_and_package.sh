@@ -24,7 +24,7 @@ PCK="$TEMP_DIR/exported.pck"
 PROJECT_DIR="$(cd "$PROJECT_DIR" && pwd)"
 
 printf 'Exporting project pack with preset: %s\n' "$PRESET_NAME"
-"$GODOT_EDITOR" --headless --path "$PROJECT_DIR" --export-pack "$PRESET_NAME" "$PCK"
+"$GODOT_EDITOR" --no-window --path "$PROJECT_DIR" --export-pack "$PRESET_NAME" "$PCK"
 [[ -f "$PCK" && -s "$PCK" ]] || fail "Godot did not create a non-empty PCK at: $PCK"
 
 GODOT_XEX="$GODOT_XEX" GODOT_PCK="$PCK" bash "$ROOT_DIR/scripts/package_game.sh" "$OUT_DIR"
