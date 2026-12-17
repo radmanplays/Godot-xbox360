@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.0-experimental — 17 December 2026
+
+- Added `scripts/export_and_package.sh`, which uses Godot 3.5's documented `--export-pack` CLI option with an existing project export preset, then bundles the resulting PCK beside the built Xbox 360 runtime.
+- Added a mock-editor integration test covering command arguments, output filenames, packaging and temporary-directory cleanup; wired it into the standard host test command.
+- Added a GitHub Actions workflow to run host checks on pushes, pull requests and manual dispatch.
+- Updated the build script to invoke the packager through Bash, and clarified script invocation and the distinction between PCK automation and native editor export-platform support.
+- Not validated: a Godot PowerPC cross-build, XEX generation from the full engine, console/emulator execution, PCK path lookup on target, or physical-console rendering/audio/input.
+
 ## 0.5.1-experimental — 1 December 2026
 
 - Optimized the software 3D triangle inner loop with incremental edge and barycentric stepping plus shared perspective reciprocals, removing repeated edge equations and per-channel perspective divisions.
