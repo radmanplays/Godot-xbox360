@@ -240,9 +240,10 @@ class PortTests(unittest.TestCase):
         self.assertNotIn("texture_owner.getornull", header)
         self.assertNotIn("const DummyTexture", header)
 
-    def test_unix_driver_subsystem_is_enabled_for_os_unix(self):
+    def test_os_unix_compile_paths_are_enabled(self):
         detector = (PORT / "detect.py").read_text(encoding="utf-8")
-        self.assertIn('env["unix_enabled"] = True', detector)
+        self.assertIn('"UNIX_ENABLED"', detector)
+        self.assertIn('class OS_Xbox360 : public OS_Unix', (PORT / "os_xbox360.h").read_text(encoding="utf-8"))
 
     def test_audio_worker_is_stopped_during_os_finalize(self):
         source = (PORT / "os_xbox360.cpp").read_text(encoding="utf-8")
