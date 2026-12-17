@@ -67,6 +67,15 @@ jobs:
             bash tools/toolchain/build.sh
           "$XSDK_TOOLCHAIN/bin/powerpc-xsdk-elf-gcc" -dumpmachine | grep -Fx powerpc-xsdk-elf
 
+      - name: Save xsdk PowerPC toolchain cache
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            /tmp/xsdk-gcc
+            /tmp/xsdk-gcc-work
+          key: xsdk-toolchain-${{ runner.os }}-${{ env.XSDK_COMMIT }}-gcc15.3-newlib4.6-v1
+
+
       - name: Build xsdk runtime library and packaging tools
         run: |
           cd "$XSDK_ROOT"

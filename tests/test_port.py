@@ -44,8 +44,15 @@ class PortTests(unittest.TestCase):
             self.assertFalse(detector._has_xsdk_target(str(compiler)))
             self.assertFalse(detector._has_xsdk_target(str(Path(temp_dir) / "missing")))
 
+    def test_platform_config_provides_libc_headers_without_gles(self):
+        config = (PORT / "platform_config.h").read_text(encoding="utf-8")
+        self.assertIn("#include <alloca.h>", config)
+        self.assertIn("#include <malloc.h>", config)
+        self.assertNotIn("GLES2_INCLUDE_H", config)
+        self.assertNotIn("GLES3_INCLUDE_H", config)
+
     def test_platform_has_entry_os_audio_and_scons(self):
-        for name in ("godot_xbox360.cpp", "os_xbox360.h", "os_xbox360.cpp", "audio_driver_xsdk.h", "audio_driver_xsdk.cpp", "rasterizer_xbox360.h", "rasterizer_xbox360.cpp", "software_canvas.h", "SCsub", "logo.svg", "logo.png"):
+        for name in ("godot_xbox360.cpp", "os_xbox360.h", "os_xbox360.cpp", "audio_driver_xsdk.h", "audio_driver_xsdk.cpp", "rasterizer_xbox360.h", "rasterizer_xbox360.cpp", "software_canvas.h", "SCsub", "logo.svg", "logo.png", "platform_config.h"):
             self.assertTrue((PORT / name).is_file(), name)
         self.assertTrue((PORT / "timer_helpers.h").is_file())
         self.assertEqual((PORT / "logo.png").read_bytes()[:8], bytes((137, 80, 78, 71, 13, 10, 26, 10)))
