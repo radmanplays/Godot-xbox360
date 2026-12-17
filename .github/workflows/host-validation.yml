@@ -31,4 +31,4 @@ jobs:
           sudo apt-get install --yes g++
 
       - name: Run host regression suite
-        run: ./scripts/run_host_tests.sh
+        run: bash scripts/run_host_tests.sh
