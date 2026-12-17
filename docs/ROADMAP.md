@@ -12,7 +12,7 @@
 - [x] xsdk 48 kHz audio output driver and host-side sample conversion tests.
 - [x] SCons compiler/linker configuration and XEX packaging action.
 - [x] Default exported-PCK boot argument and sidecar title packaging helper.
-- [ ] Clean cross-build against the pinned source with the real toolchain.
+- [ ] Clean cross-build against the pinned source with the real toolchain (automated in `.github/workflows/powerpc-build.yml`; requires a green run).
 - [ ] Run a simple `.pck` project on console and validate resource discovery.
 
 ## Stage 2 — platform services
