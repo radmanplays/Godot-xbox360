@@ -68,6 +68,10 @@ This is enough to attempt simple 2D and basic 3D scenes, not enough to claim bro
 
 `scripts/export_and_package.sh` automates the supported part of the current workflow: it invokes a Godot 3.5 editor with `--no-window --path <project> --export-pack <existing-preset> <temporary.pck>`, checks that a non-empty pack was created, then copies that pack beside the already-built `godot_xbox360.xex`. It accepts `GODOT_EDITOR` and `GODOT_XEX` overrides. It does **not** register an Xbox 360 `EditorExportPlatform`, create an Xbox export preset, build an XEX, or prove that `game:\\godot_xbox360.pck` resolves on a console. An actual editor integration would require the Godot editor build (`tools=True`) and an export-platform implementation in the matching Godot 3.5.3 editor source; the runtime target currently disables tools.
 
+## PowerPC build automation
+
+`.github/workflows/powerpc-build.yml` now defines a reproducible build attempt using xsdk commit `9e6de98f6b5d737bce0fecd2864edae94bdd2637` and Godot commit `6c814135b69d4e703956bacc2073b4b179ff5a00`. It follows xsdk's documented sequence: build its patched PowerPC GCC/binutils/newlib toolchain, build `libxsdk.a`, install this platform overlay into the exact Godot source revision, then run the SCons engine build. If successful, the XEX is uploaded as a short-lived CI artifact. This is build automation, not yet a passing cross-build: the job must complete successfully and the produced XEX still needs a console run.
+
 ## Remaining blockers
 
 1. Run a clean Godot 3.5.3 cross-build with the real `powerpc-xsdk-elf` toolchain and resolve compiler, libc, threading or linker gaps.
@@ -91,4 +95,4 @@ This is enough to attempt simple 2D and basic 3D scenes, not enough to claim bro
 
 A separate host-only 1280×720 perspective-textured-quad microbenchmark is included at `tests/bench_software_3d.cpp`; on the host used for this package, the earlier 0.5.0 rasterizer measured about 30–31 FPS and the optimized 0.5.1 rasterizer about 48–55 FPS on that synthetic test (about 40% lower frame time). These figures are not a Godot frame rate and must not be interpreted as Xbox 360 performance.
 
-Not performed: the Godot PowerPC cross-build, XEX generation from the Godot engine, emulator execution or physical-console testing. This environment does not include xsdk, the PowerPC toolchain, SCons or the target hardware. The package does not claim that those steps have passed.
+Not performed locally: the Godot PowerPC cross-build, XEX generation from the engine, emulator execution or physical-console testing. The new CI workflow is intended to perform the first two steps in a reproducible runner; until that workflow passes, neither should be described as verified. No console or emulator test is available in this environment.
