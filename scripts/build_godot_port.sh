@@ -39,6 +39,6 @@ echo "Built runtime XEX: $ROOT_DIR/godot-port/godot_xbox360.xex"
 if [[ -n "${GODOT_PCK:-}" ]]; then
   GODOT_XEX="$ROOT_DIR/godot-port/godot_xbox360.xex" \
     GODOT_PCK="$GODOT_PCK" \
-    "$ROOT_DIR/scripts/package_game.sh" "$ROOT_DIR/dist"
+    bash "$ROOT_DIR/scripts/package_game.sh" "$ROOT_DIR/dist"
 fi
 echo "NOTICE: This build uses experimental CPU 2D and basic 3D renderers; Xenos-accelerated draws, viewport targets, shaders and many CanvasItem/3D features are unsupported."
