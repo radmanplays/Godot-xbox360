@@ -48,7 +48,7 @@ class ExportWorkflowTests(unittest.TestCase):
             exported_args = arguments_log.read_text(encoding="utf-8").splitlines()
             self.assertEqual(
                 exported_args[:5],
-                ["--headless", "--path", str(project), "--export-pack", "Linux/X11"],
+                ["--no-window", "--path", str(project), "--export-pack", "Linux/X11"],
             )
             self.assertTrue(exported_args[-1].endswith(".pck"))
             self.assertFalse(any(output.glob(".godot-pck-export.*")))
