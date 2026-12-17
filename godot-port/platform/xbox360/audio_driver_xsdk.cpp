@@ -54,7 +54,8 @@ Error AudioDriverXsdk::init() {
         return ERR_OUT_OF_MEMORY;
     }
     memset(samples, 0, sizeof(int32_t) * XSDK_AUDIO_FRAME_SAMPLES * channels);
-    if (thread.start(AudioDriverXsdk::thread_func, this) != OK) {
+    thread.start(AudioDriverXsdk::thread_func, this);
+    if (!thread.is_started()) {
         xsdk_audio_close();
         audio_opened = false;
         memdelete_arr(samples);

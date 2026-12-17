@@ -253,11 +253,15 @@ class PortTests(unittest.TestCase):
         self.assertIn('"UNIX_ENABLED"', detector)
         self.assertIn('class OS_Xbox360 : public OS_Unix', (PORT / "os_xbox360.h").read_text(encoding="utf-8"))
 
-    def test_audio_worker_is_stopped_during_os_finalize(self):
-        source = (PORT / "os_xbox360.cpp").read_text(encoding="utf-8")
-        finalize = source.split("void OS_Xbox360::finalize()", 1)[1].split("void OS_Xbox360::finalize_core()", 1)[0]
-        self.assertIn("AudioDriverManager::finish();", finalize)
-        self.assertLess(finalize.index("AudioDriverManager::finish();"), finalize.index("visual_server->finish();"))
+    def test_audio_worker_is_stopped_by_audio_server_before_os_finalize(self):
+        os_source = (PORT / "os_xbox360.cpp").read_text(encoding="utf-8")
+        finalize = os_source.split("void OS_Xbox360::finalize()", 1)[1].split("void OS_Xbox360::finalize_core()", 1)[0]
+        self.assertNotIn("AudioDriverManager::finish();", finalize)
+        self.assertIn("Main::cleanup() calls AudioServer::finish()", finalize)
+        driver = (PORT / "audio_driver_xsdk.cpp").read_text(encoding="utf-8")
+        self.assertIn("thread.start(AudioDriverXsdk::thread_func, this);", driver)
+        self.assertIn("if (!thread.is_started())", driver)
+        self.assertIn("thread.wait_to_finish();", driver)
 
     def test_display_initialization_failure_is_propagated(self):
         source = (PORT / "os_xbox360.cpp").read_text(encoding="utf-8")

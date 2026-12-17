@@ -130,10 +130,9 @@ Error OS_Xbox360::initialize(const VideoMode &p_desired, int p_video_driver, int
 }
 
 void OS_Xbox360::finalize() {
-    /* Stop the audio feeder before tearing down the services it can call.
-     * AudioDriverXsdk owns a worker thread and must not be left running while
-     * Main::cleanup() proceeds to release engine singletons. */
-    AudioDriverManager::finish();
+    /* Main::cleanup() calls AudioServer::finish() before OS::finalize().
+     * That finishes each registered AudioDriverXsdk and joins its worker
+     * thread before the platform services below are released. */
     if (main_loop) {
         memdelete(main_loop);
         main_loop = nullptr;
