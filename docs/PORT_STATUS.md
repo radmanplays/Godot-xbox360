@@ -55,7 +55,7 @@ This is enough to attempt simple 2D and basic 3D scenes, not enough to claim bro
 
 ## Platform files
 
-- `platform_config.h`: supplies the libc compatibility headers needed by Godot core; no GLES headers are defined because rendering is CPU-based.
+- `platform_config.h`: supplies the libc compatibility headers needed by Godot core and maps `lstat` to `stat` because FATX does not expose POSIX symbolic links; no GLES headers are defined because rendering is CPU-based.
 - `detect.py`: enables the graphical platform when xsdk and the PowerPC toolchain exist; configures the cross-compiler, enables Godot 3D code and avoids Godot's dedicated-server build define.
 - `SCsub`: builds the engine executable and packages an XEX using xsdk's `elf2xex.py`.
 - `godot_xbox360.cpp`: Godot process entry point and default sidecar PCK boot argument.

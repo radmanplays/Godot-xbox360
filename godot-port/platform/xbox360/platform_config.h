@@ -30,6 +30,13 @@
 
 #include <alloca.h>
 #include <malloc.h>
+#include <sys/stat.h>
+
+// FATX does not provide POSIX symbolic links. Godot's Unix directory driver
+// uses lstat() to detect them, so stat() is an equivalent fallback here.
+#ifndef lstat
+#define lstat stat
+#endif
 
 // The Xbox 360 port uses a CPU rasterizer, so it intentionally defines no
 // GLES2_INCLUDE_H or GLES3_INCLUDE_H override.

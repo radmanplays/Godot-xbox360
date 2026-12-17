@@ -48,6 +48,8 @@ class PortTests(unittest.TestCase):
         config = (PORT / "platform_config.h").read_text(encoding="utf-8")
         self.assertIn("#include <alloca.h>", config)
         self.assertIn("#include <malloc.h>", config)
+        self.assertIn("#include <sys/stat.h>", config)
+        self.assertIn("#define lstat stat", config)
         self.assertNotIn("#define GLES2_INCLUDE_H", config)
         self.assertNotIn("#define GLES3_INCLUDE_H", config)
 
