@@ -27,6 +27,6 @@ printf 'Exporting project pack with preset: %s\n' "$PRESET_NAME"
 "$GODOT_EDITOR" --headless --path "$PROJECT_DIR" --export-pack "$PRESET_NAME" "$PCK"
 [[ -f "$PCK" && -s "$PCK" ]] || fail "Godot did not create a non-empty PCK at: $PCK"
 
-GODOT_XEX="$GODOT_XEX" GODOT_PCK="$PCK" "$ROOT_DIR/scripts/package_game.sh" "$OUT_DIR"
+GODOT_XEX="$GODOT_XEX" GODOT_PCK="$PCK" bash "$ROOT_DIR/scripts/package_game.sh" "$OUT_DIR"
 printf 'Ready for console transfer: %s/godot_xbox360.xex and %s/godot_xbox360.pck\n' "$OUT_DIR" "$OUT_DIR"
 printf 'Note: this exports the PCK using an existing Godot 3.5 editor preset; it does not add a native Xbox 360 preset to the editor.\n'
