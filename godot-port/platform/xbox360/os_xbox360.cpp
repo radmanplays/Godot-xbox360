@@ -1,0 +1,432 @@
+/**************************************************************************/
+/*  os_xbox360.cpp                                                        */
+/**************************************************************************/
+/* Godot Engine - Xbox 360 xsdk platform OS implementation.               */
+/* Copyright (c) 2014-present Godot Engine contributors.                  */
+/* This file is distributed under the MIT license; see LICENSE.           */
+/**************************************************************************/
+
+#include "os_xbox360.h"
+
+#include "core/print_string.h"
+#include "rasterizer_xbox360.h"
+#include "main/main.h"
+#include "servers/audio_server.h"
+#include "servers/visual/visual_server_raster.h"
+#include "xsdk/kernel.h"
+#include "xsdk/gpu.h"
+#include "xsdk/log.h"
+
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+#include "audio_driver_xsdk.h"
+#include "audio_frame_converter.h"
+#include "timer_helpers.h"
+#include "core/os/input_event.h"
+
+static const uint64_t WINDOWS_TO_UNIX_EPOCH_100NS = 116444736000000000ULL;
+static AudioDriverXsdk xbox360_audio_driver;
+
+static int32_t get_console_bias_west_minutes(bool *r_is_daylight = nullptr) {
+    TIME_ZONE_INFORMATION info;
+    memset(&info, 0, sizeof(info));
+    const uint32_t zone_id = GetTimeZoneInformation(&info);
+    if (r_is_daylight) *r_is_daylight = xbox360_zone_is_daylight(zone_id);
+    return xbox360_effective_windows_bias(info.bias, info.standard_bias,
+            info.daylight_bias, zone_id);
+}
+static bool xbox360_audio_registered = false;
+
+struct Xbox360ButtonMapping {
+    uint16_t xsdk_mask;
+    int godot_button;
+};
+
+static const Xbox360ButtonMapping BUTTON_MAP[] = {
+    { INPUT_GAMEPAD_A, JOY_XBOX_A },
+    { INPUT_GAMEPAD_B, JOY_XBOX_B },
+    { INPUT_GAMEPAD_X, JOY_XBOX_X },
+    { INPUT_GAMEPAD_Y, JOY_XBOX_Y },
+    { INPUT_GAMEPAD_LEFT_SHOULDER, JOY_L },
+    { INPUT_GAMEPAD_RIGHT_SHOULDER, JOY_R },
+    { INPUT_GAMEPAD_LEFT_THUMB, JOY_L3 },
+    { INPUT_GAMEPAD_RIGHT_THUMB, JOY_R3 },
+    { INPUT_GAMEPAD_BACK, JOY_SELECT },
+    { INPUT_GAMEPAD_START, JOY_START },
+    { INPUT_GAMEPAD_DPAD_UP, JOY_DPAD_UP },
+    { INPUT_GAMEPAD_DPAD_DOWN, JOY_DPAD_DOWN },
+    { INPUT_GAMEPAD_DPAD_LEFT, JOY_DPAD_LEFT },
+    { INPUT_GAMEPAD_DPAD_RIGHT, JOY_DPAD_RIGHT },
+    { INPUT_GAMEPAD_GUIDE, JOY_GUIDE },
+};
+
+OS_Xbox360::OS_Xbox360() {
+    visual_server = nullptr;
+    main_loop = nullptr;
+    input = nullptr;
+    force_quit = false;
+    controller_connected = false;
+    last_buttons = 0;
+    ticks_start_100ns = 0;
+    gpu_ticks_active = false;
+    gpu_ticks_start = 0;
+    gpu_ticks_offset_usec = 0;
+    gpu_ticks_last_usec = 0;
+    for (int i = 0; i < 6; i++) last_axes[i] = 0.0f;
+
+    video_mode = VideoMode(1280, 720, true, false);
+    if (!xbox360_audio_registered) {
+        AudioDriverManager::add_driver(&xbox360_audio_driver);
+        xbox360_audio_registered = true;
+    }
+}
+
+OS_Xbox360::~OS_Xbox360() {
+}
+
+void OS_Xbox360::initialize_core() {
+    /* Keep the common Unix services (thread setup, file access, clock setup
+     * and optional networking registration) in the base implementation. */
+    OS_Unix::initialize_core();
+    ticks_mutex.lock();
+    KeQuerySystemTime(&ticks_start_100ns);
+    gpu_ticks_active = false;
+    gpu_ticks_start = 0;
+    gpu_ticks_offset_usec = 0;
+    gpu_ticks_last_usec = 0;
+    ticks_mutex.unlock();
+}
+
+Error OS_Xbox360::initialize(const VideoMode &p_desired, int p_video_driver, int p_audio_driver) {
+    video_mode = p_desired;
+    video_mode.width = 1280;
+    video_mode.height = 720;
+    video_mode.fullscreen = true;
+    main_loop = nullptr;
+    force_quit = false;
+
+    // The restricted software 2D/3D renderer uses xsdk presentation.
+    RasterizerXbox360::make_current();
+    visual_server = memnew(VisualServerRaster);
+    visual_server->init();
+    if (!RasterizerXbox360::is_gpu_ready()) {
+        xsdk_log_write("godot: visual server initialized without a ready display backend");
+        visual_server->finish();
+        memdelete(visual_server);
+        visual_server = nullptr;
+        return ERR_CANT_CREATE;
+    }
+
+    input = memnew(InputDefault);
+    /* The controller is announced only after XamInputGetState succeeds. This
+     * avoids exposing a phantom connected pad when the console has none. */
+    controller_connected = false;
+
+    AudioDriverManager::initialize(p_audio_driver);
+    (void)p_video_driver;
+    return OK;
+}
+
+void OS_Xbox360::finalize() {
+    /* Stop the audio feeder before tearing down the services it can call.
+     * AudioDriverXsdk owns a worker thread and must not be left running while
+     * Main::cleanup() proceeds to release engine singletons. */
+    AudioDriverManager::finish();
+    if (main_loop) {
+        memdelete(main_loop);
+        main_loop = nullptr;
+    }
+    if (visual_server) {
+        visual_server->finish();
+        memdelete(visual_server);
+        visual_server = nullptr;
+    }
+    if (input) {
+        memdelete(input);
+        input = nullptr;
+    }
+}
+
+void OS_Xbox360::finalize_core() {
+    OS_Unix::finalize_core();
+}
+
+void OS_Xbox360::set_main_loop(MainLoop *p_main_loop) {
+    main_loop = p_main_loop;
+    if (input) input->set_main_loop(p_main_loop);
+}
+
+void OS_Xbox360::delete_main_loop() {
+    if (main_loop) {
+        memdelete(main_loop);
+        main_loop = nullptr;
+    }
+}
+
+void OS_Xbox360::send_button(int p_button, bool p_pressed) {
+    if (!input) return;
+    Ref<InputEventJoypadButton> event = memnew(InputEventJoypadButton);
+    event->set_device(0);
+    event->set_button_index(p_button);
+    event->set_pressed(p_pressed);
+    event->set_pressure(p_pressed ? 1.0f : 0.0f);
+    input->parse_input_event(event);
+}
+
+void OS_Xbox360::send_axis(int p_axis, float p_value) {
+    if (!input) return;
+    Ref<InputEventJoypadMotion> event = memnew(InputEventJoypadMotion);
+    event->set_device(0);
+    event->set_axis(p_axis);
+    event->set_axis_value(p_value);
+    input->parse_input_event(event);
+}
+
+void OS_Xbox360::release_controller_state() {
+    for (unsigned int i = 0; i < sizeof(BUTTON_MAP) / sizeof(BUTTON_MAP[0]); i++) {
+        if (last_buttons & BUTTON_MAP[i].xsdk_mask) {
+            send_button(BUTTON_MAP[i].godot_button, false);
+        }
+    }
+    for (int i = 0; i < 6; i++) {
+        if (last_axes[i] != 0.0f) send_axis(i < 4 ? i : i + 2, 0.0f);
+        last_axes[i] = 0.0f;
+    }
+    last_buttons = 0;
+}
+
+void OS_Xbox360::poll_controller() {
+    if (!input) return;
+    INPUT_STATE state;
+    memset(&state, 0, sizeof(state));
+    const uint32_t result = XamInputGetState(0, 0, &state);
+    if (result != ERROR_SUCCESS) {
+        if (controller_connected) {
+            release_controller_state();
+            input->joy_connection_changed(0, false, "Xbox 360 Controller", "xbox360-xsdk");
+            controller_connected = false;
+        }
+        return;
+    }
+
+    if (!controller_connected) {
+        input->joy_connection_changed(0, true, "Xbox 360 Controller", "xbox360-xsdk");
+        controller_connected = true;
+    }
+
+    const uint16_t buttons = state.gamepad.buttons;
+    for (unsigned int i = 0; i < sizeof(BUTTON_MAP) / sizeof(BUTTON_MAP[0]); i++) {
+        const bool was_pressed = (last_buttons & BUTTON_MAP[i].xsdk_mask) != 0;
+        const bool is_pressed = (buttons & BUTTON_MAP[i].xsdk_mask) != 0;
+        if (was_pressed != is_pressed) send_button(BUTTON_MAP[i].godot_button, is_pressed);
+    }
+    last_buttons = buttons;
+
+    const float axes[6] = {
+        xbox360_stick_axis_to_godot(state.gamepad.thumb_lx, false),
+        xbox360_stick_axis_to_godot(state.gamepad.thumb_ly, true),
+        xbox360_stick_axis_to_godot(state.gamepad.thumb_rx, false),
+        xbox360_stick_axis_to_godot(state.gamepad.thumb_ry, true),
+        xbox360_trigger_to_float(state.gamepad.left_trigger),
+        xbox360_trigger_to_float(state.gamepad.right_trigger),
+    };
+    const int godot_axes[6] = { JOY_AXIS_0, JOY_AXIS_1, JOY_AXIS_2, JOY_AXIS_3, JOY_AXIS_6, JOY_AXIS_7 };
+    for (int i = 0; i < 6; i++) {
+        if (axes[i] - last_axes[i] > 0.003f || last_axes[i] - axes[i] > 0.003f) {
+            send_axis(godot_axes[i], axes[i]);
+            last_axes[i] = axes[i];
+        }
+    }
+
+    // Start + Back is reserved as a deliberate exit chord for the runtime shell.
+    // Both buttons are still emitted to Godot before the loop exits.
+    if ((buttons & (INPUT_GAMEPAD_START | INPUT_GAMEPAD_BACK)) ==
+            (INPUT_GAMEPAD_START | INPUT_GAMEPAD_BACK)) {
+        force_quit = true;
+    }
+}
+
+void OS_Xbox360::run() {
+    if (!main_loop) return;
+    force_quit = false;
+    main_loop->init();
+    while (!force_quit) {
+        poll_controller();
+        if (Main::iteration()) break;
+    }
+    main_loop->finish();
+}
+
+void OS_Xbox360::alert(const String &p_alert, const String &p_title) {
+    xsdk_log_write("Godot alert [%s]: %s", p_title.utf8().get_data(), p_alert.utf8().get_data());
+}
+
+String OS_Xbox360::get_stdin_string(bool p_block) {
+    (void)p_block;
+    return String();
+}
+
+Point2 OS_Xbox360::get_mouse_position() const { return Point2(); }
+int OS_Xbox360::get_mouse_button_state() const { return 0; }
+void OS_Xbox360::set_window_title(const String &p_title) { (void)p_title; }
+
+void OS_Xbox360::set_video_mode(const VideoMode &p_video_mode, int p_screen) {
+    (void)p_screen;
+    video_mode = p_video_mode;
+    video_mode.width = 1280;
+    video_mode.height = 720;
+    video_mode.fullscreen = true;
+}
+
+OS::VideoMode OS_Xbox360::get_video_mode(int p_screen) const {
+    (void)p_screen;
+    return video_mode;
+}
+
+void OS_Xbox360::get_fullscreen_mode_list(List<VideoMode> *p_list, int p_screen) const {
+    (void)p_screen;
+    p_list->push_back(video_mode);
+}
+
+int OS_Xbox360::get_video_driver_count() const { return 1; }
+const char *OS_Xbox360::get_video_driver_name(int p_driver) const { (void)p_driver; return "xsdk software 2D/3D (limited)"; }
+int OS_Xbox360::get_current_video_driver() const { return 0; }
+int OS_Xbox360::get_audio_driver_count() const { return AudioDriverManager::get_driver_count(); }
+const char *OS_Xbox360::get_audio_driver_name(int p_driver) const {
+    AudioDriver *driver = AudioDriverManager::get_driver(p_driver);
+    return driver ? driver->get_name() : "Unknown";
+}
+Size2 OS_Xbox360::get_window_size() const { return Size2(video_mode.width, video_mode.height); }
+
+Error OS_Xbox360::execute(const String &p_path, const List<String> &p_arguments, bool p_blocking,
+        ProcessID *r_child_id, String *r_pipe, int *r_exitcode, bool read_stderr,
+        Mutex *p_pipe_mutex, bool p_open_console) {
+    (void)p_path; (void)p_arguments; (void)p_blocking; (void)r_child_id;
+    (void)r_pipe; (void)r_exitcode; (void)read_stderr; (void)p_pipe_mutex; (void)p_open_console;
+    return ERR_UNAVAILABLE;
+}
+
+Error OS_Xbox360::kill(const ProcessID &p_pid) { (void)p_pid; return ERR_UNAVAILABLE; }
+bool OS_Xbox360::is_process_running(const ProcessID &p_pid) const { (void)p_pid; return false; }
+bool OS_Xbox360::has_environment(const String &p_var) const { return getenv(p_var.utf8().get_data()) != nullptr; }
+String OS_Xbox360::get_environment(const String &p_var) const {
+    const char *value = getenv(p_var.utf8().get_data());
+    return value ? String(value) : String();
+}
+bool OS_Xbox360::set_environment(const String &p_var, const String &p_value) const {
+    return setenv(p_var.utf8().get_data(), p_value.utf8().get_data(), 1) == 0;
+}
+
+String OS_Xbox360::get_name() const { return "Xbox 360 (xsdk)"; }
+MainLoop *OS_Xbox360::get_main_loop() const { return main_loop; }
+
+OS::Date OS_Xbox360::get_date(bool p_utc) const {
+    int64_t adjusted_time = (int64_t)get_unix_time();
+    bool is_daylight = false;
+    if (!p_utc) {
+        adjusted_time += xbox360_windows_bias_to_local_seconds(
+                get_console_bias_west_minutes(&is_daylight));
+    }
+    const time_t now = (time_t)adjusted_time;
+    struct tm parts;
+    gmtime_r(&now, &parts);
+    Date value;
+    value.year = 1900 + parts.tm_year;
+    value.month = (Month)(parts.tm_mon + 1);
+    value.day = parts.tm_mday;
+    value.weekday = (Weekday)parts.tm_wday;
+    /* gmtime_r always reports tm_isdst == 0; XAM's zone ID is the source
+     * of truth for the console's current daylight-saving state. */
+    value.dst = is_daylight;
+    return value;
+}
+
+OS::Time OS_Xbox360::get_time(bool p_utc) const {
+    int64_t adjusted_time = (int64_t)get_unix_time();
+    if (!p_utc) adjusted_time += xbox360_windows_bias_to_local_seconds(get_console_bias_west_minutes());
+    const time_t now = (time_t)adjusted_time;
+    struct tm parts;
+    gmtime_r(&now, &parts);
+    Time value;
+    value.hour = parts.tm_hour;
+    value.min = parts.tm_min;
+    value.sec = parts.tm_sec;
+    return value;
+}
+
+OS::TimeZoneInfo OS_Xbox360::get_time_zone_info() const {
+    TimeZoneInfo value;
+    value.bias = xbox360_windows_bias_to_godot(get_console_bias_west_minutes());
+    value.name = "Console";
+    return value;
+}
+
+uint64_t OS_Xbox360::get_unix_time() const {
+    uint64_t system_time = 0;
+    KeQuerySystemTime(&system_time);
+    return system_time > WINDOWS_TO_UNIX_EPOCH_100NS ?
+            (system_time - WINDOWS_TO_UNIX_EPOCH_100NS) / 10000000ULL : 0;
+}
+
+uint64_t OS_Xbox360::get_system_time_secs() const { return get_unix_time(); }
+uint64_t OS_Xbox360::get_system_time_msecs() const {
+    uint64_t system_time = 0;
+    KeQuerySystemTime(&system_time);
+    return system_time > WINDOWS_TO_UNIX_EPOCH_100NS ?
+            (system_time - WINDOWS_TO_UNIX_EPOCH_100NS) / 10000ULL : 0;
+}
+
+double OS_Xbox360::get_subsecond_unix_time() const {
+    uint64_t system_time = 0;
+    KeQuerySystemTime(&system_time);
+    if (system_time <= WINDOWS_TO_UNIX_EPOCH_100NS) return 0.0;
+    return (double)(system_time - WINDOWS_TO_UNIX_EPOCH_100NS) / 10000000.0;
+}
+
+void OS_Xbox360::delay_usec(uint32_t p_usec) const {
+    if (p_usec == 0) return;
+    const int64_t interval = -(int64_t)p_usec * 10;
+    KeDelayExecutionThread(USER_MODE, 0, &interval);
+}
+
+uint64_t OS_Xbox360::get_ticks_usec() const {
+    uint64_t system_time = 0;
+    KeQuerySystemTime(&system_time);
+    const uint64_t system_elapsed = system_time >= ticks_start_100ns ?
+            (system_time - ticks_start_100ns) / 10ULL : 0ULL;
+
+    /* The xsdk GPU clock is monotonic and has a documented rate. Bridge its
+     * reset-at-gpu-open epoch to the system-time epoch on the first read after
+     * display initialization. The lock also protects first-use/rebase against
+     * the audio mixer thread calling get_ticks_usec concurrently. */
+    ticks_mutex.lock();
+    uint64_t result = system_elapsed;
+    uint64_t gpu_now = 0;
+    if (RasterizerXbox360::get_gpu_clock(gpu_now)) {
+        if (!gpu_ticks_active || gpu_now < gpu_ticks_start) {
+            gpu_ticks_offset_usec = system_elapsed > gpu_ticks_last_usec ?
+                    system_elapsed : gpu_ticks_last_usec;
+            gpu_ticks_start = gpu_now;
+            gpu_ticks_active = true;
+        }
+        result = gpu_ticks_offset_usec + xbox360_gpu_ticks_to_usec(gpu_now - gpu_ticks_start);
+        if (result < gpu_ticks_last_usec) result = gpu_ticks_last_usec;
+        gpu_ticks_last_usec = result;
+    } else if (gpu_ticks_active && gpu_ticks_last_usec > result) {
+        /* Keep the API monotonic if the renderer is torn down during exit. */
+        result = gpu_ticks_last_usec;
+    }
+    ticks_mutex.unlock();
+    return result;
+}
+
+bool OS_Xbox360::can_draw() const { return RasterizerXbox360::is_gpu_ready(); }
+String OS_Xbox360::get_executable_path() const {
+    return ExLoadedImageName ? String(ExLoadedImageName) : String("game:\\godot_xbox360.xex");
+}
+
+bool OS_Xbox360::_check_internal_feature_support(const String &p_feature) {
+    return p_feature == "xbox360" || p_feature == "console";
+}

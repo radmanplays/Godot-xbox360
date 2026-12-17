@@ -1,0 +1,140 @@
+#include "software_3d.h"
+
+#include <assert.h>
+#include <stdint.h>
+#include <math.h>
+#include <string.h>
+
+static uint32_t pixel_at(const uint32_t *pixels, int width, int x, int y) {
+    return pixels[(size_t)y * (size_t)width + (size_t)x];
+}
+
+int main() {
+    uint32_t pixels[16 * 16];
+    float depth[16 * 16];
+    Xbox360Software3D renderer;
+    renderer.configure(pixels, depth, 16, 16);
+
+    for (size_t i = 0; i < 16 * 16; ++i) pixels[i] = 0xFF000000u;
+    renderer.clear_depth();
+    const Xbox360Software3DVertex red_a(2, 2, 5, 0xFFFF0000u);
+    const Xbox360Software3DVertex red_b(14, 2, 5, 0xFFFF0000u);
+    const Xbox360Software3DVertex red_c(2, 14, 5, 0xFFFF0000u);
+    assert(renderer.draw_triangle(red_a, red_b, red_c));
+    assert(pixel_at(pixels, 16, 4, 4) == 0xFFFF0000u);
+    assert(pixel_at(pixels, 16, 14, 14) == 0xFF000000u);
+
+    /* A nearer triangle wins independently of submission order. */
+    const Xbox360Software3DVertex blue_a(2, 2, 2, 0xFF0000FFu);
+    const Xbox360Software3DVertex blue_b(14, 2, 2, 0xFF0000FFu);
+    const Xbox360Software3DVertex blue_c(2, 14, 2, 0xFF0000FFu);
+    assert(renderer.draw_triangle(blue_a, blue_b, blue_c));
+    assert(!renderer.draw_triangle(red_a, red_b, red_c));
+    assert(pixel_at(pixels, 16, 4, 4) == 0xFF0000FFu);
+
+    /* Equal-depth later geometry cannot punch through the z buffer. */
+    assert(!renderer.draw_triangle(blue_a, blue_b, blue_c));
+
+    /* Orthographic mode interpolates color and depth linearly. */
+    renderer.clear_depth();
+    const Xbox360Software3DVertex gradient_a(1, 1, 3, 0xFFFF0000u);
+    const Xbox360Software3DVertex gradient_b(15, 1, 3, 0xFF00FF00u);
+    const Xbox360Software3DVertex gradient_c(1, 15, 3, 0xFF0000FFu);
+    assert(renderer.draw_triangle(gradient_a, gradient_b, gradient_c, false));
+    const uint32_t center = pixel_at(pixels, 16, 4, 4);
+    assert(((center >> 16) & 255u) > 0u);
+    assert(((center >> 8) & 255u) > 0u);
+    assert((center & 255u) > 0u);
+
+    /* A shared translucent edge is covered exactly once: no cracks and no
+     * doubled source-over blend along the diagonal. */
+    for (size_t i = 0; i < 16 * 16; ++i) pixels[i] = 0xFF000000u;
+    renderer.clear_depth();
+    const Xbox360Software3DVertex q0(2, 2, 2, 0x80FF0000u);
+    const Xbox360Software3DVertex q1(10, 2, 2, 0x80FF0000u);
+    const Xbox360Software3DVertex q2(10, 10, 2, 0x80FF0000u);
+    const Xbox360Software3DVertex q3(2, 10, 2, 0x80FF0000u);
+    assert(renderer.draw_triangle(q0, q1, q2, false));
+    assert(renderer.draw_triangle(q0, q2, q3, false));
+    for (int y = 2; y < 10; ++y) {
+        for (int x = 2; x < 10; ++x) {
+            assert(pixel_at(pixels, 16, x, y) == 0xFF800000u);
+        }
+    }
+
+    /* Fully transparent fragments do not write depth; partially transparent
+     * fragments blend without hiding another transparent fragment at the
+     * same depth. Opaque geometry still establishes the depth value. */
+    for (size_t i = 0; i < 16 * 16; ++i) pixels[i] = 0xFF000000u;
+    renderer.clear_depth();
+    const Xbox360Software3DVertex clear_a(2, 2, 2, 0x00FF0000u);
+    const Xbox360Software3DVertex clear_b(14, 2, 2, 0x00FF0000u);
+    const Xbox360Software3DVertex clear_c(2, 14, 2, 0x00FF0000u);
+    assert(!renderer.draw_triangle(clear_a, clear_b, clear_c, false));
+    assert(pixel_at(pixels, 16, 4, 4) == 0xFF000000u);
+    assert(depth[4 * 16 + 4] > 1.0e30f);
+    const Xbox360Software3DVertex half_red_a(2, 2, 2, 0x80FF0000u);
+    const Xbox360Software3DVertex half_red_b(14, 2, 2, 0x80FF0000u);
+    const Xbox360Software3DVertex half_red_c(2, 14, 2, 0x80FF0000u);
+    const Xbox360Software3DVertex half_green_a(2, 2, 2, 0x8000FF00u);
+    const Xbox360Software3DVertex half_green_b(14, 2, 2, 0x8000FF00u);
+    const Xbox360Software3DVertex half_green_c(2, 14, 2, 0x8000FF00u);
+    assert(renderer.draw_triangle(half_red_a, half_red_b, half_red_c, false));
+    assert(renderer.draw_triangle(half_green_a, half_green_b, half_green_c, false));
+    assert(pixel_at(pixels, 16, 4, 4) == 0xFF408000u);
+    assert(depth[4 * 16 + 4] > 1.0e30f);
+    assert(renderer.draw_triangle(blue_a, blue_b, blue_c, false));
+    assert(pixel_at(pixels, 16, 4, 4) == 0xFF0000FFu);
+    assert(fabsf(depth[4 * 16 + 4] - 2.0f) < 0.00001f);
+
+    /* Texture reads use RGBA8 data, wrap or clamp UVs as selected, and
+     * multiply the sampled texel by the interpolated vertex/material colour. */
+    const uint8_t rgba[16] = {
+        255, 0, 0, 255,    0, 255, 0, 255,
+        0, 0, 255, 255,    255, 255, 255, 255
+    };
+    for (size_t i = 0; i < 16 * 16; ++i) pixels[i] = 0xFF000000u;
+    renderer.clear_depth();
+    const Xbox360Software3DVertex ta(1, 1, 2, 0xFFFFFFFFu, 1.25f, 0.25f);
+    const Xbox360Software3DVertex tb(14, 1, 2, 0xFFFFFFFFu, 1.25f, 0.25f);
+    const Xbox360Software3DVertex tc(1, 14, 2, 0xFFFFFFFFu, 1.25f, 0.25f);
+    assert(renderer.draw_triangle(ta, tb, tc, false, rgba, 2, 2, false));
+    assert(pixel_at(pixels, 16, 3, 3) == 0xFF00FF00u); // clamped to texel (1,0)
+
+    for (size_t i = 0; i < 16 * 16; ++i) pixels[i] = 0xFF000000u;
+    renderer.clear_depth();
+    assert(renderer.draw_triangle(ta, tb, tc, false, rgba, 2, 2, true));
+    assert(pixel_at(pixels, 16, 3, 3) == 0xFFFF0000u); // wrapped to texel (0,0)
+
+    /* Finite source UVs can overflow during perspective interpolation when
+     * paired with a very near depth. The sampler must reject the resulting
+     * infinity before converting it to an integer texel coordinate. */
+    for (size_t i = 0; i < 16 * 16; ++i) pixels[i] = 0xFF000000u;
+    renderer.clear_depth();
+    const Xbox360Software3DVertex huge_uv_a(1, 1, 0.001f, 0xFFFFFFFFu, 3.402823466e+38F, 0.0f);
+    const Xbox360Software3DVertex huge_uv_b(14, 1, 0.001f, 0xFFFFFFFFu, 3.402823466e+38F, 0.0f);
+    const Xbox360Software3DVertex huge_uv_c(1, 14, 0.001f, 0xFFFFFFFFu, 3.402823466e+38F, 0.0f);
+    assert(renderer.draw_triangle(huge_uv_a, huge_uv_b, huge_uv_c, true, rgba, 2, 2, true));
+    assert(pixel_at(pixels, 16, 3, 3) == 0xFFFFFFFFu);
+
+    /* Coordinates far outside the viewport clip safely before integer casts. */
+    renderer.clear_depth();
+    const Xbox360Software3DVertex huge_a(-1.0e30f, -1.0e30f, 4, 0xFFFFFFFFu);
+    const Xbox360Software3DVertex huge_b(1.0e30f, -1.0e30f, 4, 0xFFFFFFFFu);
+    const Xbox360Software3DVertex huge_c(0, 1.0e30f, 4, 0xFFFFFFFFu);
+    assert(renderer.draw_triangle(huge_a, huge_b, huge_c, false));
+
+    /* Degenerate, invalid-depth and non-finite triangles are rejected. */
+    const Xbox360Software3DVertex flat_a(1, 1, 1, 0xFFFFFFFFu);
+    const Xbox360Software3DVertex flat_b(2, 2, 1, 0xFFFFFFFFu);
+    const Xbox360Software3DVertex flat_c(3, 3, 1, 0xFFFFFFFFu);
+    assert(!renderer.draw_triangle(flat_a, flat_b, flat_c));
+    const Xbox360Software3DVertex behind_a(1, 1, -1, 0xFFFFFFFFu);
+    assert(!renderer.draw_triangle(behind_a, flat_b, flat_c));
+    const Xbox360Software3DVertex nan_a(1.0f / 0.0f, 1, 1, 0xFFFFFFFFu);
+    assert(!renderer.draw_triangle(nan_a, flat_b, flat_c));
+
+    renderer.configure(0, 0, 16, 16);
+    assert(renderer.get_width() == 0);
+    return 0;
+}

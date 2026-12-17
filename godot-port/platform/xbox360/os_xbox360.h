@@ -1,0 +1,97 @@
+/**************************************************************************/
+/*  os_xbox360.h                                                          */
+/**************************************************************************/
+/* Godot Engine - Xbox 360 xsdk platform OS interface.                    */
+/* Copyright (c) 2014-present Godot Engine contributors.                  */
+/* This file is distributed under the MIT license; see LICENSE.           */
+/**************************************************************************/
+
+#ifndef OS_XBOX360_H
+#define OS_XBOX360_H
+
+#include "drivers/unix/os_unix.h"
+#include "core/os/mutex.h"
+#include "main/input_default.h"
+#include "servers/visual_server.h"
+
+#include <stdint.h>
+
+class OS_Xbox360 : public OS_Unix {
+    VisualServer *visual_server;
+    VideoMode video_mode;
+    MainLoop *main_loop;
+    InputDefault *input;
+
+    bool force_quit;
+    bool controller_connected;
+    uint16_t last_buttons;
+    float last_axes[6];
+    uint64_t ticks_start_100ns;
+    mutable Mutex ticks_mutex;
+    mutable bool gpu_ticks_active;
+    mutable uint64_t gpu_ticks_start;
+    mutable uint64_t gpu_ticks_offset_usec;
+    mutable uint64_t gpu_ticks_last_usec;
+
+    void poll_controller();
+    void send_button(int p_button, bool p_pressed);
+    void send_axis(int p_axis, float p_value);
+    void release_controller_state();
+
+protected:
+    virtual void initialize_core();
+    virtual Error initialize(const VideoMode &p_desired, int p_video_driver, int p_audio_driver);
+    virtual void set_main_loop(MainLoop *p_main_loop);
+    virtual void delete_main_loop();
+    virtual void finalize();
+    virtual void finalize_core();
+    virtual bool _check_internal_feature_support(const String &p_feature);
+
+public:
+    virtual void alert(const String &p_alert, const String &p_title = "ALERT!");
+    virtual String get_stdin_string(bool p_block = true);
+
+    virtual Point2 get_mouse_position() const;
+    virtual int get_mouse_button_state() const;
+    virtual void set_window_title(const String &p_title);
+
+    virtual void set_video_mode(const VideoMode &p_video_mode, int p_screen = 0);
+    virtual VideoMode get_video_mode(int p_screen = 0) const;
+    virtual void get_fullscreen_mode_list(List<VideoMode> *p_list, int p_screen = 0) const;
+    virtual int get_video_driver_count() const;
+    virtual const char *get_video_driver_name(int p_driver) const;
+    virtual int get_current_video_driver() const;
+    virtual int get_audio_driver_count() const;
+    virtual const char *get_audio_driver_name(int p_driver) const;
+    virtual Size2 get_window_size() const;
+
+    virtual Error execute(const String &p_path, const List<String> &p_arguments, bool p_blocking = true,
+            ProcessID *r_child_id = nullptr, String *r_pipe = nullptr, int *r_exitcode = nullptr,
+            bool read_stderr = false, Mutex *p_pipe_mutex = nullptr, bool p_open_console = false);
+    virtual Error kill(const ProcessID &p_pid);
+    virtual bool is_process_running(const ProcessID &p_pid) const;
+    virtual bool has_environment(const String &p_var) const;
+    virtual String get_environment(const String &p_var) const;
+    virtual bool set_environment(const String &p_var, const String &p_value) const;
+
+    virtual String get_name() const;
+    virtual MainLoop *get_main_loop() const;
+    virtual Date get_date(bool p_utc = false) const;
+    virtual Time get_time(bool p_utc = false) const;
+    virtual TimeZoneInfo get_time_zone_info() const;
+    virtual uint64_t get_unix_time() const;
+    virtual uint64_t get_system_time_secs() const;
+    virtual uint64_t get_system_time_msecs() const;
+    virtual double get_subsecond_unix_time() const;
+    virtual void delay_usec(uint32_t p_usec) const;
+    virtual uint64_t get_ticks_usec() const;
+    virtual bool can_draw() const;
+
+    virtual String get_executable_path() const;
+
+    void run();
+    OS_Xbox360();
+    virtual ~OS_Xbox360();
+};
+
+#endif // OS_XBOX360_H

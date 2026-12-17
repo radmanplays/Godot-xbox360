@@ -1,0 +1,88 @@
+# Port status — 1 December 2026
+
+## What the repository contains
+
+The package has two related deliverables:
+
+1. `bootstrap/`: an xsdk-only title for checking GPU/display ownership, controller polling and frame presentation independently of Godot.
+2. `godot-port/platform/xbox360/`: a Godot 3.5.3 SCons platform overlay with the OS singleton, controller adapter, audio driver, restricted software 2D canvas renderer, a first CPU 3D scene renderer and ELF-to-XEX packaging hook.
+
+The Godot renderer is no longer a pure headless dummy path. `RasterizerXbox360` derives from `RasterizerDummy` for portions of storage and canvas plumbing, but replaces both the CanvasItem renderer and the scene renderer. `RasterizerCanvasXbox360` draws a subset of 2D commands; `RasterizerSceneXbox360` draws a subset of 3D mesh instances into the same 1280×720 CPU framebuffer with a CPU depth buffer. The framebuffer is converted to the PowerPC/Xenos front-buffer byte order, uploaded through xsdk and presented. This is not a Xenos-accelerated renderer.
+
+## Renderer feature slice
+
+Implemented in source:
+
+- Solid rectangles transformed by item transforms.
+- Lines and filled circles.
+- Godot-triangulated polygons and indexed or sequential triangle-array commands, plus triangle-strip polyline fills.
+- Per-vertex colour interpolation for supported triangle commands and gradient line segments.
+- Textured rectangles and textured primitive/polygon triangles using CPU nearest-neighbor sampling from Godot image data, including basic region, flip and tiled-rectangle flags.
+- Image-backed public texture dimensions for 2D texture resources, despite reusing Godot's dummy storage implementation for the underlying CPU image retention.
+- Basic clip rectangles and straight-alpha source-over blending.
+- Unindexed triangle-array commands consume sequential vertex triples; Godot-triangulated polygons consume their index list.
+- xsdk GPU/display ownership and front-buffer presentation.
+
+### Basic 3D scene rendering implemented in source
+
+- A custom `RasterizerSceneXbox360` is wired into Godot's `Rasterizer::get_scene()` path; 3D is enabled in the platform feature profile.
+- `MeshInstance` surfaces using indexed or unindexed triangles, triangle strips and triangle fans.
+- Godot 3.5 surface arrays for positions, normals, vertex colours, UV0 and indices; compressed mesh arrays are expanded by `VisualServer::mesh_surface_get_arrays` before rasterization.
+- Model/view transforms, inverse-transpose normal transforms, perspective/orthographic projection, near/far clipping, viewport clipping and a per-pixel z-buffer.
+- Perspective-correct interpolation for depth, vertex colour and UV; basic RGBA8 albedo sampling using nearest-neighbour CPU reads with repeat/clamp selection.
+- `SpatialMaterial` albedo colour and albedo texture parameters. Material resolution respects instance override, per-instance surface material and mesh-surface material precedence; converted RGBA8 images are cached across frames with texture-revision invalidation, 120-frame inactivity pruning and a 16 MiB LRU target per renderer; one active texture larger than the target may temporarily exceed it. Conversion operates on an image copy so the retained resource is not mutated.
+- Lazy per-surface caching of model/view positions, inverse-transpose normals and lit vertex colours for reused mesh indices, avoiding repeated per-triangle transform and lighting calculations.
+- Approximate transparent triangle sorting back-to-front after opaque geometry. Blended fragments retain depth testing against opaque geometry but do not write depth; sorting by average triangle depth is not sufficient for intersecting or cyclically overlapping transparent surfaces.
+- The framebuffer is initialized opaque black once. Per-frame colour clearing follows Godot's render-target clear mode (including `NEVER`), and each 3D scene pass clears depth once.
+- Directional, omni and spot diffuse lighting using colour, energy, range, attenuation, spot cone and cull masks, plus environment ambient colour/energy and solid colour backgrounds.
+- CPU host tests cover triangle fill, depth ordering, perspective/orthographic interpolation, shared-edge coverage, alpha-zero depth rejection, translucent blending and texture wrap/clamp.
+- A desktop reference scene at `godot-demo/scenes/Basic3D.tscn` uses a rotating cube and sphere with a directional light.
+
+### Not implemented or not yet compatible
+
+- Xenos GPU-accelerated draws, shader translation or GLES; the 3D renderer is CPU-only.
+- Shadow maps, shadow receiving, reflection probes, GI probes, sky rendering, fog/post-processing, SSAO/SSR/DOF/glow and physical material response/PBR.
+- Custom spatial shaders, shader uniforms, normal maps, specular/metallic/roughness workflows, emission, UV2/lightmaps, triplanar/detail textures, texture mipmaps or bilinear/anisotropic filtering.
+- Skeletal deformation, blend shapes, multimeshes, particles, immediate geometry, LOD and proper material-overlay/next-pass rendering.
+- Exact transparent-object sorting for intersecting/cyclic geometry, per-object sorting semantics, and alpha-scissor modes. The current back-to-front average-depth triangle sort is only an approximation.
+- Independent viewport/render-target surfaces and ViewportTexture support; all render calls still target the single main software framebuffer.
+- High polygon throughput and hardware performance profiling; the CPU path is intended for simple scenes and bring-up only. Vertex transforms are cached per used vertex and converted textures are cached with a memory budget, but there are no Xbox 360 frame-time measurements.
+- CanvasItem material shaders, advanced blend modes, nine-patches, meshes, multimeshes, particles, screen-copy effects, all texture flags and all filter modes.
+- Arbitrary polygon triangulation inside this renderer, per-vertex colour interpolation on every CanvasItem command, and every texture sampling/wrap/filter mode.
+- Full Editor export-platform integration.
+
+This is enough to attempt simple 2D and basic 3D scenes, not enough to claim broad Godot compatibility or production readiness.
+
+## Platform files
+
+- `detect.py`: enables the graphical platform when xsdk and the PowerPC toolchain exist; configures the cross-compiler, enables Godot 3D code and avoids Godot's dedicated-server build define.
+- `SCsub`: builds the engine executable and packages an XEX using xsdk's `elf2xex.py`.
+- `godot_xbox360.cpp`: Godot process entry point and default sidecar PCK boot argument.
+- `os_xbox360.*`: OS singleton layered on `OS_Unix` core services, system/GPU tick bridging, XAM time-zone offset, controller event translation and main loop.
+- `timer_helpers.h`: overflow-safe conversion from the xsdk GPU clock's documented rate to microseconds and testable Windows/XAM time-zone bias conversion.
+- `audio_driver_xsdk.*`: asynchronous 48 kHz audio output using xsdk's audio queue.
+- `audio_frame_converter.h`: unit-testable Q31-to-planar-float and controller-axis conversion.
+- `software_canvas.h`, `software_3d.h`, `rasterizer_xbox360.*`: the CPU CanvasItem and basic mesh rasterizers, texture/material/light storage and xsdk display presenter.
+
+## Remaining blockers
+
+1. Run a clean Godot 3.5.3 cross-build with the real `powerpc-xsdk-elf` toolchain and resolve compiler, libc, threading or linker gaps.
+2. Run the generated XEX on an Xbox 360 or compatible test environment and inspect the SDK log.
+3. Validate texture channel order, image format conversion, screen orientation, frame pacing, alpha blending and memory use on real hardware.
+4. Verify `game:` filesystem semantics and whether the default sidecar PCK path resolves correctly in the title's actual launch location.
+5. Implement independent viewport/render-target surfaces and resource texture updates; improve transparent sorting beyond average-depth triangles, then expand texture filtering/material features and optional Xenos acceleration.
+6. Mount per-user XAM save packages and map `user://` to persistent storage.
+7. Verify audio channel order/latency/underruns and controller reconnect/vibration.
+8. Add an `EditorExportPlatform` implementation and export-template packaging to make this a selectable editor export target.
+
+## Validation performed here
+
+- Python structural checks for the platform detector, build scripts and source wiring, including rejection of compilers with the wrong target triple.
+- C++ host unit tests for the software pixel canvas, PowerPC front-buffer word conversion and audio/controller conversion helpers.
+- Shell syntax checks for the build/install/package scripts.
+- AddressSanitizer and UndefinedBehaviorSanitizer runs for the host-side software 2D canvas, 3D rasterizer and audio/controller helper tests.
+- ZIP integrity validation at packaging time.
+
+A separate host-only 1280×720 perspective-textured-quad microbenchmark is included at `tests/bench_software_3d.cpp`; on the host used for this package, the earlier 0.5.0 rasterizer measured about 30–31 FPS and the optimized 0.5.1 rasterizer about 48–55 FPS on that synthetic test (about 40% lower frame time). These figures are not a Godot frame rate and must not be interpreted as Xbox 360 performance.
+
+Not performed: the Godot PowerPC cross-build, XEX generation from the Godot engine, emulator execution or physical-console testing. This environment does not include xsdk, the PowerPC toolchain, SCons or the target hardware. The package does not claim that those steps have passed.

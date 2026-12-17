@@ -1,0 +1,15 @@
+; Godot 3.5 desktop reference project for the Xbox 360 runtime port.
+; This project currently runs on normal desktop Godot only.
+config_version=4
+
+[application]
+
+config/name="Godot Xbox 360 Port Test"
+run/main_scene="res://scenes/Basic3D.tscn"
+
+[display]
+
+window/size/width=1280
+window/size/height=720
+window/stretch/mode="2d"
+

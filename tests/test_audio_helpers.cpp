@@ -1,0 +1,40 @@
+#include "audio_frame_converter.h"
+#include "timer_helpers.h"
+#include <assert.h>
+#include <math.h>
+#include <stdint.h>
+
+int main() {
+    const int32_t stereo[] = { INT32_MIN, INT32_MAX, 0, 1073741824 };
+    float frame[12] = {};
+    godot_interleaved_to_xsdk_planar(stereo, 2, frame, 2);
+    assert(frame[0] == -1.0f);
+    assert(frame[1] == 0.0f);
+    assert(frame[2] > 0.999f && frame[2] <= 1.0f);
+    assert(frame[3] > 0.49f && frame[3] < 0.51f);
+    for (int i = 4; i < 12; ++i) assert(frame[i] == 0.0f);
+    assert(xbox360_stick_axis_to_godot(INT16_MIN, false) == -1.0f);
+    assert(xbox360_stick_axis_to_godot(INT16_MAX, false) == 1.0f);
+    assert(xbox360_stick_axis_to_godot(INT16_MIN, true) == 1.0f);
+    assert(xbox360_stick_axis_to_godot(INT16_MAX, true) == -1.0f);
+    assert(xbox360_trigger_to_float(0) == -1.0f);
+    assert(xbox360_trigger_to_float(127) < 0.0f);
+    assert(xbox360_trigger_to_float(128) > 0.0f);
+    assert(xbox360_trigger_to_float(255) == 1.0f);
+    assert(xbox360_gpu_ticks_to_usec(0) == 0);
+    assert(xbox360_gpu_ticks_to_usec(1995) == 4);
+    assert(xbox360_gpu_ticks_to_usec(49875) == 100);
+    assert(xbox360_gpu_ticks_to_usec(1995ULL * 1000000ULL) == 4000000ULL);
+    assert(xbox360_gpu_ticks_to_usec(UINT64_MAX) > 0);
+    assert(xbox360_zone_is_daylight(2));
+    assert(!xbox360_zone_is_daylight(1));
+    assert(!xbox360_zone_is_daylight(0));
+    assert(xbox360_effective_windows_bias(300, 0, -60, 1) == 300);
+    assert(xbox360_effective_windows_bias(300, 0, -60, 2) == 240);
+    assert(xbox360_effective_windows_bias(-60, 0, 0, 0) == -60);
+    assert(xbox360_windows_bias_to_godot(300) == -300);
+    assert(xbox360_windows_bias_to_godot(-60) == 60);
+    assert(xbox360_windows_bias_to_local_seconds(300) == -18000);
+    assert(xbox360_windows_bias_to_local_seconds(-60) == 3600);
+    return 0;
+}

@@ -1,0 +1,5 @@
+bootstrap/build/
+*.xex
+*.elf
+*.log
+__pycache__/

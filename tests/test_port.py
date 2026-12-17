@@ -1,0 +1,337 @@
+#!/usr/bin/env python3
+"""Host-side static checks for the Godot/XSDK port scaffolding."""
+from pathlib import Path
+import ast
+import re
+import subprocess
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+PORT = ROOT / "godot-port/platform/xbox360"
+
+
+class PortTests(unittest.TestCase):
+    def test_front_buffer_upload_swaps_argb_for_ppc_scanout(self):
+        helper = (PORT / "software_canvas.h").read_text(encoding="utf-8")
+        renderer = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
+        self.assertIn("xbox360_argb_to_frontbuffer_word", helper)
+        self.assertIn("upload_buffer[i] = xbox360_argb_to_frontbuffer_word(framebuffer[i])", renderer)
+        self.assertIn("upload_buffer,", renderer)
+
+    def test_detector_is_valid_and_checks_sdk(self):
+        source = (PORT / "detect.py").read_text(encoding="utf-8")
+        ast.parse(source)
+        self.assertIn("powerpc-xsdk-elf-", source)
+        self.assertIn("elf2xex.py", source)
+        self.assertIn('("tools", False)', source)
+        self.assertIn("_has_xsdk_target", source)
+        self.assertIn('"-dumpmachine"', source)
+
+    def test_detector_rejects_wrong_compiler_target(self):
+        import importlib.util
+        detector_path = PORT / "detect.py"
+        spec = importlib.util.spec_from_file_location("xbox360_detect_test", detector_path)
+        detector = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(detector)
+        with tempfile.TemporaryDirectory() as temp_dir:
+            compiler = Path(temp_dir) / "fake-g++"
+            compiler.write_text("#!/bin/sh\nprintf '%s\\n' powerpc-xsdk-elf\n", encoding="utf-8")
+            compiler.chmod(0o755)
+            self.assertTrue(detector._has_xsdk_target(str(compiler)))
+            compiler.write_text("#!/bin/sh\nprintf '%s\\n' x86_64-linux-gnu\n", encoding="utf-8")
+            compiler.chmod(0o755)
+            self.assertFalse(detector._has_xsdk_target(str(compiler)))
+            self.assertFalse(detector._has_xsdk_target(str(Path(temp_dir) / "missing")))
+
+    def test_platform_has_entry_os_audio_and_scons(self):
+        for name in ("godot_xbox360.cpp", "os_xbox360.h", "os_xbox360.cpp", "audio_driver_xsdk.h", "audio_driver_xsdk.cpp", "rasterizer_xbox360.h", "rasterizer_xbox360.cpp", "software_canvas.h", "SCsub", "logo.svg"):
+            self.assertTrue((PORT / name).is_file(), name)
+        self.assertTrue((PORT / "timer_helpers.h").is_file())
+        os_source = (PORT / "os_xbox360.cpp").read_text(encoding="utf-8")
+        self.assertIn("Main::iteration()", os_source)
+        self.assertIn("XamInputGetState", os_source)
+        self.assertIn("joy_connection_changed", os_source)
+        self.assertIn("RasterizerXbox360::make_current", os_source)
+        self.assertIn("RasterizerXbox360::is_gpu_ready", os_source)
+        self.assertNotIn("ResourceFormatDummyTexture", os_source)
+        detector = (PORT / "detect.py").read_text(encoding="utf-8")
+        self.assertNotIn('"SERVER_ENABLED"', detector)
+        self.assertIn('"disable_3d", False', detector)
+
+    def test_scene_renderer_exposes_basic_3d_meshes_lights_and_materials(self):
+        header = (PORT / "rasterizer_xbox360.h").read_text(encoding="utf-8")
+        renderer = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
+        software_3d = (PORT / "software_3d.h").read_text(encoding="utf-8")
+        detector = (PORT / "detect.py").read_text(encoding="utf-8")
+        self.assertIn("class RasterizerSceneXbox360 : public RasterizerSceneDummy", header)
+        self.assertIn("RasterizerScene *RasterizerXbox360::get_scene() { return &scene_xbox360; }", renderer)
+        self.assertIn("VS::PRIMITIVE_TRIANGLES", renderer)
+        self.assertIn("VS::PRIMITIVE_TRIANGLE_STRIP", renderer)
+        self.assertIn("VS::PRIMITIVE_TRIANGLE_FAN", renderer)
+        self.assertIn("mesh_surface_get_arrays", renderer)
+        self.assertIn("model_view.basis.inverse().transposed()", renderer)
+        self.assertIn("light_instance_create", renderer)
+        self.assertIn("RasterizerStorageXbox360::mesh_get_aabb", renderer)
+        self.assertIn("RasterizerStorageXbox360::light_get_aabb", renderer)
+        self.assertIn("RasterizerStorageXbox360::get_base_type", renderer)
+        self.assertIn("VS::LIGHT_DIRECTIONAL", renderer)
+        self.assertIn("VS::LIGHT_OMNI", renderer)
+        self.assertIn("VS::LIGHT_SPOT", renderer)
+        self.assertIn('StringName("albedo")', renderer)
+        self.assertIn('StringName("texture_albedo")', renderer)
+        self.assertIn("texture_repeat", software_3d)
+        self.assertIn("to_light = -light.direction", renderer)
+        self.assertIn("instance->material_override", renderer)
+        self.assertIn("instance->materials[surface]", renderer)
+        self.assertIn("mesh_surface_get_material(instance->base, surface)", renderer)
+        self.assertIn("if (alpha != 0u)", software_3d)
+        self.assertIn("if (alpha == 255u) depth_buffer[offset] =", software_3d)
+        self.assertIn("get_texture_cache(RID p_texture)", header)
+        self.assertNotIn("texture_cache.clear()", renderer)
+        self.assertIn("texture_cache.push_back(entry)", renderer)
+        self.assertIn("texture_get_revision", renderer)
+        self.assertIn("texture_set_data_partial", renderer)
+        self.assertIn("prune_texture_cache()", renderer)
+        self.assertIn("cached_lit_colors", renderer)
+        self.assertIn("prepare_vertex(ia)", renderer)
+        self.assertIn("image->copy_internals_from(source_image)", renderer)
+        self.assertIn("const uint64_t cache_budget = 16u * 1024u * 1024u", renderer)
+        self.assertIn("transparent_triangles.sort_custom<TransparentTriangleSort>()", renderer)
+        self.assertIn("return a.depth > b.depth", header)
+        self.assertIn("software 2D/3D display initialized", renderer)
+        self.assertIn('("disable_3d", False)', detector)
+
+    def test_software_3d_host_unit_test(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            exe = Path(temp_dir) / "software_3d_test"
+            subprocess.check_call([
+                "c++", "-std=c++11", "-Wall", "-Wextra", "-Werror",
+                "-I", str(PORT), str(ROOT / "tests/test_software_3d.cpp"), "-o", str(exe)
+            ])
+            subprocess.check_call([str(exe)])
+
+    def test_software_3d_demo_is_default_project_scene(self):
+        project = (ROOT / "godot-demo/project.godot").read_text(encoding="utf-8")
+        scene = (ROOT / "godot-demo/scenes/Basic3D.tscn").read_text(encoding="utf-8")
+        script = (ROOT / "godot-demo/scripts/Basic3D.gd").read_text(encoding="utf-8")
+        self.assertIn('run/main_scene="res://scenes/Basic3D.tscn"', project)
+        for token in ('type="CubeMesh"', 'type="SphereMesh"', 'type="DirectionalLight"', 'type="WorldEnvironment"'):
+            self.assertIn(token, scene)
+        self.assertIn("rotate_y", script)
+        resource_ids = re.findall(r'^\[(?:ext_resource|sub_resource).*?\bid=([0-9]+)', scene, re.MULTILINE)
+        self.assertEqual(len(resource_ids), len(set(resource_ids)), "TSCN resource IDs must be unique")
+        declared = set(resource_ids)
+        referenced = re.findall(r'(?:ExtResource|SubResource)\(\s*([0-9]+)\s*\)', scene)
+        self.assertTrue(set(referenced).issubset(declared), "TSCN must reference declared resources")
+
+    def test_renderer_is_wired_to_xsdk_display(self):
+        renderer = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
+        header = (PORT / "rasterizer_xbox360.h").read_text(encoding="utf-8")
+        for token in ("xsdk_gpu_open", "xsdk_present_open", "xsdk_texture_upload_rows", "xsdk_present_end", "canvas_render_items"):
+            self.assertIn(token, renderer)
+        self.assertIn("RasterizerXbox360::make_current", (PORT / "os_xbox360.cpp").read_text(encoding="utf-8"))
+        self.assertIn("rasterizer_xbox360.cpp", (PORT / "SCsub").read_text(encoding="utf-8"))
+        self.assertIn("RasterizerCanvasXbox360", header)
+        self.assertIn("framebuffer[i] = 0xFF000000u", renderer)
+        self.assertIn("const Color opaque(p_color.r * p_color.a", renderer)
+        begin_frame = renderer.split("void RasterizerXbox360::begin_frame(double p_frame_step) {", 1)[1].split("void RasterizerXbox360::set_current_render_target", 1)[0]
+        self.assertNotIn("framebuffer[i]", begin_frame)
+        self.assertNotIn("clear_depth()", begin_frame)
+
+    def test_audio_driver_uses_xsdk(self):
+        source = (PORT / "audio_driver_xsdk.cpp").read_text(encoding="utf-8")
+        for token in ("xsdk_audio_open", "xsdk_audio_next_frame", "xsdk_audio_queue_frame", "xsdk_audio_close"):
+            self.assertIn(token, source)
+        self.assertIn("godot_interleaved_to_xsdk_planar", source)
+
+    def test_software_canvas_host_unit_test(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            exe = Path(temp_dir) / "software_canvas_test"
+            subprocess.check_call([
+                "c++", "-std=c++11", "-Wall", "-Wextra", "-Werror",
+                "-I", str(PORT), str(ROOT / "tests/test_software_canvas.cpp"), "-o", str(exe)
+            ])
+            subprocess.check_call([str(exe)])
+
+    def test_audio_converter_host_unit_test(self):
+        compiler = "c++"
+        with tempfile.TemporaryDirectory() as temp_dir:
+            exe = Path(temp_dir) / "audio_helpers_test"
+            subprocess.check_call([
+                compiler, "-std=c++11", "-Wall", "-Wextra", "-Werror",
+                "-I", str(PORT), str(ROOT / "tests/test_audio_helpers.cpp"), "-o", str(exe)
+            ])
+            subprocess.check_call([str(exe)])
+
+    def test_renderer_storage_reports_real_texture_dimensions(self):
+        header = (ROOT / "godot-port/platform/xbox360/rasterizer_xbox360.h").read_text()
+        source = (ROOT / "godot-port/platform/xbox360/rasterizer_xbox360.cpp").read_text()
+        self.assertIn("class RasterizerStorageXbox360 : public RasterizerStorageDummy", header)
+        self.assertIn("texture_get_width(RID p_texture) const", header)
+        self.assertIn("texture_get_height(RID p_texture) const", header)
+        self.assertIn("texture_size_with_proxy(RID p_texture) const", header)
+        self.assertIn("return &storage_xbox360;", source)
+
+    def test_renderer_matches_godot_35_canvas_command_layout(self):
+        renderer = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
+        self.assertIn("polyline->triangles", renderer)
+        self.assertIn("polyline->multiline", renderer)
+        self.assertIn("polygon->count", renderer)
+        self.assertIn("xbox360_get_triangle_indices", renderer)
+        self.assertIn("vertices are sequential triples", renderer)
+        self.assertIn("draw_gradient_line", renderer)
+        self.assertIn("ci->final_transform", renderer)
+        self.assertNotIn("polyline->width", renderer)
+        self.assertNotIn("p_transform * ci->final_transform", renderer)
+        self.assertNotIn("transform.x.length()", renderer)
+        self.assertNotIn("transform.y.length()", renderer)
+        self.assertIn("transform.elements[0]", renderer)
+        self.assertIn("transform.elements[1]", renderer)
+        self.assertIn("CANVAS_RECT_TILE", renderer)
+        self.assertIn("packed_modulate, tile", renderer)
+        self.assertIn("Godot normalizes negative destination sizes", renderer)
+        header = (PORT / "rasterizer_xbox360.h").read_text(encoding="utf-8")
+        self.assertIn("get_gpu_clock(uint64_t &r_ticks)", header)
+        self.assertIn("read_global_gpu_clock", renderer)
+
+    def test_audio_allocation_failure_closes_device(self):
+        source = (PORT / "audio_driver_xsdk.cpp").read_text(encoding="utf-8")
+        self.assertIn("if (!samples)", source)
+        self.assertIn("xsdk_audio_close();", source)
+        self.assertIn("return ERR_OUT_OF_MEMORY;", source)
+
+    def test_os_uses_godot_utc_flag_and_xam_timezone_bias(self):
+        header = (PORT / "os_xbox360.h").read_text(encoding="utf-8")
+        source = (PORT / "os_xbox360.cpp").read_text(encoding="utf-8")
+        helpers = (PORT / "timer_helpers.h").read_text(encoding="utf-8")
+        self.assertIn("get_date(bool p_utc = false)", header)
+        self.assertIn("get_time(bool p_utc = false)", header)
+        self.assertIn("GetTimeZoneInformation(&info)", source)
+        self.assertIn("if (!p_utc)", source)
+        self.assertIn('value.name = "Console"', source)
+        self.assertIn("xbox360_windows_bias_to_godot", helpers)
+
+    def test_local_date_dst_comes_from_xam_zone_id(self):
+        source = (PORT / "os_xbox360.cpp").read_text(encoding="utf-8")
+        helpers = (PORT / "timer_helpers.h").read_text(encoding="utf-8")
+        self.assertIn("get_console_bias_west_minutes(&is_daylight)", source)
+        self.assertIn("value.dst = is_daylight", source)
+        self.assertIn("xbox360_zone_is_daylight", helpers)
+
+    def test_tiled_rect_uvs_scale_with_destination_extent(self):
+        source = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
+        helpers = (PORT / "software_canvas.h").read_text(encoding="utf-8")
+        self.assertIn("u1 = u0 + xbox360_tiled_uv_extent(rect.size.x, image_width)", source)
+        self.assertIn("v1 = v0 + xbox360_tiled_uv_extent(rect.size.y, image_height)", source)
+        self.assertIn("fabsf(destination_size)", helpers)
+
+    def test_os_uses_unix_core_lifecycle(self):
+        header = (ROOT / "godot-port/platform/xbox360/os_xbox360.h").read_text()
+        source = (ROOT / "godot-port/platform/xbox360/os_xbox360.cpp").read_text()
+        self.assertIn('#include "drivers/unix/os_unix.h"', header)
+        self.assertIn("class OS_Xbox360 : public OS_Unix", header)
+        self.assertIn("OS_Unix::initialize_core();", source)
+        self.assertIn("OS_Unix::finalize_core();", source)
+
+    def test_storage_uses_public_texture_api(self):
+        header = (PORT / "rasterizer_xbox360.h").read_text(encoding="utf-8")
+        self.assertIn("texture_get_data(p_texture, 0)", header)
+        self.assertNotIn("texture_owner.getornull", header)
+        self.assertNotIn("const DummyTexture", header)
+
+    def test_unix_driver_subsystem_is_enabled_for_os_unix(self):
+        detector = (PORT / "detect.py").read_text(encoding="utf-8")
+        self.assertIn('env["unix_enabled"] = True', detector)
+
+    def test_audio_worker_is_stopped_during_os_finalize(self):
+        source = (PORT / "os_xbox360.cpp").read_text(encoding="utf-8")
+        finalize = source.split("void OS_Xbox360::finalize()", 1)[1].split("void OS_Xbox360::finalize_core()", 1)[0]
+        self.assertIn("AudioDriverManager::finish();", finalize)
+        self.assertLess(finalize.index("AudioDriverManager::finish();"), finalize.index("visual_server->finish();"))
+
+    def test_display_initialization_failure_is_propagated(self):
+        source = (PORT / "os_xbox360.cpp").read_text(encoding="utf-8")
+        initialize = source.split("Error OS_Xbox360::initialize(", 1)[1].split("void OS_Xbox360::finalize()", 1)[0]
+        self.assertIn("if (!RasterizerXbox360::is_gpu_ready())", initialize)
+        self.assertIn("return ERR_CANT_CREATE;", initialize)
+
+    def test_custom_linker_inputs_are_scons_dependencies(self):
+        scsub = (PORT / "SCsub").read_text(encoding="utf-8")
+        self.assertIn('xsdk_linker_script = os.path.join(xsdk_root, "src", "xsdk.ld")', scsub)
+        self.assertIn('xsdk_library = os.path.join(xsdk_root, "build", "libxsdk.a")', scsub)
+        self.assertIn("env.Depends(prog, [xsdk_linker_script, xsdk_library])", scsub)
+
+    def test_ticks_use_a_single_epoch(self):
+        source = (PORT / "os_xbox360.cpp").read_text(encoding="utf-8")
+        self.assertIn("KeQuerySystemTime(&ticks_start_100ns)", source)
+        self.assertIn("system_time - ticks_start_100ns", source)
+        self.assertIn("gpu_ticks_offset_usec", source)
+        self.assertIn("ticks_mutex.lock()", source)
+        self.assertIn("RasterizerXbox360::get_gpu_clock(gpu_now)", source)
+        self.assertNotIn("xsdk_gpu_clock()", source)
+        self.assertIn("gpu_ticks_active = false", source)
+
+    def test_source_version_is_checked_for_git_and_archive_trees(self):
+        install = (ROOT / "scripts/install_godot_port.sh").read_text(encoding="utf-8")
+        build = (ROOT / "scripts/build_godot_port.sh").read_text(encoding="utf-8")
+        self.assertIn("PINNED_COMMIT", install)
+        self.assertIn("version.py", install)
+        self.assertIn("PINNED_COMMIT", build)
+        self.assertIn("version.py", build)
+        with tempfile.TemporaryDirectory() as temp_dir:
+            source = Path(temp_dir) / "valid-godot"
+            source.mkdir()
+            (source / "platform").mkdir()
+            (source / "SConstruct").write_text("# mock\n", encoding="utf-8")
+            (source / "version.py").write_text("major = 3\nminor = 5\npatch = 3\n", encoding="utf-8")
+            subprocess.check_call(["bash", str(ROOT / "scripts/install_godot_port.sh")], env={
+                **__import__("os").environ, "GODOT_SOURCE": str(source)
+            })
+            self.assertTrue((source / "platform/xbox360/detect.py").is_file())
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            source = Path(temp_dir) / "wrong-godot"
+            source.mkdir()
+            (source / "platform").mkdir()
+            (source / "SConstruct").write_text("# mock\n", encoding="utf-8")
+            (source / "version.py").write_text("major = 4\nminor = 0\npatch = 0\n", encoding="utf-8")
+            result = subprocess.run(["bash", str(ROOT / "scripts/install_godot_port.sh")], env={
+                **__import__("os").environ, "GODOT_SOURCE": str(source)
+            }, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 3)
+            self.assertIn("Expected a Godot 3.5.3", result.stderr)
+
+    def test_runtime_defaults_to_sidecar_pack(self):
+        entry = (PORT / "godot_xbox360.cpp").read_text(encoding="utf-8")
+        self.assertIn("--main-pack", entry)
+        self.assertIn("godot_xbox360.pck", entry)
+        self.assertIn("XamInputGetState", (PORT / "os_xbox360.cpp").read_text(encoding="utf-8"))
+
+    def test_package_script_places_xex_and_pck_together(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            temp = Path(temp_dir)
+            xex = temp / "runtime.xex"
+            pck = temp / "project.pck"
+            out = temp / "dist"
+            xex.write_bytes(b"mock xex")
+            pck.write_bytes(b"mock pck")
+            subprocess.check_call([
+                "bash", str(ROOT / "scripts/package_game.sh"), str(out)
+            ], env={
+                **__import__("os").environ,
+                "GODOT_XEX": str(xex),
+                "GODOT_PCK": str(pck),
+            })
+            self.assertEqual((out / "godot_xbox360.xex").read_bytes(), b"mock xex")
+            self.assertEqual((out / "godot_xbox360.pck").read_bytes(), b"mock pck")
+
+    def test_documentation_is_explicit_about_renderer_boundary(self):
+        notes = (PORT / "PORTING_NOTES.md").read_text(encoding="utf-8").lower()
+        self.assertIn("software canvas", notes)
+        self.assertIn("does not implement", notes)
+        self.assertIn("viewport", notes)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

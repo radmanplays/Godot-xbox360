@@ -1,0 +1,122 @@
+/**************************************************************************/
+/*  audio_driver_xsdk.cpp                                                 */
+/**************************************************************************/
+/* Godot Engine - xsdk audio output driver.                               */
+/* Copyright (c) 2014-present Godot Engine contributors.                  */
+/* This file is distributed under the MIT license; see LICENSE.           */
+/**************************************************************************/
+
+#include "audio_driver_xsdk.h"
+
+#include "core/os/os.h"
+#include "audio_frame_converter.h"
+#include "xsdk/audio.h"
+
+#include <string.h>
+
+AudioDriverXsdk::AudioDriverXsdk() {
+    samples = nullptr;
+    channels = 2;
+    speaker_mode = SPEAKER_MODE_STEREO;
+    audio_opened = false;
+    thread_started = false;
+}
+
+AudioDriverXsdk::~AudioDriverXsdk() {
+    finish();
+}
+
+Error AudioDriverXsdk::init() {
+    active.clear();
+    exit_thread.clear();
+    audio_opened = false;
+    thread_started = false;
+
+    const NTSTATUS status = xsdk_audio_open(XSDK_AUDIO_FRAMES_AHEAD_DEFAULT);
+    if (!NT_SUCCESS(status)) {
+        return ERR_UNAVAILABLE;
+    }
+    audio_opened = true;
+
+    XsdkAudioSpeakers speakers = XSDK_AUDIO_SPEAKERS_STEREO;
+    if (NT_SUCCESS(xsdk_audio_speakers(&speakers)) && speakers == XSDK_AUDIO_SPEAKERS_SURROUND) {
+        channels = 6;
+        speaker_mode = SPEAKER_SURROUND_51;
+    } else {
+        channels = 2;
+        speaker_mode = SPEAKER_MODE_STEREO;
+    }
+
+    samples = memnew_arr(int32_t, XSDK_AUDIO_FRAME_SAMPLES * channels);
+    if (!samples) {
+        xsdk_audio_close();
+        audio_opened = false;
+        return ERR_OUT_OF_MEMORY;
+    }
+    memset(samples, 0, sizeof(int32_t) * XSDK_AUDIO_FRAME_SAMPLES * channels);
+    if (thread.start(AudioDriverXsdk::thread_func, this) != OK) {
+        xsdk_audio_close();
+        audio_opened = false;
+        memdelete_arr(samples);
+        samples = nullptr;
+        return ERR_CANT_CREATE;
+    }
+    thread_started = true;
+    return OK;
+}
+
+void AudioDriverXsdk::thread_func(void *p_userdata) {
+    AudioDriverXsdk *driver = (AudioDriverXsdk *)p_userdata;
+    while (!driver->exit_thread.is_set()) {
+        if (!driver->active.is_set()) {
+            OS::get_singleton()->delay_usec(1000);
+            continue;
+        }
+
+        float *frame = nullptr;
+        const NTSTATUS status = xsdk_audio_next_frame(250, &frame);
+        if (!NT_SUCCESS(status) || frame == nullptr) {
+            /* A transient device/queue error must not turn the mixer into a
+             * tight polling loop that starves the main thread. */
+            OS::get_singleton()->delay_usec(1000);
+            continue;
+        }
+
+        driver->lock();
+        driver->start_counting_ticks();
+        driver->audio_server_process(XSDK_AUDIO_FRAME_SAMPLES, driver->samples);
+        driver->stop_counting_ticks();
+        driver->unlock();
+
+        godot_interleaved_to_xsdk_planar(
+                driver->samples, (uint32_t)driver->channels, frame, XSDK_AUDIO_FRAME_SAMPLES);
+        xsdk_audio_queue_frame();
+    }
+}
+
+void AudioDriverXsdk::start() {
+    active.set();
+}
+
+int AudioDriverXsdk::get_mix_rate() const { return XSDK_AUDIO_RATE_HZ; }
+AudioDriver::SpeakerMode AudioDriverXsdk::get_speaker_mode() const { return speaker_mode; }
+void AudioDriverXsdk::lock() { mutex.lock(); }
+void AudioDriverXsdk::unlock() { mutex.unlock(); }
+float AudioDriverXsdk::get_latency() { return (float)XSDK_AUDIO_FRAMES_AHEAD_DEFAULT * XSDK_AUDIO_FRAME_SAMPLES / (float)XSDK_AUDIO_RATE_HZ; }
+
+void AudioDriverXsdk::finish() {
+    active.clear();
+    exit_thread.set();
+    if (thread_started) {
+        thread.wait_to_finish();
+        thread_started = false;
+    }
+    if (audio_opened) {
+        xsdk_audio_close();
+        audio_opened = false;
+    }
+    if (samples) {
+        memdelete_arr(samples);
+        samples = nullptr;
+    }
+}

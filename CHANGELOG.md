@@ -1,0 +1,68 @@
+# Changelog
+
+## 0.5.1-experimental — 1 December 2026
+
+- Optimized the software 3D triangle inner loop with incremental edge and barycentric stepping plus shared perspective reciprocals, removing repeated edge equations and per-channel perspective divisions.
+- Removed redundant per-frame framebuffer/depth clears: opaque black is established at initialization, Godot's target-clear mode owns subsequent colour clears, and each 3D scene pass clears depth once. This also fixes `clear_mode=NEVER` being erased at frame start.
+- Cached transformed positions, inverse-transpose normals and per-vertex lighting lazily for reused indexed mesh vertices, avoiding repeated model/view and lighting work across adjacent triangles.
+- Replaced per-frame texture-cache clearing with texture-revision invalidation, 120-frame inactivity pruning and a 16 MiB per-renderer LRU target (one active oversized texture may exceed it); image format conversion now operates on a copy rather than mutating the retained source texture.
+- Added approximate back-to-front triangle sorting for transparent 3D fragments, after opaque geometry, while retaining opaque depth testing.
+- Expanded source-structure checks for cache invalidation, bounded cache pruning, vertex transform reuse and transparent draw sorting.
+- Host microbenchmark (1280×720 perspective textured quad, -O3, same host): the 0.5.0 rasterizer measured 30–31 FPS; this version measures 48–55 FPS, about 40% lower frame time on that isolated pixel loop. This is not a Godot scene benchmark or an Xbox 360 result.
+- Validation: host helper tests and ASan/UBSan validate the software pixel rasterizer and helpers; no Godot PowerPC build, XEX, emulator or console frame-time test is available in this environment. This remains a CPU software renderer, not a completed Xenos backend.
+
+## 0.5.0-experimental — 1 December 2026
+
+- Added a first CPU-based 3D scene renderer wired into Godot's `RasterizerScene` callback and enabled the 3D platform profile.
+- Added indexed/unindexed triangle, triangle-strip and triangle-fan mesh submission, near/far clipping, perspective/orthographic projection, a depth buffer and perspective-correct colour/UV interpolation.
+- Added vertex normal/colour processing, inverse-transpose normal transforms, basic `SpatialMaterial` albedo colour/texture support, and CPU RGBA8 nearest-neighbour texture sampling.
+- Added directional, omni and spot diffuse lighting with colour/energy/range/attenuation/spot-cone/cull-mask handling, plus environment ambient light and solid colour background.
+- Fixed directional-light diffuse sign and resolved material selection using instance override, per-instance surface material and mesh-surface fallback.
+- Fixed alpha-zero fragments writing depth and added transparent/translucent regression cases.
+- Added a rotating cube/sphere 3D reference scene and updated the port status/roadmap to describe the actual 3D feature boundary.
+- The 3D path remains software-only and unvalidated on the Xbox 360 toolchain/hardware; shadows, PBR, custom shaders, skeletal animation, particles, probes, independent viewports and correctly sorted transparency are not implemented.
+- Validation: 33 host tests pass (5 scaffold + 28 port); the software 2D, software 3D and audio helper binaries pass AddressSanitizer and UndefinedBehaviorSanitizer. This does not compile the Godot platform overlay or produce an XEX.
+
+## 0.4.1-experimental — 1 December 2026
+
+- Corrected the PowerPC-to-Xenos front-buffer byte order. The software ARGB framebuffer is now converted into the word representation expected by xsdk's scan-out surface before row upload; host regression vectors cover alpha, black and red values.
+- Added a persistent upload staging buffer and guards against presenting when that buffer is unavailable.
+- Hardened SCons detection and both build entry points to verify that GCC and G++ really target `powerpc-xsdk-elf`, rather than trusting executable names alone.
+- Build preflight now checks the xsdk linker script, static library and ELF-to-XEX packer before invoking SCons/CMake.
+- Re-ran the expanded host suite: 25 tests pass. This remains a source-level/host validation, not a PowerPC engine build or hardware test.
+
+## 0.4.0-experimental — 1 December 2026
+
+- Audited CanvasItem commands against the pinned Godot 3.5.3 source and fixed transform/clip handling, polygon index counts, unindexed sequential triangle arrays and triangle-strip polyline semantics.
+- Removed the dedicated-server build define from the graphical console target while retaining the 3D-disabled 2D build profile.
+- Added per-vertex colour interpolation for triangle and textured-triangle commands, plus gradient line segments for polylines and two-point primitives.
+- Improved transformed line-width handling under non-uniform scale and rotation.
+- Added a continuous elapsed-time bridge from system ticks to the xsdk GPU clock, with overflow-safe clock conversion and synchronization across threads, including safe GPU-clock reads during teardown.
+- Added CPU UV wrapping for tiled texture rectangles so `CANVAS_RECT_TILE` does not clamp repeated UVs at the image edge.
+- Added audio sample-buffer allocation failure handling, archive-source version checks and more source-level compatibility checks.
+- Replaced the dummy storage's zero-sized public texture queries with image-backed width/height/depth and proxy-size reporting, so Sprite/UI layout can obtain actual dimensions.
+- Switched the OS class onto Godot's `OS_Unix` core lifecycle instead of duplicating only part of its setup; this restores common clock and file-service initialization.
+- Corrected Godot's `utc=false` date/time semantics and sourced the local offset from XAM's `GetTimeZoneInformation`, including current standard/daylight bias.
+- Expanded host tests and verified the software canvas under AddressSanitizer and UndefinedBehaviorSanitizer.
+
+This remains an unbuilt/unvalidated target port. The new checks validate host-side software paths and source assumptions; they do not replace a PowerPC cross-build or Xbox 360 run.
+
+## 0.3.0-experimental — 1 December 2026
+
+- Replaced the pure dummy canvas path with a restricted CPU-based 2D renderer.
+- Added shape drawing, basic textured rectangles, clipping and alpha blending.
+- Added a per-frame texture-image cache for repeated atlas/glyph sampling.
+- Connected renderer initialization and presentation to xsdk GPU/display APIs.
+- Corrected Xbox trigger-axis values to Godot's -1..+1 convention.
+- Added pinned Godot source retrieval and source-revision checks.
+- Added host-side C++ tests for software canvas primitives and audio conversion.
+
+This is still an unbuilt/unvalidated port. See `docs/PORT_STATUS.md` for the precise implementation boundary.
+
+## 0.2.0-experimental
+
+- Added the initial Godot 3.5.3 OS/audio/input platform overlay and XEX packaging action.
+
+## 0.1.0-experimental
+
+- Added the standalone xsdk bootstrap title and initial project scaffold.

@@ -1,0 +1,1683 @@
+/**************************************************************************/
+/*  rasterizer_xbox360.cpp                                                */
+/**************************************************************************/
+/* Restricted Godot 3.5 software renderer for xsdk/Xbox 360.               */
+/* CPU 2D CanvasItem subset plus basic CPU 3D mesh rasterization.          */
+/* It is a CPU renderer; it does not use or pretend to implement Xenos    */
+/* shader/GPU acceleration.                                               */
+/**************************************************************************/
+
+#include "rasterizer_xbox360.h"
+
+#include "core/print_string.h"
+#include "core/os/mutex.h"
+#include "xsdk/display.h"
+#include "xsdk/gpu.h"
+#include "xsdk/log.h"
+#include "xsdk/present.h"
+
+#include <limits.h>
+#include <math.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <string.h>
+
+namespace {
+static const uint32_t SCREEN_WIDTH = 1280;
+static const uint32_t SCREEN_HEIGHT = 720;
+static const uint32_t PRESENT_TIMEOUT_MS = 1000;
+static Mutex global_gpu_ready_mutex;
+static bool global_gpu_ready = false;
+
+static bool get_global_gpu_ready() {
+    global_gpu_ready_mutex.lock();
+    const bool ready = global_gpu_ready;
+    global_gpu_ready_mutex.unlock();
+    return ready;
+}
+
+static void set_global_gpu_ready(bool ready) {
+    global_gpu_ready_mutex.lock();
+    global_gpu_ready = ready;
+    global_gpu_ready_mutex.unlock();
+}
+
+static bool read_global_gpu_clock(uint64_t &r_ticks) {
+    /* Keep the readiness lock held while querying xsdk. finalize() takes the
+     * same lock to make the device unavailable before closing it, so an OS
+     * timing call cannot race into xsdk_gpu_clock() during teardown. */
+    global_gpu_ready_mutex.lock();
+    const bool ready = global_gpu_ready;
+    if (ready) r_ticks = xsdk_gpu_clock();
+    global_gpu_ready_mutex.unlock();
+    return ready;
+}
+
+static bool get_framebuffer_pixel_count(uint32_t width, uint32_t height, size_t &r_count) {
+    if (width == 0 || height == 0) return false;
+    if ((size_t)width > SIZE_MAX / sizeof(uint32_t) / (size_t)height) return false;
+    r_count = (size_t)width * (size_t)height;
+    return true;
+}
+
+static uint8_t to_u8(float value) {
+    if (!(value == value)) return 0;
+    if (value <= 0.0f) return 0;
+    if (value >= 1.0f) return 255;
+    return (uint8_t)(value * 255.0f + 0.5f);
+}
+
+static uint32_t color_to_argb(const Color &color) {
+    return ((uint32_t)to_u8(color.a) << 24) |
+            ((uint32_t)to_u8(color.r) << 16) |
+            ((uint32_t)to_u8(color.g) << 8) |
+            (uint32_t)to_u8(color.b);
+}
+
+static Xbox360Point transform_point(const Transform2D &transform, const Point2 &point) {
+    const Point2 result = transform.xform(point);
+    return Xbox360Point(result.x, result.y);
+}
+
+static int clip_floor(float value, int limit) {
+    if (!(value == value) || value <= 0.0f) return 0;
+    if (value >= (float)limit) return limit;
+    return (int)floorf(value);
+}
+
+static int clip_ceil(float value, int limit) {
+    if (!(value == value) || value <= 0.0f) return 0;
+    if (value >= (float)limit) return limit;
+    return (int)ceilf(value);
+}
+
+static void set_clip_rect(Xbox360SoftwareCanvas &canvas, const Rect2 &rect) {
+    /* Godot 3.5 computes final_clip_rect in render-target coordinates before
+     * dispatching CanvasItems. Do not apply p_base_transform a second time. */
+    canvas.set_clip(clip_floor(rect.position.x, canvas.get_width()),
+            clip_floor(rect.position.y, canvas.get_height()),
+            clip_ceil(rect.position.x + rect.size.x, canvas.get_width()),
+            clip_ceil(rect.position.y + rect.size.y, canvas.get_height()));
+}
+
+static void draw_quad(Xbox360SoftwareCanvas &canvas, const Transform2D &transform,
+        const Rect2 &rect, uint32_t color) {
+    const Point2 p0 = rect.position;
+    const Point2 p1(rect.position.x + rect.size.x, rect.position.y);
+    const Point2 p2(rect.position.x + rect.size.x, rect.position.y + rect.size.y);
+    const Point2 p3(rect.position.x, rect.position.y + rect.size.y);
+    const Xbox360Point a = transform_point(transform, p0);
+    const Xbox360Point b = transform_point(transform, p1);
+    const Xbox360Point c = transform_point(transform, p2);
+    const Xbox360Point d = transform_point(transform, p3);
+    canvas.fill_triangle(a, b, c, color);
+    canvas.fill_triangle(a, c, d, color);
+}
+
+static void draw_transformed_circle(Xbox360SoftwareCanvas &canvas, const Transform2D &transform,
+        const Point2 &center, float radius, uint32_t color) {
+    if (!(radius > 0.0f) || !(radius <= FLT_MAX)) return;
+    const int segments = 32;
+    const Xbox360Point transformed_center = transform_point(transform, center);
+    Xbox360Point previous = transform_point(transform,
+            center + Point2(radius, 0.0f));
+    for (int i = 1; i <= segments; ++i) {
+        const float angle = (float)i * 6.28318530717958647692f / (float)segments;
+        const Point2 local_point(center.x + cosf(angle) * radius,
+                center.y + sinf(angle) * radius);
+        const Xbox360Point current = transform_point(transform, local_point);
+        canvas.fill_triangle(transformed_center, previous, current, color);
+        previous = current;
+    }
+}
+
+static Color vertex_color(const Vector<Color> &colors, int index) {
+    if (colors.size() == 0) return Color(1, 1, 1, 1);
+    if (colors.size() == 1 || index < 0 || index >= colors.size()) return colors[0];
+    return colors[index];
+}
+
+static float transformed_line_width(const Transform2D &transform,
+        const Point2 &from, const Point2 &to, float width) {
+    const Vector2 direction = to - from;
+    const float length = direction.length();
+    if (length <= 0.0001f) {
+        return MAX(1.0f, width * (transform.elements[0].length() + transform.elements[1].length()) * 0.5f);
+    }
+    const Vector2 normal(-direction.y / length, direction.x / length);
+    const Vector2 transformed_normal = transform.elements[0] * normal.x + transform.elements[1] * normal.y;
+    return MAX(1.0f, width * transformed_normal.length());
+}
+
+static void draw_textured_quad(Xbox360SoftwareCanvas &canvas, const Transform2D &transform,
+        const Rect2 &rect, const Rect2 &source, uint8_t flags, const Color &modulate,
+        const uint8_t *rgba, int image_width, int image_height) {
+    if (!rgba || image_width <= 0 || image_height <= 0) return;
+
+    const bool region = (flags & RasterizerCanvas::CANVAS_RECT_REGION) != 0;
+    const bool tile = (flags & RasterizerCanvas::CANVAS_RECT_TILE) != 0;
+    const bool flip_h = (flags & RasterizerCanvas::CANVAS_RECT_FLIP_H) != 0;
+    const bool flip_v = (flags & RasterizerCanvas::CANVAS_RECT_FLIP_V) != 0;
+    const bool transpose = (flags & RasterizerCanvas::CANVAS_RECT_TRANSPOSE) != 0;
+    float u0 = region ? source.position.x / (float)image_width : 0.0f;
+    float v0 = region ? source.position.y / (float)image_height : 0.0f;
+    float u1 = region ? (source.position.x + source.size.x) / (float)image_width : 1.0f;
+    float v1 = region ? (source.position.y + source.size.y) / (float)image_height : 1.0f;
+    if (tile) {
+        /* Tile once per source texel. UVs must span destination-size / image-size
+         * so rectangles larger than one texture actually repeat, not stretch. */
+        u1 = u0 + xbox360_tiled_uv_extent(rect.size.x, image_width);
+        v1 = v0 + xbox360_tiled_uv_extent(rect.size.y, image_height);
+    }
+    if (flip_h) { const float temp = u0; u0 = u1; u1 = temp; }
+    if (flip_v) { const float temp = v0; v0 = v1; v1 = temp; }
+
+    Xbox360Point uv0(u0, v0), uv1(u1, v0), uv2(u1, v1), uv3(u0, v1);
+    if (transpose) {
+        Xbox360Point temp = uv1;
+        uv1 = uv3;
+        uv3 = temp;
+    }
+    Point2 points[4] = {
+        rect.position,
+        rect.position + Point2(rect.size.x, 0.0f),
+        rect.position + rect.size,
+        rect.position + Point2(0.0f, rect.size.y),
+    };
+    /* Godot normalizes negative destination sizes while keeping the source
+     * UV orientation unchanged. Reorder geometry corners, not UV corners. */
+    if (rect.size.x < 0.0f) {
+        Point2 temp = points[0]; points[0] = points[1]; points[1] = temp;
+        temp = points[2]; points[2] = points[3]; points[3] = temp;
+    }
+    if (rect.size.y < 0.0f) {
+        Point2 temp = points[0]; points[0] = points[3]; points[3] = temp;
+        temp = points[1]; points[1] = points[2]; points[2] = temp;
+    }
+    const Xbox360Point a = transform_point(transform, points[0]);
+    const Xbox360Point b = transform_point(transform, points[1]);
+    const Xbox360Point c = transform_point(transform, points[2]);
+    const Xbox360Point d = transform_point(transform, points[3]);
+    const uint32_t packed_modulate = color_to_argb(modulate);
+    canvas.fill_textured_triangle(a, b, c, uv0, uv1, uv2, rgba, image_width, image_height,
+            packed_modulate, tile);
+    canvas.fill_textured_triangle(a, c, d, uv0, uv2, uv3, rgba, image_width, image_height,
+            packed_modulate, tile);
+}
+}
+
+RasterizerCanvasXbox360::TextureCacheEntry *RasterizerCanvasXbox360::get_texture_cache(RID texture) {
+    if (!RasterizerStorage::base_singleton || !texture.is_valid()) return NULL;
+    RasterizerStorageXbox360 *platform_storage =
+            static_cast<RasterizerStorageXbox360 *>(RasterizerStorage::base_singleton);
+    const uint32_t revision = platform_storage->texture_get_revision(texture);
+    for (int i = 0; i < texture_cache.size(); ++i) {
+        if (texture_cache[i].rid != texture) continue;
+        if (texture_cache[i].revision == revision) {
+            texture_cache.write[i].last_used_frame = cache_frame;
+            return &texture_cache.write[i];
+        }
+        texture_cache.remove(i);
+        break;
+    }
+
+    Ref<Image> source_image = platform_storage->texture_get_data(texture, 0);
+    if (source_image.is_null() || source_image->empty()) return NULL;
+    /* texture_get_data returns the storage image itself in RasterizerStorageDummy.
+     * Convert a copy: decompressing or converting the returned Ref in-place
+     * would silently mutate the resource and change what later API reads see. */
+    Ref<Image> image = Ref<Image>(memnew(Image));
+    if (image.is_null()) return NULL;
+    image->copy_internals_from(source_image);
+    if (image->is_compressed() && image->decompress() != OK) return NULL;
+    if (image->get_format() != Image::FORMAT_RGBA8) image->convert(Image::FORMAT_RGBA8);
+
+    TextureCacheEntry entry;
+    entry.rid = texture;
+    entry.revision = revision;
+    entry.last_used_frame = cache_frame;
+    entry.width = image->get_width();
+    entry.height = image->get_height();
+    if (entry.width <= 0 || entry.height <= 0) return NULL;
+    if ((size_t)entry.width > SIZE_MAX / (size_t)entry.height / 4) return NULL;
+    const size_t required_bytes = (size_t)entry.width * (size_t)entry.height * 4;
+    entry.rgba = image->get_data();
+    if ((size_t)entry.rgba.size() < required_bytes) return NULL;
+    entry.byte_size = (uint64_t)required_bytes;
+    texture_cache.push_back(entry);
+    return &texture_cache.write[texture_cache.size() - 1];
+}
+
+void RasterizerCanvasXbox360::prune_texture_cache() {
+    /* Keep recently used textures resident across frames, while bounding the
+     * extra CPU-side copy. A single oversized active texture is retained. */
+    const uint64_t cache_budget = 16u * 1024u * 1024u;
+    for (int i = texture_cache.size() - 1; i >= 0; --i) {
+        if (cache_frame > texture_cache[i].last_used_frame &&
+                cache_frame - texture_cache[i].last_used_frame > 120) texture_cache.remove(i);
+    }
+    uint64_t cached_bytes = 0;
+    for (int i = 0; i < texture_cache.size(); ++i) cached_bytes += texture_cache[i].byte_size;
+    while (cached_bytes > cache_budget && texture_cache.size() > 1) {
+        int oldest = 0;
+        for (int i = 1; i < texture_cache.size(); ++i) {
+            if (texture_cache[i].last_used_frame < texture_cache[oldest].last_used_frame) oldest = i;
+        }
+        cached_bytes -= texture_cache[oldest].byte_size;
+        texture_cache.remove(oldest);
+    }
+}
+
+void RasterizerCanvasXbox360::configure(uint32_t *pixels, int width, int height) {
+    canvas.configure(pixels, width, height);
+}
+
+void RasterizerCanvasXbox360::begin_frame() {
+    ++cache_frame;
+    prune_texture_cache();
+    canvas.reset_clip();
+}
+
+void RasterizerCanvasXbox360::canvas_render_items(Item *item, int p_z, const Color &p_modulate,
+        Light *p_light, const Transform2D &p_transform) {
+    typedef Item::Command Command;
+    (void)p_z;
+    (void)p_light;
+    (void)p_transform;
+
+    for (Item *ci = item; ci; ci = ci->next) {
+        if (!ci->visible) continue;
+        const Color item_modulate = ci->final_modulate * p_modulate;
+        if (item_modulate.a <= 0.001f) continue;
+
+        canvas.reset_clip();
+        if (ci->final_clip_owner) {
+            set_clip_rect(canvas, ci->final_clip_rect);
+        }
+
+        /* Godot 3.5 has already folded the canvas transform into
+         * Item::final_transform and final_clip_rect before this callback. */
+        Transform2D item_transform = ci->final_transform;
+        for (int command_index = 0; command_index < ci->commands.size(); ++command_index) {
+            Command *base = ci->commands[command_index];
+            if (!base) continue;
+
+            switch (base->type) {
+                case Command::TYPE_LINE: {
+                    Item::CommandLine *line = static_cast<Item::CommandLine *>(base);
+                    const Xbox360Point from = transform_point(item_transform, line->from);
+                    const Xbox360Point to = transform_point(item_transform, line->to);
+                    const Color color = item_modulate * line->color;
+                    const float width = transformed_line_width(item_transform, line->from, line->to, line->width);
+                    canvas.draw_line(from.x, from.y, to.x, to.y, width, color_to_argb(color));
+                } break;
+
+                case Command::TYPE_RECT: {
+                    Item::CommandRect *rect = static_cast<Item::CommandRect *>(base);
+                    const Color modulate = item_modulate * rect->modulate;
+                    if (rect->texture.is_valid()) {
+                        TextureCacheEntry *texture = get_texture_cache(rect->texture);
+                        if (texture) {
+                            PoolVector<uint8_t>::Read pixels = texture->rgba.read();
+                            draw_textured_quad(canvas, item_transform, rect->rect, rect->source, rect->flags,
+                                    modulate, pixels.ptr(), texture->width, texture->height);
+                        }
+                    } else {
+                        draw_quad(canvas, item_transform, rect->rect, color_to_argb(modulate));
+                    }
+                } break;
+
+                case Command::TYPE_CIRCLE: {
+                    Item::CommandCircle *circle = static_cast<Item::CommandCircle *>(base);
+                    draw_transformed_circle(canvas, item_transform, circle->pos, circle->radius,
+                            color_to_argb(item_modulate * circle->color));
+                } break;
+
+                case Command::TYPE_POLYLINE: {
+                    Item::CommandPolyLine *polyline = static_cast<Item::CommandPolyLine *>(base);
+                    if (polyline->triangles.size() >= 3) {
+                        /* CommandPolyLine::triangles is a triangle strip, not
+                         * a triangle list. fill_triangle normalizes winding. */
+                        for (int i = 0; i + 2 < polyline->triangles.size(); ++i) {
+                            const Xbox360Point a = transform_point(item_transform, polyline->triangles[i]);
+                            const Xbox360Point b = transform_point(item_transform, polyline->triangles[i + 1]);
+                            const Xbox360Point c = transform_point(item_transform, polyline->triangles[i + 2]);
+                            canvas.fill_colored_triangle(a, b, c,
+                                    color_to_argb(item_modulate * vertex_color(polyline->triangle_colors, i)),
+                                    color_to_argb(item_modulate * vertex_color(polyline->triangle_colors, i + 1)),
+                                    color_to_argb(item_modulate * vertex_color(polyline->triangle_colors, i + 2)));
+                        }
+                    } else if (polyline->multiline) {
+                        for (int i = 0; i + 1 < polyline->lines.size(); i += 2) {
+                            const Xbox360Point from = transform_point(item_transform, polyline->lines[i]);
+                            const Xbox360Point to = transform_point(item_transform, polyline->lines[i + 1]);
+                            const uint32_t color_from = color_to_argb(item_modulate * vertex_color(polyline->line_colors, i));
+                            const uint32_t color_to = color_to_argb(item_modulate * vertex_color(polyline->line_colors, i + 1));
+                            canvas.draw_gradient_line(from.x, from.y, to.x, to.y, 1.0f, color_from, color_to);
+                        }
+                    } else {
+                        for (int i = 0; i + 1 < polyline->lines.size(); ++i) {
+                            const Xbox360Point from = transform_point(item_transform, polyline->lines[i]);
+                            const Xbox360Point to = transform_point(item_transform, polyline->lines[i + 1]);
+                            const uint32_t color_from = color_to_argb(item_modulate * vertex_color(polyline->line_colors, i));
+                            const uint32_t color_to = color_to_argb(item_modulate * vertex_color(polyline->line_colors, i + 1));
+                            canvas.draw_gradient_line(from.x, from.y, to.x, to.y, 1.0f,
+                                    color_from, color_to, i + 2 == polyline->lines.size());
+                        }
+                    }
+                } break;
+
+                case Command::TYPE_PRIMITIVE: {
+                    Item::CommandPrimitive *primitive = static_cast<Item::CommandPrimitive *>(base);
+                    const int point_count = primitive->points.size();
+                    if (point_count == 1) {
+                        const Xbox360Point point = transform_point(item_transform, primitive->points[0]);
+                        if (point.x >= 0.0f && point.y >= 0.0f &&
+                                point.x < (float)canvas.get_width() && point.y < (float)canvas.get_height()) {
+                            const Color color = item_modulate * (primitive->colors.size() > 0 ?
+                                    primitive->colors[0] : Color(1, 1, 1, 1));
+                            canvas.put_pixel((int)floorf(point.x),
+                                    (int)floorf(point.y), color_to_argb(color));
+                        }
+                        break;
+                    }
+                    if (point_count == 2) {
+                        const Xbox360Point from = transform_point(item_transform, primitive->points[0]);
+                        const Xbox360Point to = transform_point(item_transform, primitive->points[1]);
+                        const uint32_t color_from = color_to_argb(item_modulate * vertex_color(primitive->colors, 0));
+                        const uint32_t color_to = color_to_argb(item_modulate * vertex_color(primitive->colors, 1));
+                        canvas.draw_gradient_line(from.x, from.y, to.x, to.y, 1.0f, color_from, color_to);
+                        break;
+                    }
+                    if (point_count < 3) break;
+
+                    TextureCacheEntry *texture = primitive->texture.is_valid() ? get_texture_cache(primitive->texture) : NULL;
+                    PoolVector<uint8_t>::Read texture_pixels;
+                    const bool textured = texture && primitive->uvs.size() >= point_count;
+                    if (textured) texture_pixels = texture->rgba.read();
+                    const Xbox360Point first = transform_point(item_transform, primitive->points[0]);
+                    for (int i = 1; i + 1 < point_count; ++i) {
+                        const Xbox360Point b = transform_point(item_transform, primitive->points[i]);
+                        const Xbox360Point c = transform_point(item_transform, primitive->points[i + 1]);
+                        const uint32_t color_a = color_to_argb(item_modulate * vertex_color(primitive->colors, 0));
+                        const uint32_t color_b = color_to_argb(item_modulate * vertex_color(primitive->colors, i));
+                        const uint32_t color_c = color_to_argb(item_modulate * vertex_color(primitive->colors, i + 1));
+                        if (textured) {
+                            canvas.fill_textured_triangle(first, b, c,
+                                    Xbox360Point(primitive->uvs[0].x, primitive->uvs[0].y),
+                                    Xbox360Point(primitive->uvs[i].x, primitive->uvs[i].y),
+                                    Xbox360Point(primitive->uvs[i + 1].x, primitive->uvs[i + 1].y),
+                                    texture_pixels.ptr(), texture->width, texture->height,
+                                    color_a, color_b, color_c);
+                        } else {
+                            canvas.fill_colored_triangle(first, b, c, color_a, color_b, color_c);
+                        }
+                    }
+                } break;
+
+                case Command::TYPE_POLYGON: {
+                    Item::CommandPolygon *polygon = static_cast<Item::CommandPolygon *>(base);
+                    if (polygon->points.size() < 3) break;
+                    TextureCacheEntry *texture = polygon->texture.is_valid() ? get_texture_cache(polygon->texture) : NULL;
+                    PoolVector<uint8_t>::Read texture_pixels;
+                    const bool textured = texture && polygon->uvs.size() >= polygon->points.size();
+                    if (textured) texture_pixels = texture->rgba.read();
+
+                    /* CommandPolygon is also used for triangle arrays. If its
+                     * index vector is empty, vertices are sequential triples;
+                     * they are not a triangle fan. The count field is the
+                     * number of indices/vertices to draw. */
+                    const int available = polygon->indices.size() > 0 ?
+                            MIN(MAX(polygon->count, 0), polygon->indices.size()) :
+                            MIN(MAX(polygon->count, 0), polygon->points.size());
+                    const int triangle_count = available / 3;
+                    const int *indices = polygon->indices.size() > 0 ? polygon->indices.ptr() : NULL;
+                    for (int triangle = 0; triangle < triangle_count; ++triangle) {
+                        int a = 0, b = 0, c = 0;
+                        if (!xbox360_get_triangle_indices(indices, polygon->indices.size(),
+                                    polygon->count, polygon->points.size(), triangle, a, b, c)) continue;
+                        const uint32_t color_a = color_to_argb(item_modulate * vertex_color(polygon->colors, a));
+                        const uint32_t color_b = color_to_argb(item_modulate * vertex_color(polygon->colors, b));
+                        const uint32_t color_c = color_to_argb(item_modulate * vertex_color(polygon->colors, c));
+                        const Xbox360Point pa = transform_point(item_transform, polygon->points[a]);
+                        const Xbox360Point pb = transform_point(item_transform, polygon->points[b]);
+                        const Xbox360Point pc = transform_point(item_transform, polygon->points[c]);
+                        if (textured) {
+                            canvas.fill_textured_triangle(pa, pb, pc,
+                                    Xbox360Point(polygon->uvs[a].x, polygon->uvs[a].y),
+                                    Xbox360Point(polygon->uvs[b].x, polygon->uvs[b].y),
+                                    Xbox360Point(polygon->uvs[c].x, polygon->uvs[c].y),
+                                    texture_pixels.ptr(), texture->width, texture->height,
+                                    color_a, color_b, color_c);
+                        } else {
+                            canvas.fill_colored_triangle(pa, pb, pc, color_a, color_b, color_c);
+                        }
+                    }
+                } break;
+
+                case Command::TYPE_TRANSFORM: {
+                    Item::CommandTransform *transform = static_cast<Item::CommandTransform *>(base);
+                    item_transform = ci->final_transform * transform->xform;
+                } break;
+
+                case Command::TYPE_CLIP_IGNORE: {
+                    Item::CommandClipIgnore *clip = static_cast<Item::CommandClipIgnore *>(base);
+                    if (clip->ignore) canvas.reset_clip();
+                    else if (ci->final_clip_owner) {
+                        set_clip_rect(canvas, ci->final_clip_rect);
+                    }
+                } break;
+
+                // Nine-patches, meshes, multimeshes, particles and material shaders are
+                // outside this first software-renderer subset.
+                default: break;
+            }
+        }
+    }
+    canvas.reset_clip();
+}
+
+namespace {
+struct Xbox360ClipVertex {
+    Vector3 view_position;
+    Color color;
+    Vector2 uv;
+};
+
+static Color xbox360_lerp_color(const Color &a, const Color &b, float t) {
+    return Color(a.r + (b.r - a.r) * t,
+            a.g + (b.g - a.g) * t,
+            a.b + (b.b - a.b) * t,
+            a.a + (b.a - a.a) * t);
+}
+
+static int xbox360_clip_depth_plane(const Xbox360ClipVertex *input, int input_count,
+        Xbox360ClipVertex *output, float plane_depth, bool keep_greater) {
+    if (!input || !output || input_count <= 0) return 0;
+    int output_count = 0;
+    for (int i = 0; i < input_count; ++i) {
+        const Xbox360ClipVertex &a = input[i];
+        const Xbox360ClipVertex &b = input[(i + 1) % input_count];
+        const float depth_a = -a.view_position.z;
+        const float depth_b = -b.view_position.z;
+        const bool inside_a = keep_greater ? depth_a >= plane_depth : depth_a <= plane_depth;
+        const bool inside_b = keep_greater ? depth_b >= plane_depth : depth_b <= plane_depth;
+        if (inside_a && inside_b) {
+            if (output_count < 8) output[output_count++] = b;
+        } else if (inside_a && !inside_b) {
+            const float denominator = depth_b - depth_a;
+            if (fabsf(denominator) > 1.0e-8f && output_count < 8) {
+                const float t = CLAMP((plane_depth - depth_a) / denominator, 0.0f, 1.0f);
+                output[output_count].view_position = a.view_position + (b.view_position - a.view_position) * t;
+                output[output_count].color = xbox360_lerp_color(a.color, b.color, t);
+                output[output_count].uv = a.uv + (b.uv - a.uv) * t;
+                ++output_count;
+            }
+        } else if (!inside_a && inside_b) {
+            const float denominator = depth_b - depth_a;
+            if (fabsf(denominator) > 1.0e-8f && output_count < 8) {
+                const float t = CLAMP((plane_depth - depth_a) / denominator, 0.0f, 1.0f);
+                output[output_count].view_position = a.view_position + (b.view_position - a.view_position) * t;
+                output[output_count].color = xbox360_lerp_color(a.color, b.color, t);
+                output[output_count].uv = a.uv + (b.uv - a.uv) * t;
+                ++output_count;
+            }
+            if (output_count < 8) output[output_count++] = b;
+        }
+    }
+    return output_count;
+}
+
+static Color xbox360_shade_vertex(const Color &base, const Vector3 &normal,
+        const Vector3 &view_position, const Color &ambient,
+        const Vector<RasterizerSceneXbox360::RenderLight> &lights, uint32_t layer_mask) {
+    float illumination_r = MAX(0.0f, ambient.r);
+    float illumination_g = MAX(0.0f, ambient.g);
+    float illumination_b = MAX(0.0f, ambient.b);
+
+    for (int i = 0; i < lights.size(); ++i) {
+        const RasterizerSceneXbox360::RenderLight &light = lights[i];
+        if ((light.cull_mask & layer_mask) == 0) continue;
+
+        Vector3 to_light;
+        float attenuation = 1.0f;
+        if (light.type == VS::LIGHT_DIRECTIONAL) {
+            /* Godot's light transform -Z is the direction light rays travel.
+             * Diffuse shading needs the vector from the surface back to the
+             * light source, so it is the opposite direction. Spot-cone tests
+             * below deliberately use the ray direction instead. */
+            to_light = -light.direction;
+        } else {
+            const Vector3 offset = light.position - view_position;
+            const float distance_squared = offset.length_squared();
+            if (!(distance_squared > 1.0e-8f) || distance_squared >= light.range * light.range) continue;
+            const float distance = sqrtf(distance_squared);
+            to_light = offset / distance;
+            const float range_fade = CLAMP(1.0f - distance / light.range, 0.0f, 1.0f);
+            attenuation = powf(range_fade, MAX(0.01f, light.attenuation));
+
+            if (light.type == VS::LIGHT_SPOT) {
+                const Vector3 from_light = -to_light;
+                const float cone = CLAMP(light.direction.dot(from_light), -1.0f, 1.0f);
+                const float angle_degrees = acosf(cone) * 57.29577951308232f;
+                if (light.spot_angle_degrees <= 0.0f || angle_degrees >= light.spot_angle_degrees) continue;
+                const float angle_fraction = CLAMP(angle_degrees / light.spot_angle_degrees, 0.0f, 1.0f);
+                attenuation *= powf(1.0f - angle_fraction, MAX(0.01f, light.spot_attenuation));
+            }
+        }
+
+        const float diffuse = MAX(0.0f, normal.dot(to_light)) * light.energy * attenuation;
+        const float sign = light.negative ? -1.0f : 1.0f;
+        illumination_r += sign * light.color.r * diffuse;
+        illumination_g += sign * light.color.g * diffuse;
+        illumination_b += sign * light.color.b * diffuse;
+    }
+
+    illumination_r = CLAMP(illumination_r, 0.0f, 4.0f);
+    illumination_g = CLAMP(illumination_g, 0.0f, 4.0f);
+    illumination_b = CLAMP(illumination_b, 0.0f, 4.0f);
+    return Color(base.r * illumination_r, base.g * illumination_g,
+            base.b * illumination_b, base.a);
+}
+}
+
+void RasterizerStorageXbox360::bump_texture_revision(RID p_texture) {
+    if (!p_texture.is_valid()) return;
+    for (int i = 0; i < texture_revisions.size(); ++i) {
+        if (texture_revisions[i].texture == p_texture) {
+            ++texture_revisions.write[i].revision;
+            if (texture_revisions[i].revision == 0) texture_revisions.write[i].revision = 1;
+            return;
+        }
+    }
+    TextureRevision revision;
+    revision.texture = p_texture;
+    texture_revisions.push_back(revision);
+}
+
+uint32_t RasterizerStorageXbox360::texture_get_revision(RID p_texture) const {
+    for (int i = 0; i < texture_revisions.size(); ++i) {
+        if (texture_revisions[i].texture == p_texture) return texture_revisions[i].revision;
+    }
+    return 0;
+}
+
+void RasterizerStorageXbox360::texture_allocate(RID p_texture, int p_width, int p_height,
+        int p_depth_3d, Image::Format p_format, VisualServer::TextureType p_type, uint32_t p_flags) {
+    RasterizerStorageDummy::texture_allocate(p_texture, p_width, p_height,
+            p_depth_3d, p_format, p_type, p_flags);
+    bump_texture_revision(p_texture);
+}
+
+void RasterizerStorageXbox360::texture_set_data(RID p_texture, const Ref<Image> &p_image, int p_layer) {
+    RasterizerStorageDummy::texture_set_data(p_texture, p_image, p_layer);
+    bump_texture_revision(p_texture);
+}
+
+void RasterizerStorageXbox360::texture_set_data_partial(RID p_texture, const Ref<Image> &p_image,
+        int p_src_x, int p_src_y, int p_src_w, int p_src_h,
+        int p_dst_x, int p_dst_y, int p_dst_mip, int p_layer) {
+    RasterizerStorageDummy::texture_set_data_partial(p_texture, p_image,
+            p_src_x, p_src_y, p_src_w, p_src_h, p_dst_x, p_dst_y, p_dst_mip, p_layer);
+    bump_texture_revision(p_texture);
+}
+
+void RasterizerStorageXbox360::texture_set_flags(RID p_texture, uint32_t p_flags) {
+    RasterizerStorageDummy::texture_set_flags(p_texture, p_flags);
+    bump_texture_revision(p_texture);
+}
+
+void RasterizerStorageXbox360::texture_set_proxy(RID p_proxy, RID p_base) {
+    RasterizerStorageDummy::texture_set_proxy(p_proxy, p_base);
+    bump_texture_revision(p_proxy);
+}
+
+RID RasterizerStorageXbox360::material_create() {
+    MaterialData *material = memnew(MaterialData);
+    ERR_FAIL_COND_V(!material, RID());
+    return material_owner.make_rid(material);
+}
+
+void RasterizerStorageXbox360::material_set_shader(RID p_material, RID p_shader) {
+    MaterialData *material = material_owner.getornull(p_material);
+    ERR_FAIL_NULL(material);
+    material->shader = p_shader;
+}
+
+RID RasterizerStorageXbox360::material_get_shader(RID p_material) const {
+    MaterialData *material = material_owner.getornull(p_material);
+    return material ? material->shader : RID();
+}
+
+void RasterizerStorageXbox360::material_set_param(RID p_material,
+        const StringName &p_param, const Variant &p_value) {
+    MaterialData *material = material_owner.getornull(p_material);
+    ERR_FAIL_NULL(material);
+    for (int i = 0; i < material->params.size(); ++i) {
+        if (material->params[i].name == p_param) {
+            material->params.write[i].value = p_value;
+            return;
+        }
+    }
+    MaterialParam entry;
+    entry.name = p_param;
+    entry.value = p_value;
+    material->params.push_back(entry);
+}
+
+Variant RasterizerStorageXbox360::material_get_param(RID p_material, const StringName &p_param) const {
+    MaterialData *material = material_owner.getornull(p_material);
+    if (!material) return Variant();
+    for (int i = 0; i < material->params.size(); ++i) {
+        if (material->params[i].name == p_param) return material->params[i].value;
+    }
+    return Variant();
+}
+
+Variant RasterizerStorageXbox360::material_get_param_default(RID p_material, const StringName &p_param) const {
+    return material_get_param(p_material, p_param);
+}
+
+void RasterizerStorageXbox360::material_set_render_priority(RID p_material, int p_priority) {
+    MaterialData *material = material_owner.getornull(p_material);
+    ERR_FAIL_NULL(material);
+    material->render_priority = p_priority;
+}
+
+void RasterizerStorageXbox360::material_set_line_width(RID p_material, float p_width) {
+    MaterialData *material = material_owner.getornull(p_material);
+    ERR_FAIL_NULL(material);
+    material->line_width = MAX(0.1f, p_width);
+}
+
+void RasterizerStorageXbox360::material_set_next_pass(RID p_material, RID p_next_pass) {
+    MaterialData *material = material_owner.getornull(p_material);
+    ERR_FAIL_NULL(material);
+    material->next_pass = p_next_pass;
+}
+
+bool RasterizerStorageXbox360::material_is_animated(RID p_material) {
+    (void)p_material;
+    return false;
+}
+
+bool RasterizerStorageXbox360::material_casts_shadows(RID p_material) {
+    (void)p_material;
+    return false;
+}
+
+void RasterizerStorageXbox360::mesh_surface_set_material(RID p_mesh, int p_surface, RID p_material) {
+    if (!mesh_owner.owns(p_mesh) || p_surface < 0 || p_surface >= RasterizerStorageDummy::mesh_get_surface_count(p_mesh)) return;
+    for (int i = 0; i < surface_materials.size(); ++i) {
+        if (surface_materials[i].mesh == p_mesh && surface_materials[i].surface == p_surface) {
+            surface_materials.write[i].material = p_material;
+            return;
+        }
+    }
+    SurfaceMaterialLink link;
+    link.mesh = p_mesh;
+    link.surface = p_surface;
+    link.material = p_material;
+    surface_materials.push_back(link);
+}
+
+RID RasterizerStorageXbox360::mesh_surface_get_material(RID p_mesh, int p_surface) const {
+    for (int i = 0; i < surface_materials.size(); ++i) {
+        if (surface_materials[i].mesh == p_mesh && surface_materials[i].surface == p_surface) {
+            return surface_materials[i].material;
+        }
+    }
+    return RID();
+}
+
+void RasterizerStorageXbox360::mesh_remove_surface(RID p_mesh, int p_surface) {
+    if (!mesh_owner.owns(p_mesh) || p_surface < 0 || p_surface >= RasterizerStorageDummy::mesh_get_surface_count(p_mesh)) return;
+    for (int i = surface_materials.size() - 1; i >= 0; --i) {
+        if (surface_materials[i].mesh != p_mesh) continue;
+        if (surface_materials[i].surface == p_surface) surface_materials.remove(i);
+        else if (surface_materials[i].surface > p_surface) --surface_materials.write[i].surface;
+    }
+    RasterizerStorageDummy::mesh_remove_surface(p_mesh, p_surface);
+}
+
+void RasterizerStorageXbox360::mesh_clear(RID p_mesh) {
+    DummyMesh *mesh = mesh_owner.getornull(p_mesh);
+    ERR_FAIL_NULL(mesh);
+    mesh->surfaces.clear();
+    mesh->blend_shape_count = 0;
+    mesh->blend_shape_values.resize(0);
+    for (int i = surface_materials.size() - 1; i >= 0; --i) {
+        if (surface_materials[i].mesh == p_mesh) surface_materials.remove(i);
+    }
+}
+
+void RasterizerStorageXbox360::mesh_set_custom_aabb(RID p_mesh, const AABB &p_aabb) {
+    if (!mesh_owner.owns(p_mesh)) return;
+    for (int i = 0; i < custom_aabbs.size(); ++i) {
+        if (custom_aabbs[i].mesh == p_mesh) {
+            custom_aabbs.write[i].aabb = p_aabb;
+            custom_aabbs.write[i].set = true;
+            return;
+        }
+    }
+    MeshCustomAabb entry;
+    entry.mesh = p_mesh;
+    entry.aabb = p_aabb;
+    entry.set = true;
+    custom_aabbs.push_back(entry);
+}
+
+AABB RasterizerStorageXbox360::mesh_get_custom_aabb(RID p_mesh) const {
+    for (int i = 0; i < custom_aabbs.size(); ++i) {
+        if (custom_aabbs[i].mesh == p_mesh && custom_aabbs[i].set) return custom_aabbs[i].aabb;
+    }
+    return AABB();
+}
+
+AABB RasterizerStorageXbox360::mesh_get_aabb(RID p_mesh, RID p_skeleton) const {
+    (void)p_skeleton; // Skeleton deformation is not supported by this software renderer.
+    if (!mesh_owner.owns(p_mesh)) return AABB();
+    for (int i = 0; i < custom_aabbs.size(); ++i) {
+        if (custom_aabbs[i].mesh == p_mesh && custom_aabbs[i].set) return custom_aabbs[i].aabb;
+    }
+
+    DummyMesh *mesh = mesh_owner.getornull(p_mesh);
+    if (!mesh || mesh->surfaces.size() == 0) return AABB();
+    bool first = true;
+    Vector3 minimum;
+    Vector3 maximum;
+    for (int i = 0; i < mesh->surfaces.size(); ++i) {
+        const AABB bounds = mesh->surfaces[i].aabb;
+        const Vector3 end = bounds.position + bounds.size;
+        if (first) {
+            minimum = bounds.position;
+            maximum = end;
+            first = false;
+        } else {
+            minimum.x = MIN(minimum.x, bounds.position.x);
+            minimum.y = MIN(minimum.y, bounds.position.y);
+            minimum.z = MIN(minimum.z, bounds.position.z);
+            maximum.x = MAX(maximum.x, end.x);
+            maximum.y = MAX(maximum.y, end.y);
+            maximum.z = MAX(maximum.z, end.z);
+        }
+    }
+    return first ? AABB() : AABB(minimum, maximum - minimum);
+}
+
+VS::InstanceType RasterizerStorageXbox360::get_base_type(RID p_rid) const {
+    if (light_owner.owns(p_rid)) return VS::INSTANCE_LIGHT;
+    return RasterizerStorageDummy::get_base_type(p_rid);
+}
+
+RID RasterizerStorageXbox360::light_create(VS::LightType p_type) {
+    if (p_type < VS::LIGHT_DIRECTIONAL || p_type > VS::LIGHT_SPOT) return RID();
+    LightData *light = memnew(LightData);
+    ERR_FAIL_COND_V(!light, RID());
+    light->type = p_type;
+    return light_owner.make_rid(light);
+}
+
+void RasterizerStorageXbox360::light_set_color(RID p_light, const Color &p_color) {
+    LightData *light = light_owner.getornull(p_light);
+    ERR_FAIL_NULL(light);
+    light->color = p_color;
+    ++light->version;
+}
+
+void RasterizerStorageXbox360::light_set_param(RID p_light, VS::LightParam p_param, float p_value) {
+    LightData *light = light_owner.getornull(p_light);
+    ERR_FAIL_NULL(light);
+    ERR_FAIL_INDEX((int)p_param, VS::LIGHT_PARAM_MAX);
+    if (!(p_value == p_value) || p_value > 1.0e6f || p_value < -1.0e6f) return;
+    light->params[p_param] = p_value;
+    ++light->version;
+}
+
+void RasterizerStorageXbox360::light_set_shadow(RID p_light, bool p_enabled) {
+    LightData *light = light_owner.getornull(p_light);
+    ERR_FAIL_NULL(light);
+    light->casts_shadows = p_enabled;
+    ++light->version;
+}
+
+void RasterizerStorageXbox360::light_set_negative(RID p_light, bool p_enable) {
+    LightData *light = light_owner.getornull(p_light);
+    ERR_FAIL_NULL(light);
+    light->negative = p_enable;
+    ++light->version;
+}
+
+void RasterizerStorageXbox360::light_set_cull_mask(RID p_light, uint32_t p_mask) {
+    LightData *light = light_owner.getornull(p_light);
+    ERR_FAIL_NULL(light);
+    light->cull_mask = p_mask;
+    ++light->version;
+}
+
+void RasterizerStorageXbox360::light_set_use_gi(RID p_light, bool p_enable) {
+    LightData *light = light_owner.getornull(p_light);
+    ERR_FAIL_NULL(light);
+    light->use_gi = p_enable;
+    ++light->version;
+}
+
+void RasterizerStorageXbox360::light_set_bake_mode(RID p_light, VS::LightBakeMode p_bake_mode) {
+    LightData *light = light_owner.getornull(p_light);
+    ERR_FAIL_NULL(light);
+    light->bake_mode = p_bake_mode;
+    ++light->version;
+}
+
+bool RasterizerStorageXbox360::light_has_shadow(RID p_light) const {
+    (void)p_light;
+    return false;
+}
+
+VS::LightType RasterizerStorageXbox360::light_get_type(RID p_light) const {
+    LightData *light = light_owner.getornull(p_light);
+    return light ? light->type : VS::LIGHT_OMNI;
+}
+
+AABB RasterizerStorageXbox360::light_get_aabb(RID p_light) const {
+    LightData *light = light_owner.getornull(p_light);
+    if (!light || light->type == VS::LIGHT_DIRECTIONAL) return AABB();
+    const float range = MAX(0.001f, light->params[VS::LIGHT_PARAM_RANGE]);
+    return AABB(Vector3(-range, -range, -range), Vector3(range * 2.0f, range * 2.0f, range * 2.0f));
+}
+
+float RasterizerStorageXbox360::light_get_param(RID p_light, VS::LightParam p_param) {
+    LightData *light = light_owner.getornull(p_light);
+    const int parameter_index = (int)p_param;
+    if (!light || parameter_index < 0 || parameter_index >= VS::LIGHT_PARAM_MAX) return 0.0f;
+    return light->params[parameter_index];
+}
+
+Color RasterizerStorageXbox360::light_get_color(RID p_light) {
+    LightData *light = light_owner.getornull(p_light);
+    return light ? light->color : Color(1, 1, 1, 1);
+}
+
+bool RasterizerStorageXbox360::light_get_use_gi(RID p_light) {
+    LightData *light = light_owner.getornull(p_light);
+    return light && light->use_gi;
+}
+
+VS::LightBakeMode RasterizerStorageXbox360::light_get_bake_mode(RID p_light) {
+    LightData *light = light_owner.getornull(p_light);
+    return light ? light->bake_mode : VS::LIGHT_BAKE_DISABLED;
+}
+
+uint64_t RasterizerStorageXbox360::light_get_version(RID p_light) const {
+    LightData *light = light_owner.getornull(p_light);
+    return light ? light->version : 0;
+}
+
+uint32_t RasterizerStorageXbox360::light_get_cull_mask(RID p_light) const {
+    LightData *light = light_owner.getornull(p_light);
+    return light ? light->cull_mask : 0;
+}
+
+bool RasterizerStorageXbox360::light_is_negative(RID p_light) const {
+    LightData *light = light_owner.getornull(p_light);
+    return light && light->negative;
+}
+
+bool RasterizerStorageXbox360::free(RID p_rid) {
+    for (int i = texture_revisions.size() - 1; i >= 0; --i) {
+        if (texture_revisions[i].texture == p_rid) texture_revisions.remove(i);
+    }
+    if (material_owner.owns(p_rid)) {
+        MaterialData *material = material_owner.get(p_rid);
+        material_owner.free(p_rid);
+        memdelete(material);
+        for (int i = surface_materials.size() - 1; i >= 0; --i) {
+            if (surface_materials[i].material == p_rid) surface_materials.write[i].material = RID();
+        }
+        return true;
+    }
+    if (mesh_owner.owns(p_rid)) {
+        for (int i = surface_materials.size() - 1; i >= 0; --i) {
+            if (surface_materials[i].mesh == p_rid) surface_materials.remove(i);
+        }
+        for (int i = custom_aabbs.size() - 1; i >= 0; --i) {
+            if (custom_aabbs[i].mesh == p_rid) custom_aabbs.remove(i);
+        }
+    }
+    if (light_owner.owns(p_rid)) {
+        LightData *light = light_owner.get(p_rid);
+        light_owner.free(p_rid);
+        memdelete(light);
+        return true;
+    }
+    return RasterizerStorageDummy::free(p_rid);
+}
+
+RasterizerSceneXbox360::RasterizerSceneXbox360(RasterizerStorageXbox360 *p_storage) {
+    storage = p_storage;
+    pixels = 0;
+    depth_buffer = 0;
+    width = 0;
+    height = 0;
+    cache_frame = 0;
+}
+
+RID RasterizerSceneXbox360::light_instance_create(RID p_light) {
+    if (!storage || !storage->owns_light(p_light)) return RID();
+    LightInstanceData *instance = memnew(LightInstanceData);
+    ERR_FAIL_COND_V(!instance, RID());
+    instance->light = p_light;
+    return light_instance_owner.make_rid(instance);
+}
+
+void RasterizerSceneXbox360::light_instance_set_transform(RID p_light_instance, const Transform &p_transform) {
+    LightInstanceData *instance = light_instance_owner.getornull(p_light_instance);
+    ERR_FAIL_NULL(instance);
+    instance->transform = p_transform;
+}
+
+void RasterizerSceneXbox360::light_instance_set_shadow_transform(RID p_light_instance,
+        const CameraMatrix &p_projection, const Transform &p_transform, float p_far,
+        float p_split, int p_pass, float p_bias_scale) {
+    (void)p_light_instance;
+    (void)p_projection;
+    (void)p_transform;
+    (void)p_far;
+    (void)p_split;
+    (void)p_pass;
+    (void)p_bias_scale;
+}
+
+void RasterizerSceneXbox360::light_instance_mark_visible(RID p_light_instance) {
+    LightInstanceData *instance = light_instance_owner.getornull(p_light_instance);
+    if (instance) instance->visible = true;
+}
+
+void RasterizerSceneXbox360::configure(uint32_t *p_pixels, float *p_depth, int p_width, int p_height) {
+    pixels = p_pixels;
+    depth_buffer = p_depth;
+    width = p_width > 0 ? p_width : 0;
+    height = p_height > 0 ? p_height : 0;
+    renderer.configure(pixels, depth_buffer, width, height);
+}
+
+void RasterizerSceneXbox360::clear_depth() {
+    renderer.clear_depth();
+}
+
+uint32_t RasterizerSceneXbox360::pack_color(const Color &color) {
+    return color_to_argb(color);
+}
+
+RasterizerSceneXbox360::TextureCacheEntry *RasterizerSceneXbox360::get_texture_cache(RID p_texture) {
+    if (!storage || !p_texture.is_valid()) return NULL;
+    const uint32_t revision = storage->texture_get_revision(p_texture);
+    for (int i = 0; i < texture_cache.size(); ++i) {
+        if (texture_cache[i].rid != p_texture) continue;
+        if (texture_cache[i].revision == revision) {
+            texture_cache.write[i].last_used_frame = cache_frame;
+            return &texture_cache.write[i];
+        }
+        texture_cache.remove(i);
+        break;
+    }
+
+    Ref<Image> source_image = storage->texture_get_data(p_texture, 0);
+    if (source_image.is_null() || source_image->empty()) return NULL;
+
+    Ref<Image> image = Ref<Image>(memnew(Image));
+    if (image.is_null()) return NULL;
+    image->copy_internals_from(source_image);
+    if (image->is_compressed() && image->decompress() != OK) return NULL;
+    image->convert(Image::FORMAT_RGBA8);
+
+    TextureCacheEntry entry;
+    entry.rid = p_texture;
+    entry.revision = revision;
+    entry.last_used_frame = cache_frame;
+    entry.width = image->get_width();
+    entry.height = image->get_height();
+    if (entry.width <= 0 || entry.height <= 0 ||
+            (size_t)entry.width > SIZE_MAX / 4 / (size_t)entry.height) return NULL;
+    entry.rgba = image->get_data();
+    const size_t required_bytes = (size_t)entry.width * (size_t)entry.height * 4;
+    if ((size_t)entry.rgba.size() < required_bytes) return NULL;
+    entry.byte_size = (uint64_t)required_bytes;
+    entry.repeat = (storage->texture_get_flags(p_texture) & VS::TEXTURE_FLAG_REPEAT) != 0;
+    PoolVector<uint8_t>::Read alpha_read = entry.rgba.read();
+    for (size_t i = 3; i < required_bytes; i += 4) {
+        if (alpha_read[i] != 255u) {
+            entry.has_alpha = true;
+            break;
+        }
+    }
+    texture_cache.push_back(entry);
+    return &texture_cache.write[texture_cache.size() - 1];
+}
+
+void RasterizerSceneXbox360::prune_texture_cache() {
+    const uint64_t cache_budget = 16u * 1024u * 1024u;
+    for (int i = texture_cache.size() - 1; i >= 0; --i) {
+        if (cache_frame > texture_cache[i].last_used_frame &&
+                cache_frame - texture_cache[i].last_used_frame > 120) texture_cache.remove(i);
+    }
+    uint64_t cached_bytes = 0;
+    for (int i = 0; i < texture_cache.size(); ++i) cached_bytes += texture_cache[i].byte_size;
+    while (cached_bytes > cache_budget && texture_cache.size() > 1) {
+        int oldest = 0;
+        for (int i = 1; i < texture_cache.size(); ++i) {
+            if (texture_cache[i].last_used_frame < texture_cache[oldest].last_used_frame) oldest = i;
+        }
+        cached_bytes -= texture_cache[oldest].byte_size;
+        texture_cache.remove(oldest);
+    }
+}
+
+RID RasterizerSceneXbox360::environment_create() {
+    EnvironmentData *environment = memnew(EnvironmentData);
+    ERR_FAIL_COND_V(!environment, RID());
+    return environment_owner.make_rid(environment);
+}
+
+void RasterizerSceneXbox360::environment_set_background(RID p_env, VS::EnvironmentBG p_bg) {
+    EnvironmentData *environment = environment_owner.getornull(p_env);
+    ERR_FAIL_NULL(environment);
+    environment->background = p_bg;
+}
+
+void RasterizerSceneXbox360::environment_set_bg_color(RID p_env, const Color &p_color) {
+    EnvironmentData *environment = environment_owner.getornull(p_env);
+    ERR_FAIL_NULL(environment);
+    environment->background_color = p_color;
+}
+
+void RasterizerSceneXbox360::environment_set_bg_energy(RID p_env, float p_energy) {
+    EnvironmentData *environment = environment_owner.getornull(p_env);
+    ERR_FAIL_NULL(environment);
+    environment->background_energy = MAX(0.0f, p_energy);
+}
+
+void RasterizerSceneXbox360::environment_set_ambient_light(RID p_env, const Color &p_color,
+        float p_energy, float p_sky_contribution) {
+    EnvironmentData *environment = environment_owner.getornull(p_env);
+    ERR_FAIL_NULL(environment);
+    environment->ambient_color = p_color;
+    environment->ambient_energy = MAX(0.0f, p_energy);
+    (void)p_sky_contribution;
+}
+
+bool RasterizerSceneXbox360::is_environment(RID p_env) {
+    return environment_owner.owns(p_env);
+}
+
+VS::EnvironmentBG RasterizerSceneXbox360::environment_get_background(RID p_env) {
+    EnvironmentData *environment = environment_owner.getornull(p_env);
+    return environment ? environment->background : VS::ENV_BG_CLEAR_COLOR;
+}
+
+void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance,
+        const Transform &view_transform, const CameraMatrix &projection,
+        bool perspective_correct, const Color &ambient, const Vector<RenderLight> &lights) {
+    if (!instance || !instance->visible || instance->base_type != VS::INSTANCE_MESH ||
+            !instance->base.is_valid() || !VisualServer::get_singleton()) return;
+
+    VisualServer *visual_server = VisualServer::get_singleton();
+    const int surface_count = visual_server->mesh_get_surface_count(instance->base);
+    if (surface_count <= 0) return;
+
+    const Transform model_view = view_transform * instance->transform;
+    /* Normals transform by the inverse transpose of the complete model-view
+     * basis. Applying the camera basis directly is incorrect under rotated or
+     * non-uniformly scaled meshes. */
+    const Basis normal_basis = model_view.basis.inverse().transposed();
+    const float near_distance = MAX(0.001f, (float)projection.get_z_near());
+    const float far_distance = MAX(near_distance + 0.001f, (float)projection.get_z_far());
+    const Color default_color(1.0f, 1.0f, 1.0f, 1.0f);
+
+    for (int surface = 0; surface < surface_count; ++surface) {
+        const VS::PrimitiveType primitive = visual_server->mesh_surface_get_primitive_type(instance->base, surface);
+        if (primitive != VS::PRIMITIVE_TRIANGLES && primitive != VS::PRIMITIVE_TRIANGLE_STRIP &&
+                primitive != VS::PRIMITIVE_TRIANGLE_FAN) continue;
+
+        Array arrays = visual_server->mesh_surface_get_arrays(instance->base, surface);
+        if (arrays.size() < VS::ARRAY_MAX) continue;
+        PoolVector<Vector3> vertices = arrays[VS::ARRAY_VERTEX];
+        if (vertices.size() < 3) continue;
+        PoolVector<Vector3> normals = arrays[VS::ARRAY_NORMAL];
+        PoolVector<Color> colors = arrays[VS::ARRAY_COLOR];
+        PoolVector<Vector2> uvs = arrays[VS::ARRAY_TEX_UV];
+        PoolVector<int> indices = arrays[VS::ARRAY_INDEX];
+        const int vertex_count = vertices.size();
+        const bool has_normals = normals.size() == vertex_count;
+        const bool has_colors = colors.size() == vertex_count;
+        const bool has_uvs = uvs.size() == vertex_count;
+        Color surface_albedo(1.0f, 1.0f, 1.0f, 1.0f);
+        /* VisualServerScene stores MeshInstance surface overrides on the
+         * InstanceBase, not on the mesh resource. Resolve the same precedence
+         * as Godot: instance-wide override, per-instance surface material,
+         * then a material attached directly to the mesh surface. */
+        RID surface_material = instance->material_override;
+        if (!surface_material.is_valid() && surface < instance->materials.size()) {
+            surface_material = instance->materials[surface];
+        }
+        if (!surface_material.is_valid() && storage) {
+            surface_material = storage->mesh_surface_get_material(instance->base, surface);
+        }
+        RID albedo_texture;
+        if (surface_material.is_valid() && storage) {
+            const Variant albedo = storage->material_get_param(surface_material, StringName("albedo"));
+            if (albedo.get_type() == Variant::COLOR) surface_albedo = albedo;
+            const Variant texture = storage->material_get_param(surface_material, StringName("texture_albedo"));
+            if (texture.get_type() == Variant::_RID) albedo_texture = texture;
+        }
+
+        TextureCacheEntry *texture_entry = has_uvs ? get_texture_cache(albedo_texture) : NULL;
+        PoolVector<uint8_t>::Read texture_read;
+        const bool use_texture = texture_entry != NULL;
+        if (use_texture) texture_read = texture_entry->rgba.read();
+        const int texture_width = use_texture ? texture_entry->width : 0;
+        const int texture_height = use_texture ? texture_entry->height : 0;
+        const bool texture_repeat = use_texture ? texture_entry->repeat : true;
+        const bool texture_has_alpha = use_texture && texture_entry->has_alpha;
+
+        const int element_count = indices.size() > 0 ? indices.size() : vertex_count;
+        PoolVector<Vector3>::Read vertex_read = vertices.read();
+        PoolVector<Vector3>::Read normal_read = normals.read();
+        PoolVector<Color>::Read color_read = colors.read();
+        PoolVector<Vector2>::Read uv_read = uvs.read();
+        PoolVector<int>::Read index_read = indices.read();
+
+        /* Indexed meshes commonly reuse each vertex across several triangles.
+         * Transforming and lighting those vertices in the inner triangle loop
+         * repeated matrix multiplies and every light evaluation per index.
+         * Cache the results lazily once per used vertex for this surface. */
+        Vector<Vector3> cached_view_positions;
+        Vector<Vector3> cached_view_normals;
+        Vector<Color> cached_lit_colors;
+        Vector<uint8_t> vertex_ready;
+        cached_view_positions.resize(vertex_count);
+        vertex_ready.resize(vertex_count);
+        for (int vertex = 0; vertex < vertex_count; ++vertex) vertex_ready.write[vertex] = 0;
+        if (has_normals) {
+            cached_view_normals.resize(vertex_count);
+            cached_lit_colors.resize(vertex_count);
+        }
+        const auto prepare_vertex = [&](int vertex) {
+            if (vertex_ready[vertex]) return;
+            const Vector3 view_position = model_view.xform(vertex_read[vertex]);
+            cached_view_positions.write[vertex] = view_position;
+            if (has_normals) {
+                const Vector3 transformed_normal = normal_basis.xform(normal_read[vertex]).normalized();
+                cached_view_normals.write[vertex] = transformed_normal;
+                const Color base_color = surface_albedo *
+                        (has_colors ? color_read[vertex] : default_color);
+                cached_lit_colors.write[vertex] = xbox360_shade_vertex(base_color,
+                        transformed_normal, view_position, ambient, lights, instance->layer_mask);
+            }
+            vertex_ready.write[vertex] = 1;
+        };
+
+        const int first_triangle = primitive == VS::PRIMITIVE_TRIANGLES ? 0 : 2;
+        for (int element = first_triangle; element < element_count; ++element) {
+            int ia = 0;
+            int ib = 0;
+            int ic = 0;
+            if (primitive == VS::PRIMITIVE_TRIANGLES) {
+                if (element % 3 != 0 || element + 2 >= element_count) continue;
+                const int base = element;
+                const int i0 = indices.size() > 0 ? index_read[base] : base;
+                const int i1 = indices.size() > 0 ? index_read[base + 1] : base + 1;
+                const int i2 = indices.size() > 0 ? index_read[base + 2] : base + 2;
+                ia = i0; ib = i1; ic = i2;
+                element += 2;
+            } else if (primitive == VS::PRIMITIVE_TRIANGLE_STRIP) {
+                const int i0 = indices.size() > 0 ? index_read[element - 2] : element - 2;
+                const int i1 = indices.size() > 0 ? index_read[element - 1] : element - 1;
+                const int i2 = indices.size() > 0 ? index_read[element] : element;
+                if ((element & 1) == 0) { ia = i0; ib = i1; ic = i2; }
+                else { ia = i0; ib = i2; ic = i1; }
+            } else {
+                const int i0 = indices.size() > 0 ? index_read[0] : 0;
+                const int i1 = indices.size() > 0 ? index_read[element - 1] : element - 1;
+                const int i2 = indices.size() > 0 ? index_read[element] : element;
+                ia = i0; ib = i1; ic = i2;
+            }
+            if (ia < 0 || ib < 0 || ic < 0 || ia >= vertex_count || ib >= vertex_count || ic >= vertex_count) continue;
+
+            prepare_vertex(ia);
+            prepare_vertex(ib);
+            prepare_vertex(ic);
+            const Vector3 view_a = cached_view_positions[ia];
+            const Vector3 view_b = cached_view_positions[ib];
+            const Vector3 view_c = cached_view_positions[ic];
+            Vector3 face_normal(0.0f, 0.0f, 0.0f);
+            if (!has_normals) {
+                face_normal = (view_b - view_a).cross(view_c - view_a);
+                if (face_normal.length_squared() < 1.0e-12f) continue;
+                face_normal.normalize();
+            }
+
+            const Color c0 = has_normals ? cached_lit_colors[ia] :
+                    xbox360_shade_vertex(surface_albedo * (has_colors ? color_read[ia] : default_color),
+                            face_normal, view_a, ambient, lights, instance->layer_mask);
+            const Color c1 = has_normals ? cached_lit_colors[ib] :
+                    xbox360_shade_vertex(surface_albedo * (has_colors ? color_read[ib] : default_color),
+                            face_normal, view_b, ambient, lights, instance->layer_mask);
+            const Color c2 = has_normals ? cached_lit_colors[ic] :
+                    xbox360_shade_vertex(surface_albedo * (has_colors ? color_read[ic] : default_color),
+                            face_normal, view_c, ambient, lights, instance->layer_mask);
+
+            Xbox360ClipVertex clip_a[8];
+            Xbox360ClipVertex clip_b[8];
+            clip_a[0].view_position = view_a; clip_a[0].color = c0;
+            clip_a[1].view_position = view_b; clip_a[1].color = c1;
+            clip_a[2].view_position = view_c; clip_a[2].color = c2;
+            clip_a[0].uv = has_uvs ? uv_read[ia] : Vector2();
+            clip_a[1].uv = has_uvs ? uv_read[ib] : Vector2();
+            clip_a[2].uv = has_uvs ? uv_read[ic] : Vector2();
+            int clipped_count = xbox360_clip_depth_plane(clip_a, 3, clip_b, near_distance, true);
+            if (clipped_count < 3) continue;
+            clipped_count = xbox360_clip_depth_plane(clip_b, clipped_count, clip_a, far_distance, false);
+            if (clipped_count < 3) continue;
+
+            for (int fan = 1; fan + 1 < clipped_count; ++fan) {
+                const Xbox360ClipVertex *cv[3] = { &clip_a[0], &clip_a[fan], &clip_a[fan + 1] };
+                Xbox360Software3DVertex screen[3];
+                bool valid = true;
+                for (int v = 0; v < 3; ++v) {
+                    const Vector3 ndc = projection.xform(cv[v]->view_position);
+                    if (!(ndc.x == ndc.x) || !(ndc.y == ndc.y) || !(ndc.z == ndc.z)) {
+                        valid = false;
+                        break;
+                    }
+                    screen[v] = Xbox360Software3DVertex(
+                            (ndc.x * 0.5f + 0.5f) * (float)width,
+                            (0.5f - ndc.y * 0.5f) * (float)height,
+                            -cv[v]->view_position.z,
+                            pack_color(cv[v]->color), cv[v]->uv.x, cv[v]->uv.y);
+                }
+                if (valid) {
+                    const bool transparent = surface_albedo.a < 0.999f || texture_has_alpha ||
+                            cv[0]->color.a < 0.999f || cv[1]->color.a < 0.999f || cv[2]->color.a < 0.999f;
+                    if (transparent) {
+                        TransparentTriangle pending;
+                        pending.vertices[0] = screen[0];
+                        pending.vertices[1] = screen[1];
+                        pending.vertices[2] = screen[2];
+                        pending.texture = use_texture ? albedo_texture : RID();
+                        pending.use_texture = use_texture;
+                        pending.texture_repeat = texture_repeat;
+                        pending.perspective_correct = perspective_correct;
+                        pending.depth = (screen[0].depth + screen[1].depth + screen[2].depth) / 3.0f;
+                        transparent_triangles.push_back(pending);
+                    } else {
+                        renderer.draw_triangle(screen[0], screen[1], screen[2], perspective_correct,
+                                use_texture ? texture_read.ptr() : NULL,
+                                use_texture ? texture_width : 0,
+                                use_texture ? texture_height : 0, texture_repeat);
+                    }
+                }
+            }
+        }
+    }
+}
+
+void RasterizerSceneXbox360::render_scene(const Transform &p_cam_transform,
+        const CameraMatrix &p_cam_projection, const int p_eye, bool p_cam_ortogonal,
+        InstanceBase **p_cull_result, int p_cull_count, RID *p_light_cull_result,
+        int p_light_cull_count, RID *p_reflection_probe_cull_result,
+        int p_reflection_probe_cull_count, RID p_environment, RID p_shadow_atlas,
+        RID p_reflection_atlas, RID p_reflection_probe, int p_reflection_probe_pass) {
+    (void)p_eye;
+    (void)p_light_cull_result;
+    (void)p_light_cull_count;
+    (void)p_reflection_probe_cull_result;
+    (void)p_reflection_probe_cull_count;
+    (void)p_shadow_atlas;
+    (void)p_reflection_atlas;
+    (void)p_reflection_probe;
+    (void)p_reflection_probe_pass;
+    if (!pixels || !depth_buffer || width <= 0 || height <= 0) return;
+
+    renderer.clear_depth();
+    ++cache_frame;
+    transparent_triangles.clear();
+    Color ambient(0.22f, 0.22f, 0.22f, 1.0f);
+    EnvironmentData *environment = environment_owner.getornull(p_environment);
+    if (environment) {
+        ambient = environment->ambient_color * environment->ambient_energy;
+        if (environment->background == VS::ENV_BG_COLOR ||
+                environment->background == VS::ENV_BG_COLOR_SKY) {
+            const Color bg(environment->background_color.r * environment->background_energy,
+                    environment->background_color.g * environment->background_energy,
+                    environment->background_color.b * environment->background_energy, 1.0f);
+            const uint32_t packed = pack_color(bg);
+            const size_t count = (size_t)width * (size_t)height;
+            for (size_t i = 0; i < count; ++i) pixels[i] = packed;
+        }
+    }
+
+    const Transform view_transform = p_cam_transform.affine_inverse();
+    Vector<RenderLight> lights;
+    if (storage && p_light_cull_result && p_light_cull_count > 0) {
+        for (int i = 0; i < p_light_cull_count; ++i) {
+            LightInstanceData *instance = light_instance_owner.getornull(p_light_cull_result[i]);
+            if (!instance || !instance->visible || !storage->owns_light(instance->light)) continue;
+
+            RenderLight light;
+            light.type = storage->light_get_type(instance->light);
+            light.color = storage->light_get_color(instance->light);
+            light.energy = MAX(0.0f, storage->light_get_param(instance->light, VS::LIGHT_PARAM_ENERGY));
+            light.range = MAX(0.001f, storage->light_get_param(instance->light, VS::LIGHT_PARAM_RANGE) *
+                    instance->transform.basis.get_axis(2).length());
+            light.attenuation = MAX(0.01f, storage->light_get_param(instance->light, VS::LIGHT_PARAM_ATTENUATION));
+            light.spot_angle_degrees = CLAMP(storage->light_get_param(instance->light, VS::LIGHT_PARAM_SPOT_ANGLE), 0.0f, 89.9f);
+            light.spot_attenuation = MAX(0.01f, storage->light_get_param(instance->light, VS::LIGHT_PARAM_SPOT_ATTENUATION));
+            light.cull_mask = storage->light_get_cull_mask(instance->light);
+            light.negative = storage->light_is_negative(instance->light);
+            light.position = view_transform.xform(instance->transform.origin);
+            const Vector3 world_forward = -instance->transform.basis.get_axis(2);
+            light.direction = view_transform.basis.xform(world_forward);
+            if (light.direction.length_squared() < 1.0e-8f) light.direction = Vector3(0, 0, 1);
+            else light.direction.normalize();
+            lights.push_back(light);
+        }
+    }
+
+    if (p_cull_result && p_cull_count > 0) {
+        for (int i = 0; i < p_cull_count; ++i) {
+            render_mesh_instance(p_cull_result[i], view_transform, p_cam_projection,
+                    !p_cam_ortogonal, ambient, lights);
+        }
+    }
+
+    /* Render opaque geometry first, then transparent triangles back-to-front.
+     * Blended fragments do not write depth in the software rasterizer, so the
+     * depth buffer still rejects transparent fragments hidden by opaque ones. */
+    transparent_triangles.sort_custom<TransparentTriangleSort>();
+    for (int i = 0; i < transparent_triangles.size(); ++i) {
+        const TransparentTriangle &triangle = transparent_triangles[i];
+        TextureCacheEntry *texture_entry = triangle.use_texture ? get_texture_cache(triangle.texture) : NULL;
+        PoolVector<uint8_t>::Read texture_read;
+        if (texture_entry) texture_read = texture_entry->rgba.read();
+        renderer.draw_triangle(triangle.vertices[0], triangle.vertices[1], triangle.vertices[2],
+                triangle.perspective_correct, texture_entry ? texture_read.ptr() : NULL,
+                texture_entry ? texture_entry->width : 0,
+                texture_entry ? texture_entry->height : 0, triangle.texture_repeat);
+    }
+    transparent_triangles.clear();
+    prune_texture_cache();
+}
+
+bool RasterizerSceneXbox360::free(RID p_rid) {
+    if (light_instance_owner.owns(p_rid)) {
+        LightInstanceData *instance = light_instance_owner.get(p_rid);
+        light_instance_owner.free(p_rid);
+        memdelete(instance);
+        return true;
+    }
+    if (environment_owner.owns(p_rid)) {
+        EnvironmentData *environment = environment_owner.get(p_rid);
+        environment_owner.free(p_rid);
+        memdelete(environment);
+        return true;
+    }
+    return RasterizerSceneDummy::free(p_rid);
+}
+
+RasterizerXbox360::RasterizerXbox360() : scene_xbox360(&storage_xbox360) {
+    framebuffer = 0;
+    upload_buffer = 0;
+    depthbuffer = 0;
+    width = SCREEN_WIDTH;
+    height = SCREEN_HEIGHT;
+    gpu_open = false;
+    display_open = false;
+    texture_ready = false;
+    memset(&display_texture, 0, sizeof(display_texture));
+}
+
+RasterizerXbox360::~RasterizerXbox360() {
+    finalize();
+}
+
+Rasterizer *_create_xbox360_rasterizer() {
+    return memnew(RasterizerXbox360);
+}
+
+Rasterizer *RasterizerXbox360::_create_current() {
+    return _create_xbox360_rasterizer();
+}
+
+void RasterizerXbox360::make_current() {
+    _create_func = RasterizerXbox360::_create_current;
+}
+
+bool RasterizerXbox360::is_gpu_ready() {
+    return get_global_gpu_ready();
+}
+
+bool RasterizerXbox360::get_gpu_clock(uint64_t &r_ticks) {
+    return read_global_gpu_clock(r_ticks);
+}
+
+RasterizerCanvas *RasterizerXbox360::get_canvas() { return &canvas_xbox360; }
+RasterizerStorage *RasterizerXbox360::get_storage() { return &storage_xbox360; }
+RasterizerScene *RasterizerXbox360::get_scene() { return &scene_xbox360; }
+
+void RasterizerXbox360::initialize() {
+    if (get_global_gpu_ready()) return;
+
+    size_t pixel_count = 0;
+    if (!get_framebuffer_pixel_count(width, height, pixel_count)) {
+        xsdk_log_write("godot: invalid software framebuffer dimensions %ux%u", (unsigned)width, (unsigned)height);
+        return;
+    }
+    if (!framebuffer) {
+        framebuffer = memnew_arr(uint32_t, pixel_count);
+        if (!framebuffer) {
+            xsdk_log_write("godot: unable to allocate software framebuffer");
+            return;
+        }
+    }
+    if (!upload_buffer) {
+        upload_buffer = memnew_arr(uint32_t, pixel_count);
+        if (!upload_buffer) {
+            xsdk_log_write("godot: unable to allocate front-buffer upload staging memory");
+            memdelete_arr(framebuffer);
+            framebuffer = 0;
+            return;
+        }
+    }
+    for (size_t i = 0; i < pixel_count; ++i) framebuffer[i] = 0xFF000000u;
+    canvas_xbox360.configure(framebuffer, (int)width, (int)height);
+
+    if (!gpu_open) {
+        NTSTATUS status = xsdk_gpu_open();
+        if (!NT_SUCCESS(status)) {
+            xsdk_log_write("godot: xsdk_gpu_open failed: 0x%08X", (unsigned)status);
+            return;
+        }
+        gpu_open = true;
+    }
+
+    uint32_t actual_width = 0;
+    uint32_t actual_height = 0;
+    NTSTATUS status = xsdk_present_open(XSDK_DISPLAY_720P, 2, 1, &actual_width, &actual_height);
+    if (!NT_SUCCESS(status)) {
+        xsdk_log_write("godot: xsdk_present_open failed: 0x%08X", (unsigned)status);
+        xsdk_gpu_close();
+        gpu_open = false;
+        return;
+    }
+    display_open = true;
+
+    size_t actual_pixel_count = 0;
+    if (!get_framebuffer_pixel_count(actual_width, actual_height, actual_pixel_count) ||
+            actual_width > (uint32_t)INT_MAX || actual_height > (uint32_t)INT_MAX ||
+            actual_width > UINT32_MAX / sizeof(uint32_t)) {
+        xsdk_log_write("godot: xsdk returned invalid display dimensions %ux%u",
+                (unsigned)actual_width, (unsigned)actual_height);
+        xsdk_present_close();
+        display_open = false;
+        xsdk_gpu_close();
+        gpu_open = false;
+        return;
+    }
+
+    if (actual_width != width || actual_height != height) {
+        uint32_t *new_framebuffer = memnew_arr(uint32_t, actual_pixel_count);
+        uint32_t *new_upload_buffer = memnew_arr(uint32_t, actual_pixel_count);
+        if (!new_framebuffer || !new_upload_buffer) {
+            xsdk_log_write("godot: unable to allocate %ux%u display framebuffers",
+                    (unsigned)actual_width, (unsigned)actual_height);
+            if (new_framebuffer) memdelete_arr(new_framebuffer);
+            if (new_upload_buffer) memdelete_arr(new_upload_buffer);
+            xsdk_present_close();
+            display_open = false;
+            xsdk_gpu_close();
+            gpu_open = false;
+            return;
+        }
+        for (size_t i = 0; i < actual_pixel_count; ++i) new_framebuffer[i] = 0xFF000000u;
+        memdelete_arr(framebuffer);
+        memdelete_arr(upload_buffer);
+        framebuffer = new_framebuffer;
+        upload_buffer = new_upload_buffer;
+        width = actual_width;
+        height = actual_height;
+        canvas_xbox360.configure(framebuffer, (int)width, (int)height);
+    }
+
+    if (depthbuffer) {
+        memdelete_arr(depthbuffer);
+        depthbuffer = 0;
+    }
+    depthbuffer = memnew_arr(float, actual_pixel_count);
+    if (!depthbuffer) {
+        xsdk_log_write("godot: unable to allocate %ux%u software depth buffer",
+                (unsigned)width, (unsigned)height);
+        xsdk_present_close();
+        display_open = false;
+        xsdk_gpu_close();
+        gpu_open = false;
+        return;
+    }
+    for (size_t i = 0; i < actual_pixel_count; ++i) depthbuffer[i] = 3.402823466e+38F;
+    scene_xbox360.configure(framebuffer, depthbuffer, (int)width, (int)height);
+
+    status = xsdk_texture_init(&display_texture, XSDK_FORMAT_A8R8G8B8, width, height, 1, true);
+    if (!NT_SUCCESS(status)) {
+        xsdk_log_write("godot: xsdk_texture_init failed: 0x%08X", (unsigned)status);
+        xsdk_present_close();
+        display_open = false;
+        xsdk_gpu_close();
+        gpu_open = false;
+        return;
+    }
+    texture_ready = true;
+    set_global_gpu_ready(true);
+    xsdk_log_write("godot: software 2D/3D display initialized at %ux%u", (unsigned)width, (unsigned)height);
+}
+
+void RasterizerXbox360::begin_frame(double p_frame_step) {
+    (void)p_frame_step;
+    /* Initialize the display surface opaque once. Per-frame clearing belongs
+     * to Godot's clear_render_target call, so Viewport clear_mode=NEVER keeps
+     * its contents instead of being silently erased here. The scene pass
+     * clears its own depth buffer immediately before drawing. */
+    canvas_xbox360.begin_frame();
+    scene_xbox360.configure(framebuffer, depthbuffer, (int)width, (int)height);
+}
+
+void RasterizerXbox360::set_current_render_target(RID p_render_target) {
+    (void)p_render_target;
+}
+
+void RasterizerXbox360::restore_render_target(bool p_3d_was_drawn) {
+    (void)p_3d_was_drawn;
+}
+
+void RasterizerXbox360::clear_render_target(const Color &p_color) {
+    if (!framebuffer) return;
+    /* Flatten the requested clear colour over the display's black backdrop.
+     * This keeps the main screen opaque, allowing subsequent straight-alpha
+     * source-over draws to produce the expected visible RGB values. */
+    const Color opaque(p_color.r * p_color.a, p_color.g * p_color.a,
+            p_color.b * p_color.a, 1.0f);
+    const uint32_t color = color_to_argb(opaque);
+    const size_t count = (size_t)width * (size_t)height;
+    for (size_t i = 0; i < count; ++i) framebuffer[i] = color;
+}
+
+void RasterizerXbox360::blit_render_target_to_screen(RID p_render_target, const Rect2 &p_screen_rect, int p_screen) {
+    (void)p_render_target;
+    (void)p_screen_rect;
+    (void)p_screen;
+    // The first implementation renders into the single main software surface directly.
+}
+
+void RasterizerXbox360::output_lens_distorted_to_screen(RID p_render_target, const Rect2 &p_screen_rect,
+        float p_k1, float p_k2, const Vector2 &p_eye_center, float p_oversample) {
+    (void)p_render_target;
+    (void)p_screen_rect;
+    (void)p_k1;
+    (void)p_k2;
+    (void)p_eye_center;
+    (void)p_oversample;
+}
+
+void RasterizerXbox360::present_frame() {
+    if (!display_open || !texture_ready || !framebuffer || !upload_buffer) return;
+    uint32_t address = 0;
+    const NTSTATUS status = xsdk_present_begin(&address, PRESENT_TIMEOUT_MS);
+    if (!NT_SUCCESS(status)) {
+        xsdk_log_write("godot: xsdk_present_begin failed: 0x%08X", (unsigned)status);
+        return;
+    }
+    volatile uint32_t *front_buffer = xsdk_present_pixels(address);
+    if (!front_buffer) {
+        xsdk_log_write("godot: xsdk_present_pixels returned null for address 0x%08X", (unsigned)address);
+        xsdk_present_end();
+        return;
+    }
+    xsdk_texture_attach(&display_texture, front_buffer);
+    const size_t pixel_count = (size_t)width * (size_t)height;
+    for (size_t i = 0; i < pixel_count; ++i) {
+        upload_buffer[i] = xbox360_argb_to_frontbuffer_word(framebuffer[i]);
+    }
+    xsdk_texture_upload_rows(&display_texture, 0, 0, height, upload_buffer,
+            (uint32_t)(width * sizeof(uint32_t)));
+    xsdk_present_end();
+}
+
+void RasterizerXbox360::end_frame(bool p_swap_buffers) {
+    if (p_swap_buffers) present_frame();
+}
+
+void RasterizerXbox360::finalize() {
+    /* Stop other threads from sampling the GPU clock before the device closes. */
+    set_global_gpu_ready(false);
+    if (display_open) {
+        xsdk_present_close();
+        display_open = false;
+    }
+    if (gpu_open) {
+        xsdk_gpu_close();
+        gpu_open = false;
+    }
+    texture_ready = false;
+    if (framebuffer) {
+        memdelete_arr(framebuffer);
+        framebuffer = 0;
+    }
+    if (depthbuffer) {
+        memdelete_arr(depthbuffer);
+        depthbuffer = 0;
+    }
+    scene_xbox360.configure(0, 0, 0, 0);
+    if (upload_buffer) {
+        memdelete_arr(upload_buffer);
+        upload_buffer = 0;
+    }
+}

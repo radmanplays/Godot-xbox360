@@ -1,0 +1,439 @@
+#ifndef GODOT_XBOX360_SOFTWARE_CANVAS_H
+#define GODOT_XBOX360_SOFTWARE_CANVAS_H
+
+#include <stdint.h>
+#include <stddef.h>
+#include <float.h>
+#include <math.h>
+
+/* Small host-testable ARGB software drawing target used by the first Xbox 360
+ * canvas renderer. Coordinates are screen pixels; all primitives are clipped.
+ * Pixels use straight (not premultiplied) ARGB8888. */
+static inline float xbox360_tiled_uv_extent(float destination_size, int texture_size) {
+    if (texture_size <= 0 || !(destination_size == destination_size) ||
+            destination_size > FLT_MAX || destination_size < -FLT_MAX) return 0.0f;
+    return fabsf(destination_size) / (float)texture_size;
+}
+/* xsdk's Xenos front buffer stores ARGB pixels as little-endian words. The
+ * PPC CPU is big-endian, so swap the word before uploading its bytes. */
+static inline uint32_t xbox360_argb_to_frontbuffer_word(uint32_t argb) {
+    return ((argb & 0x000000FFu) << 24) |
+            ((argb & 0x0000FF00u) << 8) |
+            ((argb & 0x00FF0000u) >> 8) |
+            ((argb & 0xFF000000u) >> 24);
+}
+
+struct Xbox360Point {
+    float x;
+    float y;
+    Xbox360Point() : x(0), y(0) {}
+    Xbox360Point(float p_x, float p_y) : x(p_x), y(p_y) {}
+};
+
+/* Godot 3.5's canvas_item_add_triangle_array stores unindexed triangles as
+ * sequential groups of three vertices. Indexed commands use count as the
+ * number of indices, not triangles. */
+static inline bool xbox360_get_triangle_indices(const int *indices, int index_count,
+        int draw_count, int vertex_count, int triangle_index,
+        int &r_a, int &r_b, int &r_c) {
+    if (triangle_index < 0 || draw_count <= 0 || vertex_count < 3) return false;
+    const bool indexed = indices != 0 && index_count > 0;
+    const int available = indexed ?
+            (draw_count < index_count ? draw_count : index_count) :
+            (draw_count < vertex_count ? draw_count : vertex_count);
+    const int64_t base = (int64_t)triangle_index * 3;
+    if (base + 2 >= available) return false;
+    if (indexed) {
+        r_a = indices[base];
+        r_b = indices[base + 1];
+        r_c = indices[base + 2];
+    } else {
+        r_a = (int)base;
+        r_b = (int)base + 1;
+        r_c = (int)base + 2;
+    }
+    return r_a >= 0 && r_b >= 0 && r_c >= 0 &&
+            r_a < vertex_count && r_b < vertex_count && r_c < vertex_count;
+}
+
+class Xbox360SoftwareCanvas {
+    uint32_t *pixels;
+    int width;
+    int height;
+    int clip_left;
+    int clip_top;
+    int clip_right;
+    int clip_bottom;
+
+    static int clamp_int(int value, int low, int high) {
+        return value < low ? low : (value > high ? high : value);
+    }
+
+    static int64_t clamp_i64(int64_t value, int64_t low, int64_t high) {
+        return value < low ? low : (value > high ? high : value);
+    }
+
+    static bool finite_float(float value) {
+        return value == value && value <= FLT_MAX && value >= -FLT_MAX;
+    }
+
+    static double edge(const Xbox360Point &a, const Xbox360Point &b, double x, double y) {
+        return ((double)b.x - a.x) * (y - a.y) - ((double)b.y - a.y) * (x - a.x);
+    }
+
+    /* A consistent edge ownership rule prevents translucent quads from
+     * blending their shared diagonal twice. Call only after winding is made
+     * positive. */
+    static bool is_top_left(const Xbox360Point &a, const Xbox360Point &b) {
+        const float dx = b.x - a.x;
+        const float dy = b.y - a.y;
+        return dy < 0.0f || (dy == 0.0f && dx > 0.0f);
+    }
+
+    static uint32_t interpolate_line_argb(uint32_t color_a, uint32_t color_b, double t) {
+        uint32_t result = 0;
+        for (int shift = 0; shift <= 24; shift += 8) {
+            const double a = (double)((color_a >> shift) & 255);
+            const double b = (double)((color_b >> shift) & 255);
+            double value = a + (b - a) * t;
+            if (value < 0.0) value = 0.0;
+            if (value > 255.0) value = 255.0;
+            result |= (uint32_t)(value + 0.5) << shift;
+        }
+        return result;
+    }
+
+    bool valid_clip() const {
+        return pixels && width > 0 && height > 0 &&
+                clip_left < clip_right && clip_top < clip_bottom;
+    }
+
+    bool edge_accept(double value, const Xbox360Point &a, const Xbox360Point &b) const {
+        return value > 0.0 || (value == 0.0 && is_top_left(a, b));
+    }
+
+    static bool clip_test(double p, double q, double &t0, double &t1) {
+        if (p == 0.0) return q >= 0.0;
+        const double ratio = q / p;
+        if (p < 0.0) {
+            if (ratio > t1) return false;
+            if (ratio > t0) t0 = ratio;
+        } else {
+            if (ratio < t0) return false;
+            if (ratio < t1) t1 = ratio;
+        }
+        return true;
+    }
+
+public:
+    Xbox360SoftwareCanvas() : pixels(0), width(0), height(0),
+            clip_left(0), clip_top(0), clip_right(0), clip_bottom(0) {}
+
+    void configure(uint32_t *p_pixels, int p_width, int p_height) {
+        pixels = p_pixels;
+        width = p_width > 0 ? p_width : 0;
+        height = p_height > 0 ? p_height : 0;
+        if (width > 0 && height > 0 &&
+                (size_t)width > (SIZE_MAX / sizeof(uint32_t)) / (size_t)height) {
+            pixels = 0;
+            width = 0;
+            height = 0;
+        }
+        reset_clip();
+    }
+
+    void reset_clip() {
+        clip_left = 0;
+        clip_top = 0;
+        clip_right = width;
+        clip_bottom = height;
+    }
+
+    void set_clip(int left, int top, int right, int bottom) {
+        clip_left = clamp_int(left, 0, width);
+        clip_top = clamp_int(top, 0, height);
+        clip_right = clamp_int(right, clip_left, width);
+        clip_bottom = clamp_int(bottom, clip_top, height);
+    }
+
+    void clear(uint32_t argb) {
+        if (!pixels || width <= 0 || height <= 0) return;
+        const size_t count = (size_t)width * (size_t)height;
+        for (size_t i = 0; i < count; ++i) pixels[i] = argb;
+    }
+
+    void put_pixel(int x, int y, uint32_t source) {
+        if (!valid_clip() || x < clip_left || y < clip_top || x >= clip_right || y >= clip_bottom) return;
+        const uint32_t source_alpha = source >> 24;
+        if (source_alpha == 0) return;
+        uint32_t &dest = pixels[(size_t)y * (size_t)width + (size_t)x];
+        if (source_alpha == 255) {
+            dest = source;
+            return;
+        }
+
+        const uint32_t destination_alpha = dest >> 24;
+        const uint32_t inverse = 255 - source_alpha;
+        const uint32_t out_alpha = source_alpha + (destination_alpha * inverse + 127) / 255;
+        if (out_alpha == 0) {
+            dest = 0;
+            return;
+        }
+
+        /* Source-over composition with straight-alpha storage. */
+        const uint32_t source_r = (source >> 16) & 255;
+        const uint32_t source_g = (source >> 8) & 255;
+        const uint32_t source_b = source & 255;
+        const uint32_t dest_r = (dest >> 16) & 255;
+        const uint32_t dest_g = (dest >> 8) & 255;
+        const uint32_t dest_b = dest & 255;
+        const uint32_t denominator = out_alpha * 255;
+        const uint32_t r = (source_r * source_alpha * 255 + dest_r * destination_alpha * inverse + denominator / 2) / denominator;
+        const uint32_t g = (source_g * source_alpha * 255 + dest_g * destination_alpha * inverse + denominator / 2) / denominator;
+        const uint32_t b = (source_b * source_alpha * 255 + dest_b * destination_alpha * inverse + denominator / 2) / denominator;
+        dest = (out_alpha << 24) | (r << 16) | (g << 8) | b;
+    }
+
+    void fill_rect(int x, int y, int w, int h, uint32_t color) {
+        if (!valid_clip() || w == 0 || h == 0) return;
+        int64_t left = x;
+        int64_t top = y;
+        int64_t right = (int64_t)x + (int64_t)w;
+        int64_t bottom = (int64_t)y + (int64_t)h;
+        if (right < left) { const int64_t temp = left; left = right; right = temp; }
+        if (bottom < top) { const int64_t temp = top; top = bottom; bottom = temp; }
+        left = clamp_i64(left, clip_left, clip_right);
+        top = clamp_i64(top, clip_top, clip_bottom);
+        right = clamp_i64(right, clip_left, clip_right);
+        bottom = clamp_i64(bottom, clip_top, clip_bottom);
+        for (int64_t py = top; py < bottom; ++py) {
+            for (int64_t px = left; px < right; ++px) put_pixel((int)px, (int)py, color);
+        }
+    }
+
+    void draw_line(float x0, float y0, float x1, float y1, float line_width, uint32_t color) {
+        draw_gradient_line(x0, y0, x1, y1, line_width, color, color);
+    }
+
+    void draw_gradient_line(float x0, float y0, float x1, float y1, float line_width,
+            uint32_t color_start, uint32_t color_end, bool include_last = true) {
+        if (!valid_clip() || !finite_float(x0) || !finite_float(y0) ||
+                !finite_float(x1) || !finite_float(y1) || !finite_float(line_width)) return;
+
+        int brush = 1;
+        if (line_width > 1.0f) {
+            const float max_brush = (float)(width > height ? width : height);
+            brush = (int)ceilf(line_width > max_brush ? max_brush : line_width);
+        }
+        const int brush_start = -(brush / 2);
+        const int brush_end = brush_start + brush - 1;
+        const double pad = (double)brush / 2.0;
+        const double dx = (double)x1 - x0;
+        const double dy = (double)y1 - y0;
+        double t0 = 0.0;
+        double t1 = 1.0;
+        if (!clip_test(-dx, (double)x0 - ((double)clip_left - pad), t0, t1) ||
+                !clip_test(dx, ((double)clip_right - 1.0 + pad) - x0, t0, t1) ||
+                !clip_test(-dy, (double)y0 - ((double)clip_top - pad), t0, t1) ||
+                !clip_test(dy, ((double)clip_bottom - 1.0 + pad) - y0, t0, t1)) return;
+
+        const double clipped_x0 = (double)x0 + t0 * dx;
+        const double clipped_y0 = (double)y0 + t0 * dy;
+        const double clipped_x1 = (double)x0 + t1 * dx;
+        const double clipped_y1 = (double)y0 + t1 * dy;
+        const double clipped_dx = clipped_x1 - clipped_x0;
+        const double clipped_dy = clipped_y1 - clipped_y0;
+        const int64_t steps = (int64_t)ceil(fmax(fabs(clipped_dx), fabs(clipped_dy)));
+        const bool clipped_at_end = t1 < 1.0 - 1.0e-12;
+        const int64_t last_step = include_last || clipped_at_end || steps == 0 ? steps : steps - 1;
+        for (int64_t i = 0; i <= last_step; ++i) {
+            const double segment_t = steps > 0 ? (double)i / (double)steps : 0.0;
+            const double color_t = t0 + (t1 - t0) * segment_t;
+            const uint32_t color = interpolate_line_argb(color_start, color_end, color_t);
+            const int64_t cx = (int64_t)floor(clipped_x0 + clipped_dx * segment_t + 0.5);
+            const int64_t cy = (int64_t)floor(clipped_y0 + clipped_dy * segment_t + 0.5);
+            const int y_begin = (int)clamp_i64(cy + brush_start, clip_top, clip_bottom - 1);
+            const int y_end = (int)clamp_i64(cy + brush_end, clip_top, clip_bottom - 1);
+            const int x_begin = (int)clamp_i64(cx + brush_start, clip_left, clip_right - 1);
+            const int x_end = (int)clamp_i64(cx + brush_end, clip_left, clip_right - 1);
+            for (int yy = y_begin; yy <= y_end; ++yy)
+                for (int xx = x_begin; xx <= x_end; ++xx) put_pixel(xx, yy, color);
+        }
+    }
+
+    void fill_circle(float center_x, float center_y, float radius, uint32_t color) {
+        if (!valid_clip() || !finite_float(center_x) || !finite_float(center_y) ||
+                !finite_float(radius) || radius <= 0.0f) return;
+        const double r = radius;
+        const double left_f = (double)center_x - r;
+        const double right_f = (double)center_x + r;
+        const double top_f = (double)center_y - r;
+        const double bottom_f = (double)center_y + r;
+        if (right_f < clip_left || left_f >= clip_right || bottom_f < clip_top || top_f >= clip_bottom) return;
+        const int left = (int)ceil(left_f < clip_left ? clip_left : left_f);
+        const int right = (int)floor(right_f >= clip_right ? clip_right - 1 : right_f);
+        const int top = (int)ceil(top_f < clip_top ? clip_top : top_f);
+        const int bottom = (int)floor(bottom_f >= clip_bottom ? clip_bottom - 1 : bottom_f);
+        const double radius_squared = r * r;
+        for (int y = top; y <= bottom; ++y) {
+            for (int x = left; x <= right; ++x) {
+                const double dx = (double)x - center_x;
+                const double dy = (double)y - center_y;
+                if (dx * dx + dy * dy <= radius_squared) put_pixel(x, y, color);
+            }
+        }
+    }
+
+    static uint32_t interpolate_argb(uint32_t color_a, uint32_t color_b, uint32_t color_c,
+            float weight_a, float weight_b, float weight_c) {
+        uint32_t result = 0;
+        for (int shift = 0; shift <= 24; shift += 8) {
+            const float a = (float)((color_a >> shift) & 255);
+            const float b = (float)((color_b >> shift) & 255);
+            const float c = (float)((color_c >> shift) & 255);
+            float value = a * weight_a + b * weight_b + c * weight_c;
+            if (value < 0.0f) value = 0.0f;
+            if (value > 255.0f) value = 255.0f;
+            const uint32_t channel = (uint32_t)(value + 0.5f);
+            result |= channel << shift;
+        }
+        return result;
+    }
+
+    void fill_triangle(const Xbox360Point &a, const Xbox360Point &b,
+            const Xbox360Point &c, uint32_t color) {
+        fill_colored_triangle(a, b, c, color, color, color);
+    }
+
+    void fill_colored_triangle(const Xbox360Point &input_a, const Xbox360Point &input_b,
+            const Xbox360Point &input_c, uint32_t color_a, uint32_t color_b, uint32_t color_c) {
+        if (!valid_clip() || !finite_float(input_a.x) || !finite_float(input_a.y) ||
+                !finite_float(input_b.x) || !finite_float(input_b.y) ||
+                !finite_float(input_c.x) || !finite_float(input_c.y)) return;
+        Xbox360Point a = input_a;
+        Xbox360Point b = input_b;
+        Xbox360Point c = input_c;
+        if (edge(a, b, c.x, c.y) < 0.0) {
+            const Xbox360Point point_temp = b; b = c; c = point_temp;
+            const uint32_t color_temp = color_b; color_b = color_c; color_c = color_temp;
+        }
+        const double area = edge(a, b, c.x, c.y);
+        if (fabs(area) < 0.0001) return;
+
+        const float min_x_f = fminf(a.x, fminf(b.x, c.x));
+        const float max_x_f = fmaxf(a.x, fmaxf(b.x, c.x));
+        const float min_y_f = fminf(a.y, fminf(b.y, c.y));
+        const float max_y_f = fmaxf(a.y, fmaxf(b.y, c.y));
+        if (max_x_f < clip_left || min_x_f >= clip_right || max_y_f < clip_top || min_y_f >= clip_bottom) return;
+        const int min_x = (int)floorf(min_x_f < clip_left ? (float)clip_left : min_x_f);
+        const int max_x = (int)ceilf(max_x_f >= clip_right ? (float)(clip_right - 1) : max_x_f);
+        const int min_y = (int)floorf(min_y_f < clip_top ? (float)clip_top : min_y_f);
+        const int max_y = (int)ceilf(max_y_f >= clip_bottom ? (float)(clip_bottom - 1) : max_y_f);
+
+        for (int y = min_y; y <= max_y; ++y) {
+            for (int x = min_x; x <= max_x; ++x) {
+                const double px = (double)x + 0.5;
+                const double py = (double)y + 0.5;
+                const double e0 = edge(a, b, px, py);
+                const double e1 = edge(b, c, px, py);
+                const double e2 = edge(c, a, px, py);
+                if (!edge_accept(e0, a, b) || !edge_accept(e1, b, c) || !edge_accept(e2, c, a)) continue;
+                const float weight_a = (float)(e1 / area);
+                const float weight_b = (float)(e2 / area);
+                const float weight_c = (float)(e0 / area);
+                put_pixel(x, y, interpolate_argb(color_a, color_b, color_c,
+                        weight_a, weight_b, weight_c));
+            }
+        }
+    }
+
+    void fill_textured_triangle(const Xbox360Point &a, const Xbox360Point &b,
+            const Xbox360Point &c, const Xbox360Point &uv_a, const Xbox360Point &uv_b,
+            const Xbox360Point &uv_c, const uint8_t *rgba, int texture_width,
+            int texture_height, uint32_t modulate, bool repeat_uv = false) {
+        fill_textured_triangle(a, b, c, uv_a, uv_b, uv_c, rgba, texture_width,
+                texture_height, modulate, modulate, modulate, repeat_uv);
+    }
+
+    void fill_textured_triangle(const Xbox360Point &input_a, const Xbox360Point &input_b,
+            const Xbox360Point &input_c, const Xbox360Point &input_uv_a,
+            const Xbox360Point &input_uv_b, const Xbox360Point &input_uv_c,
+            const uint8_t *rgba, int texture_width, int texture_height,
+            uint32_t modulate_a, uint32_t modulate_b, uint32_t modulate_c,
+            bool repeat_uv = false) {
+        if (!valid_clip() || !rgba || texture_width <= 0 || texture_height <= 0 ||
+                !finite_float(input_a.x) || !finite_float(input_a.y) ||
+                !finite_float(input_b.x) || !finite_float(input_b.y) ||
+                !finite_float(input_c.x) || !finite_float(input_c.y) ||
+                !finite_float(input_uv_a.x) || !finite_float(input_uv_a.y) ||
+                !finite_float(input_uv_b.x) || !finite_float(input_uv_b.y) ||
+                !finite_float(input_uv_c.x) || !finite_float(input_uv_c.y)) return;
+        if ((size_t)texture_width > SIZE_MAX / (size_t)texture_height / 4) return;
+
+        Xbox360Point a = input_a, b = input_b, c = input_c;
+        Xbox360Point uv_a = input_uv_a, uv_b = input_uv_b, uv_c = input_uv_c;
+        if (edge(a, b, c.x, c.y) < 0.0) {
+            const Xbox360Point point_temp = b; b = c; c = point_temp;
+            const Xbox360Point uv_temp = uv_b; uv_b = uv_c; uv_c = uv_temp;
+            const uint32_t color_temp = modulate_b; modulate_b = modulate_c; modulate_c = color_temp;
+        }
+        const double area = edge(a, b, c.x, c.y);
+        if (fabs(area) < 0.0001) return;
+
+        const float min_x_f = fminf(a.x, fminf(b.x, c.x));
+        const float max_x_f = fmaxf(a.x, fmaxf(b.x, c.x));
+        const float min_y_f = fminf(a.y, fminf(b.y, c.y));
+        const float max_y_f = fmaxf(a.y, fmaxf(b.y, c.y));
+        if (max_x_f < clip_left || min_x_f >= clip_right || max_y_f < clip_top || min_y_f >= clip_bottom) return;
+        const int min_x = (int)floorf(min_x_f < clip_left ? (float)clip_left : min_x_f);
+        const int max_x = (int)ceilf(max_x_f >= clip_right ? (float)(clip_right - 1) : max_x_f);
+        const int min_y = (int)floorf(min_y_f < clip_top ? (float)clip_top : min_y_f);
+        const int max_y = (int)ceilf(max_y_f >= clip_bottom ? (float)(clip_bottom - 1) : max_y_f);
+
+        const size_t row_bytes = (size_t)texture_width * 4;
+        for (int y = min_y; y <= max_y; ++y) {
+            for (int x = min_x; x <= max_x; ++x) {
+                const double px = (double)x + 0.5;
+                const double py = (double)y + 0.5;
+                const double e0 = edge(a, b, px, py);
+                const double e1 = edge(b, c, px, py);
+                const double e2 = edge(c, a, px, py);
+                if (!edge_accept(e0, a, b) || !edge_accept(e1, b, c) || !edge_accept(e2, c, a)) continue;
+                const float weight_a = (float)(e1 / area);
+                const float weight_b = (float)(e2 / area);
+                const float weight_c = (float)(e0 / area);
+                float u = weight_a * uv_a.x + weight_b * uv_b.x + weight_c * uv_c.x;
+                float v = weight_a * uv_a.y + weight_b * uv_b.y + weight_c * uv_c.y;
+                if (!finite_float(u) || !finite_float(v)) continue;
+                if (repeat_uv) {
+                    u -= floorf(u);
+                    v -= floorf(v);
+                } else {
+                    if (u < 0.0f) u = 0.0f; else if (u > 1.0f) u = 1.0f;
+                    if (v < 0.0f) v = 0.0f; else if (v > 1.0f) v = 1.0f;
+                }
+                int tx = (int)(u * texture_width);
+                int ty = (int)(v * texture_height);
+                if (tx >= texture_width) tx = texture_width - 1;
+                if (ty >= texture_height) ty = texture_height - 1;
+                const uint8_t *sample = rgba + (size_t)ty * row_bytes + (size_t)tx * 4;
+                const uint32_t modulate = interpolate_argb(modulate_a, modulate_b,
+                        modulate_c, weight_a, weight_b, weight_c);
+                const uint32_t ma = (modulate >> 24) & 255;
+                const uint32_t mr = (modulate >> 16) & 255;
+                const uint32_t mg = (modulate >> 8) & 255;
+                const uint32_t mb = modulate & 255;
+                const uint32_t r = ((uint32_t)sample[0] * mr + 127) / 255;
+                const uint32_t g = ((uint32_t)sample[1] * mg + 127) / 255;
+                const uint32_t bl = ((uint32_t)sample[2] * mb + 127) / 255;
+                const uint32_t al = ((uint32_t)sample[3] * ma + 127) / 255;
+                put_pixel(x, y, (al << 24) | (r << 16) | (g << 8) | bl);
+            }
+        }
+    }
+
+    int get_width() const { return width; }
+    int get_height() const { return height; }
+};
+
+#endif

@@ -1,0 +1,138 @@
+# Godot Xbox 360 + xsdk development kit
+
+**Status: experimental Godot 3.5.3 Xbox 360 runtime port with restricted CPU-based 2D and basic 3D rendering. Not yet cross-built or hardware-validated.**
+
+The platform overlay includes a Godot entry point, `OS_Xbox360`, Xbox controller input, xsdk audio output, a CPU software 2D CanvasItem renderer, a first CPU 3D mesh renderer, and SCons-to-XEX packaging. The 3D path supports indexed and unindexed triangles/strips/fans, a depth buffer, near/far clipping, perspective-correct interpolation, vertex colours/normals, basic albedo colours/textures and directional/omni/spot diffuse lights. The software renderer uploads its CPU framebuffer to xsdk's 720p display surface.
+
+This is a restricted compatibility slice, not a full Godot renderer. It does not provide GLES, Xenos-accelerated drawing, shader compilation, PBR materials, shadows, skeletal animation, multimeshes, particles, reflection/GI probes, independent viewport render targets, or all CanvasItem features. Transparency sorting and advanced texture filtering are limited. It has not been built with the PowerPC toolchain or run on a console in this environment. An editor Export Platform/preset is also not included yet; this is not a complete graphical export template.
+
+## Contents
+
+- `bootstrap/`: standalone xsdk display/controller smoke-test title.
+- `godot-port/platform/xbox360/`: Godot 3.5 platform source overlay.
+- `godot-demo/`: desktop reference project with 2D input and a rotating basic 3D scene.
+- `scripts/get_godot_source.sh`: clones the pinned Godot 3.5.3 source revision.
+- `scripts/run_host_tests.sh`: runs the host-side unit and structural test suite.
+- `scripts/install_godot_port.sh`: copies the platform folder into a Godot source checkout and checks its revision.
+- `scripts/build_godot_port.sh`: invokes SCons and packages the runtime ELF into XEX.
+- `scripts/package_game.sh`: copies a Godot PCK beside the XEX using the runtime's default pack name.
+- `tests/`: host-side checks, including C++ unit tests for audio conversion and software 2D/3D raster primitives, plus a host-only 720p software 3D microbenchmark.
+
+Run the 720p host microbenchmark with:
+
+```sh
+c++ -std=c++11 -O3 -DNDEBUG -march=native -I godot-port/platform/xbox360 tests/bench_software_3d.cpp -o /tmp/bench_software_3d
+/tmp/bench_software_3d
+```
+
+This measures only the standalone CPU triangle rasterizer; it does not exercise Godot scene traversal, the PowerPC compiler, Xenos upload/presentation or console hardware.
+- `docs/PORT_STATUS.md`: implementation status and blockers.
+
+## Supported source baseline
+
+The overlay is written against **Godot 3.5.3-stable**, commit `6c814135b69d4e703956bacc2073b4b179ff5a00`. Godot 3.5 is end-of-life; it is retained here because the earlier scaffold selected the 3.5 platform architecture and Homebrodot has a 3.5 console-port reference. It is not a claim that Godot 3.5.3 has an Xbox 360 port upstream.
+
+## Requirements
+
+- Linux or WSL2 (Debian recommended).
+- A Godot 3.5.3 source checkout and host-side SCons/Python build dependencies.
+- xsdk and its GCC 15.3 `powerpc-xsdk-elf` toolchain installed separately as described by its upstream guide.
+- A compatible Xbox 360 homebrew development setup to run unsigned XEX files.
+
+This ZIP does not include Godot source, xsdk, the compiler toolchain, console firmware, keys or proprietary SDK components.
+
+## 1. Build xsdk first
+
+Follow the upstream instructions exactly:
+
+<https://github.com/xenosworks/xsdk/blob/main/docs/GETTING_STARTED.md>
+
+Example environment paths used below:
+
+```bash
+export XSDK_ROOT="$HOME/xsdk"
+export XSDK_TOOLCHAIN="$HOME/xsdk-gcc"
+```
+
+## 2. Build the standalone SDK bootstrap
+
+```bash
+./scripts/build_bootstrap.sh
+```
+
+Expected output:
+
+```text
+bootstrap/build/godot_xbox360_bootstrap.xex
+```
+
+This smoke test clears the display and changes its solid color with A/B/X/Y. Back exits. It is not Godot.
+
+## 3. Get the pinned Godot source
+
+```bash
+./scripts/get_godot_source.sh "$PWD/godot-3.5.3"
+```
+
+## 4. Install the Godot platform overlay
+
+```bash
+export GODOT_SOURCE="$PWD/godot-3.5.3"
+./scripts/install_godot_port.sh
+```
+
+This adds `platform/xbox360` to that Godot checkout. It refuses to overwrite an existing folder.
+
+## 5. Attempt the Godot XEX build
+
+```bash
+export GODOT_SOURCE="$PWD/godot-3.5.3"
+export XSDK_ROOT="$HOME/xsdk"
+export XSDK_TOOLCHAIN="$HOME/xsdk-gcc"
+JOBS=4 ./scripts/build_godot_port.sh
+```
+
+The intended output is `godot-3.5.3/bin/godot_xbox360.xex`. The runtime uses restricted CPU 2D and basic CPU 3D rendering; successful linkage and visible output still need validation with the actual xsdk toolchain and hardware. The platform build may expose unsupported compiler/library assumptions.
+
+## 6. Package an exported project PCK
+
+Export your project from the desktop Godot 3.5.3 editor as a `.pck` (do not use an executable export). Then package that PCK beside the runtime XEX:
+
+```bash
+GODOT_PCK="/path/to/your-game.pck" ./scripts/package_game.sh
+```
+
+This creates `dist/godot_xbox360.xex` and `dist/godot_xbox360.pck`. Copy **both files into the same Xbox 360 title directory**. The runtime defaults to loading `game:\\godot_xbox360.pck`. This is a basic sidecar pack workflow, not an Editor export preset, and resource discovery must still be validated on the target.
+
+## 3D reference scene
+
+The desktop test project now starts in `godot-demo/scenes/Basic3D.tscn`: a rotating coloured cube and sphere lit by a directional light, with a colour background and ambient light. This scene exercises the first 3D path and is useful for desktop comparison, but it has not yet been rendered by a cross-built Xbox 360 XEX. Avoid treating desktop output as proof of hardware rendering.
+
+The 3D backend is deliberately constrained. It supports ordinary `MeshInstance` triangle geometry and a small set of common material/light features; it has a back-to-front average-depth triangle pass for common transparency, but this is not exact for intersecting surfaces. Custom shaders, normal maps, PBR response, shadows, skinning, particles, reflection probes and GI are not implemented. See `docs/PORT_STATUS.md` for the precise boundary.
+
+## Runtime controls
+
+The platform adapter maps Xbox controller buttons and thumb/trigger axes into Godot `InputEventJoypadButton` and `InputEventJoypadMotion` events. Trigger axes use Godot's conventional -1-at-rest / +1-fully-pressed range. Local date/time offsets come from XAM's time-zone API; the zone label is currently generic. **Start + Back** is reserved as an exit chord; both button events are sent before the loop exits.
+
+The xsdk audio adapter targets 48 kHz and uses the SDK's stereo/surround speaker configuration. Verify channel order, clipping, latency, thread scheduling and actual output on hardware. The software renderer's 1280×720 ARGB framebuffer is CPU-rasterized for both its supported 2D and basic 3D paths, then copied through xsdk texture upload helpers. The upload converts ARGB words to the byte order required by the PowerPC/Xenos scan-out buffer; it is not Xenos GPU accelerated.
+
+## Tests available in this package
+
+```bash
+./scripts/run_host_tests.sh
+```
+
+These are host-side structural/unit checks. They validate 2D/3D geometry helpers, front-buffer byte conversion, audio conversion, SDK-target detection and source wiring; they do not compile the Godot platform overlay or replace an XEX validation, emulator run or physical-console test. `tests/bench_software_3d.cpp` measures only the standalone CPU rasterizer on the host and is not a console-performance result.
+
+## Upstream references
+
+- xsdk: <https://github.com/xenosworks/xsdk>
+- xsdk getting started: <https://github.com/xenosworks/xsdk/blob/main/docs/GETTING_STARTED.md>
+- Godot 3.5.3 source baseline: <https://github.com/godotengine/godot/tree/3.5.3-stable>
+- Godot custom platform-port guide: <https://docs.godotengine.org/en/3.5/development/compiling/compiling_for_other_platforms.html>
+- Godot 3.5.3 dummy rasterizer reference: <https://github.com/godotengine/godot/blob/3.5.3-stable/drivers/dummy/rasterizer_dummy.h>
+- Homebrodot reference: <https://github.com/Homebrodot/Godot/tree/main/3.5>
+
+## License
+
+New files in this development kit are MIT-licensed; see `LICENSE`. Godot and xsdk remain separate projects under their respective licenses. See `THIRD_PARTY_NOTICES.md`.

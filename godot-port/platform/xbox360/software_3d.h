@@ -1,0 +1,315 @@
+#ifndef GODOT_XBOX360_SOFTWARE_3D_H
+#define GODOT_XBOX360_SOFTWARE_3D_H
+
+#include <math.h>
+#include <stddef.h>
+#include <stdint.h>
+
+/* Small host-testable triangle/depth rasterizer used by the Godot 3D scene
+ * adapter. Coordinates are screen pixels with (0,0) at the upper-left;
+ * depth is positive camera-space distance (smaller is nearer). */
+struct Xbox360Software3DVertex {
+    float x;
+    float y;
+    float depth;
+    uint32_t color;
+    float u;
+    float v;
+
+    Xbox360Software3DVertex() : x(0), y(0), depth(1), color(0xFFFFFFFFu), u(0), v(0) {}
+    Xbox360Software3DVertex(float p_x, float p_y, float p_depth, uint32_t p_color,
+            float p_u = 0.0f, float p_v = 0.0f) :
+            x(p_x), y(p_y), depth(p_depth), color(p_color), u(p_u), v(p_v) {}
+};
+
+class Xbox360Software3D {
+    uint32_t *pixels;
+    float *depth_buffer;
+    int width;
+    int height;
+
+    static bool finite(float value) {
+        return value == value && value <= 3.402823466e+38F && value >= -3.402823466e+38F;
+    }
+
+    static double edge(const Xbox360Software3DVertex &a,
+            const Xbox360Software3DVertex &b, double x, double y) {
+        return ((double)b.x - a.x) * (y - a.y) - ((double)b.y - a.y) * (x - a.x);
+    }
+
+    static bool top_left(const Xbox360Software3DVertex &a, const Xbox360Software3DVertex &b) {
+        const double dx = (double)b.x - a.x;
+        const double dy = (double)b.y - a.y;
+        return dy > 0.0 || (dy == 0.0 && dx < 0.0);
+    }
+
+    static uint32_t channel(uint32_t color, int shift) {
+        return (color >> shift) & 255u;
+    }
+
+    static uint32_t interpolate_color(const Xbox360Software3DVertex &a,
+            const Xbox360Software3DVertex &b, const Xbox360Software3DVertex &c,
+            float wa, float wb, float wc, bool perspective,
+            float inverse_depth_a, float inverse_depth_b, float inverse_depth_c,
+            float reciprocal_interpolated_inverse_depth) {
+        uint32_t result = 0;
+        for (int shift = 0; shift <= 24; shift += 8) {
+            float value;
+            if (perspective) {
+                /* Reuse the reciprocal already computed for depth and UVs.
+                 * This avoids a separate perspective denominator division
+                 * for every colour channel. */
+                value = (wa * (float)channel(a.color, shift) * inverse_depth_a +
+                        wb * (float)channel(b.color, shift) * inverse_depth_b +
+                        wc * (float)channel(c.color, shift) * inverse_depth_c) *
+                        reciprocal_interpolated_inverse_depth;
+            } else {
+                value = wa * (float)channel(a.color, shift) +
+                        wb * (float)channel(b.color, shift) +
+                        wc * (float)channel(c.color, shift);
+            }
+            if (!(value >= 0.0f)) value = 0.0f;
+            if (value > 255.0f) value = 255.0f;
+            result |= (uint32_t)(value + 0.5f) << shift;
+        }
+        return result;
+    }
+
+    static uint32_t modulate(uint32_t a, uint32_t b) {
+        uint32_t result = 0;
+        for (int shift = 0; shift <= 24; shift += 8) {
+            const uint32_t av = channel(a, shift);
+            const uint32_t bv = channel(b, shift);
+            result |= ((av * bv + 127u) / 255u) << shift;
+        }
+        return result;
+    }
+
+    static uint32_t sample_rgba8(const uint8_t *texture, int width, int height,
+            double u, double v, bool repeat) {
+        if (!texture || width <= 0 || height <= 0 || u != u || v != v ||
+                u > 1.7976931348623157e+308 || u < -1.7976931348623157e+308 ||
+                v > 1.7976931348623157e+308 || v < -1.7976931348623157e+308) return 0xFFFFFFFFu;
+        if (repeat) {
+            /* floor-based wrapping avoids the general-purpose fmod path in
+             * the per-pixel hot loop. */
+            u -= floor(u);
+            v -= floor(v);
+        } else {
+            if (u < 0.0) u = 0.0;
+            if (v < 0.0) v = 0.0;
+            if (u > 1.0) u = 1.0;
+            if (v > 1.0) v = 1.0;
+        }
+        /* After wrapping/clamping, coordinates are in [0, 1]. Conversion to
+         * int is floor for non-negative values, so no second floor and no
+         * per-pixel modulo are needed. */
+        int x = (int)(u * width);
+        int y = (int)(v * height);
+        if (x >= width) x = width - 1;
+        if (y >= height) y = height - 1;
+        if (x < 0) x = 0;
+        if (y < 0) y = 0;
+        const uint8_t *pixel = texture + ((size_t)y * (size_t)width + (size_t)x) * 4;
+        return ((uint32_t)pixel[3] << 24) | ((uint32_t)pixel[0] << 16) |
+                ((uint32_t)pixel[1] << 8) | (uint32_t)pixel[2];
+    }
+
+    static uint32_t blend(uint32_t source, uint32_t destination) {
+        const uint32_t alpha = source >> 24;
+        if (alpha == 255u) return source;
+        if (alpha == 0u) return destination;
+        const uint32_t inverse = 255u - alpha;
+        uint32_t result = 0;
+        for (int shift = 0; shift <= 16; shift += 8) {
+            const uint32_t s = channel(source, shift);
+            const uint32_t d = channel(destination, shift);
+            result |= ((s * alpha + d * inverse + 127u) / 255u) << shift;
+        }
+        const uint32_t da = destination >> 24;
+        const uint32_t oa = alpha + (da * inverse + 127u) / 255u;
+        return result | (oa << 24);
+    }
+
+public:
+    Xbox360Software3D() : pixels(0), depth_buffer(0), width(0), height(0) {}
+
+    void configure(uint32_t *p_pixels, float *p_depth, int p_width, int p_height) {
+        pixels = p_pixels;
+        depth_buffer = p_depth;
+        width = p_width > 0 ? p_width : 0;
+        height = p_height > 0 ? p_height : 0;
+        if (!pixels || !depth_buffer || width <= 0 || height <= 0 ||
+                (size_t)width > (SIZE_MAX / sizeof(uint32_t)) / (size_t)height) {
+            pixels = 0;
+            depth_buffer = 0;
+            width = 0;
+            height = 0;
+        }
+    }
+
+    int get_width() const { return width; }
+    int get_height() const { return height; }
+
+    void clear_depth(float value = 3.402823466e+38F) {
+        if (!depth_buffer || width <= 0 || height <= 0) return;
+        const size_t count = (size_t)width * (size_t)height;
+        for (size_t i = 0; i < count; ++i) depth_buffer[i] = value;
+    }
+
+    bool draw_triangle(const Xbox360Software3DVertex &input_a,
+            const Xbox360Software3DVertex &input_b,
+            const Xbox360Software3DVertex &input_c, bool perspective_correct = true,
+            const uint8_t *texture = 0, int texture_width = 0, int texture_height = 0,
+            bool texture_repeat = true) {
+        if (!pixels || !depth_buffer || width <= 0 || height <= 0) return false;
+        if (!finite(input_a.x) || !finite(input_a.y) || !finite(input_a.depth) ||
+                !finite(input_b.x) || !finite(input_b.y) || !finite(input_b.depth) ||
+                !finite(input_c.x) || !finite(input_c.y) || !finite(input_c.depth) ||
+                input_a.depth <= 0.0f || input_b.depth <= 0.0f || input_c.depth <= 0.0f) return false;
+        if (texture && (!finite(input_a.u) || !finite(input_a.v) || !finite(input_b.u) ||
+                !finite(input_b.v) || !finite(input_c.u) || !finite(input_c.v))) return false;
+        if (!texture || texture_width <= 0 || texture_height <= 0 ||
+                (size_t)texture_width > SIZE_MAX / 4 / (size_t)texture_height) {
+            texture = 0;
+            texture_width = 0;
+            texture_height = 0;
+        }
+
+        Xbox360Software3DVertex a = input_a;
+        Xbox360Software3DVertex b = input_b;
+        Xbox360Software3DVertex c = input_c;
+        double area = edge(a, b, c.x, c.y);
+        if (fabs(area) < 1.0e-12) return false;
+        if (area < 0.0) {
+            const Xbox360Software3DVertex temp = b;
+            b = c;
+            c = temp;
+            area = -area;
+        }
+
+        const double raw_min_x = fmin(a.x, fmin(b.x, c.x));
+        const double raw_min_y = fmin(a.y, fmin(b.y, c.y));
+        const double raw_max_x = fmax(a.x, fmax(b.x, c.x));
+        const double raw_max_y = fmax(a.y, fmax(b.y, c.y));
+        if (raw_max_x < 0.0 || raw_max_y < 0.0 || raw_min_x >= width || raw_min_y >= height) return false;
+        const double clamped_left = fmax(0.0, fmin((double)width - 1.0, floor(raw_min_x)));
+        const double clamped_top = fmax(0.0, fmin((double)height - 1.0, floor(raw_min_y)));
+        const double clamped_right = fmax(0.0, fmin((double)width - 1.0, ceil(raw_max_x) - 1.0));
+        const double clamped_bottom = fmax(0.0, fmin((double)height - 1.0, ceil(raw_max_y) - 1.0));
+        if (clamped_right < clamped_left || clamped_bottom < clamped_top) return false;
+        const int left = (int)clamped_left;
+        const int top = (int)clamped_top;
+        const int right = (int)clamped_right;
+        const int bottom = (int)clamped_bottom;
+        const bool edge0_top_left = top_left(b, c);
+        const bool edge1_top_left = top_left(c, a);
+        const bool edge2_top_left = top_left(a, b);
+        const double inverse_area = 1.0 / area;
+        const double edge0_step_x = -((double)c.y - b.y);
+        const double edge1_step_x = -((double)a.y - c.y);
+        const double edge2_step_x = -((double)b.y - a.y);
+        const double edge0_step_y = (double)c.x - b.x;
+        const double edge1_step_y = (double)a.x - c.x;
+        const double edge2_step_y = (double)b.x - a.x;
+        const float inverse_depth_a = 1.0f / a.depth;
+        const float inverse_depth_b = 1.0f / b.depth;
+        const float inverse_depth_c = 1.0f / c.depth;
+        double row_edge0 = edge(b, c, (double)left + 0.5, (double)top + 0.5);
+        double row_edge1 = edge(c, a, (double)left + 0.5, (double)top + 0.5);
+        double row_edge2 = edge(a, b, (double)left + 0.5, (double)top + 0.5);
+        const double weight_step_x_a = edge0_step_x * inverse_area;
+        const double weight_step_x_b = edge1_step_x * inverse_area;
+        const double weight_step_x_c = edge2_step_x * inverse_area;
+        const double weight_step_y_a = edge0_step_y * inverse_area;
+        const double weight_step_y_b = edge1_step_y * inverse_area;
+        const double weight_step_y_c = edge2_step_y * inverse_area;
+        double row_weight_a = row_edge0 * inverse_area;
+        double row_weight_b = row_edge1 * inverse_area;
+        double row_weight_c = row_edge2 * inverse_area;
+        bool wrote_pixel = false;
+
+        /* Edge functions are evaluated once per row and then stepped by
+         * addition for each pixel. The former path recomputed three full
+         * edge equations and three divisions per covered sample. */
+        for (int y = top; y <= bottom; ++y) {
+            double e0 = row_edge0;
+            double e1 = row_edge1;
+            double e2 = row_edge2;
+            double weight_a = row_weight_a;
+            double weight_b = row_weight_b;
+            double weight_c = row_weight_c;
+            for (int x = left; x <= right; ++x) {
+                if (!((e0 < 0.0) || (e0 == 0.0 && !edge0_top_left) ||
+                        (e1 < 0.0) || (e1 == 0.0 && !edge1_top_left) ||
+                        (e2 < 0.0) || (e2 == 0.0 && !edge2_top_left))) {
+                    const float wa = (float)weight_a;
+                    const float wb = (float)weight_b;
+                    const float wc = (float)weight_c;
+                    float depth;
+                    float reciprocal_interpolated_inverse_depth = 0.0f;
+                    if (perspective_correct) {
+                        const float inverse_depth = wa * inverse_depth_a +
+                                wb * inverse_depth_b + wc * inverse_depth_c;
+                        if (inverse_depth > 0.0f && inverse_depth == inverse_depth) {
+                            reciprocal_interpolated_inverse_depth = 1.0f / inverse_depth;
+                            depth = reciprocal_interpolated_inverse_depth;
+                        } else {
+                            depth = 0.0f;
+                        }
+                    } else {
+                        depth = wa * a.depth + wb * b.depth + wc * c.depth;
+                    }
+                    if (depth > 0.0f && depth == depth) {
+                        const size_t offset = (size_t)y * (size_t)width + (size_t)x;
+                        if (depth < depth_buffer[offset]) {
+                            uint32_t color = interpolate_color(a, b, c, wa, wb, wc,
+                                    perspective_correct, inverse_depth_a, inverse_depth_b,
+                                    inverse_depth_c, reciprocal_interpolated_inverse_depth);
+                            if (texture) {
+                                double u;
+                                double v;
+                                if (perspective_correct) {
+                                    u = (wa * a.u * inverse_depth_a + wb * b.u * inverse_depth_b +
+                                            wc * c.u * inverse_depth_c) * reciprocal_interpolated_inverse_depth;
+                                    v = (wa * a.v * inverse_depth_a + wb * b.v * inverse_depth_b +
+                                            wc * c.v * inverse_depth_c) * reciprocal_interpolated_inverse_depth;
+                                } else {
+                                    u = (double)wa * a.u + (double)wb * b.u + (double)wc * c.u;
+                                    v = (double)wa * a.v + (double)wb * b.v + (double)wc * c.v;
+                                }
+                                color = modulate(color, sample_rgba8(texture, texture_width,
+                                        texture_height, u, v, texture_repeat));
+                            }
+                            const uint32_t alpha = color >> 24;
+                            /* Transparent fragments do not write depth. The
+                             * scene adapter must draw opaque geometry first
+                             * and sort translucent geometry back-to-front. */
+                            if (alpha != 0u) {
+                                pixels[offset] = blend(color, pixels[offset]);
+                                if (alpha == 255u) depth_buffer[offset] = depth;
+                                wrote_pixel = true;
+                            }
+                        }
+                    }
+                }
+                e0 += edge0_step_x;
+                e1 += edge1_step_x;
+                e2 += edge2_step_x;
+                weight_a += weight_step_x_a;
+                weight_b += weight_step_x_b;
+                weight_c += weight_step_x_c;
+            }
+            row_edge0 += edge0_step_y;
+            row_edge1 += edge1_step_y;
+            row_edge2 += edge2_step_y;
+            row_weight_a += weight_step_y_a;
+            row_weight_b += weight_step_y_b;
+            row_weight_c += weight_step_y_c;
+        }
+
+        return wrote_pixel;
+    }
+};
+
+#endif

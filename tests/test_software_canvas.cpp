@@ -1,0 +1,149 @@
+#include "software_canvas.h"
+#include <assert.h>
+#include <stdint.h>
+#include <string.h>
+#include <limits.h>
+
+static uint32_t pixel_at(const uint32_t *pixels, int width, int x, int y) {
+    return pixels[(size_t)y * (size_t)width + (size_t)x];
+}
+
+int main() {
+    assert(xbox360_argb_to_frontbuffer_word(0xA1B2C3D4u) == 0xD4C3B2A1u);
+    assert(xbox360_argb_to_frontbuffer_word(0xFF000000u) == 0x000000FFu);
+    assert(xbox360_argb_to_frontbuffer_word(0xFFFF0000u) == 0x0000FFFFu);
+
+    uint32_t pixels[8 * 8];
+    memset(pixels, 0, sizeof(pixels));
+    Xbox360SoftwareCanvas canvas;
+    canvas.configure(pixels, 8, 8);
+    assert(xbox360_tiled_uv_extent(64.0f, 64) == 1.0f);
+    assert(xbox360_tiled_uv_extent(128.0f, 64) == 2.0f);
+    assert(xbox360_tiled_uv_extent(-96.0f, 32) == 3.0f);
+    assert(xbox360_tiled_uv_extent(64.0f, 0) == 0.0f);
+
+    /* Godot triangle-array commands are sequential triples when no index
+     * array is supplied, and use count as an index count otherwise. */
+    int triangle_a = -1, triangle_b = -1, triangle_c = -1;
+    assert(xbox360_get_triangle_indices(NULL, 0, 6, 6, 0,
+            triangle_a, triangle_b, triangle_c));
+    assert(triangle_a == 0 && triangle_b == 1 && triangle_c == 2);
+    assert(xbox360_get_triangle_indices(NULL, 0, 6, 6, 1,
+            triangle_a, triangle_b, triangle_c));
+    assert(triangle_a == 3 && triangle_b == 4 && triangle_c == 5);
+    assert(!xbox360_get_triangle_indices(NULL, 0, 6, 6, 2,
+            triangle_a, triangle_b, triangle_c));
+    const int indexed_triangles[] = { 2, 0, 1, 1, 3, 2, 0 };
+    assert(xbox360_get_triangle_indices(indexed_triangles, 7, 6, 4, 1,
+            triangle_a, triangle_b, triangle_c));
+    assert(triangle_a == 1 && triangle_b == 3 && triangle_c == 2);
+    assert(!xbox360_get_triangle_indices(indexed_triangles, 7, 6, 4, 2,
+            triangle_a, triangle_b, triangle_c));
+
+    canvas.fill_rect(1, 1, 3, 2, 0xFFFF0000u);
+    assert(pixel_at(pixels, 8, 1, 1) == 0xFFFF0000u);
+    assert(pixel_at(pixels, 8, 3, 2) == 0xFFFF0000u);
+    assert(pixel_at(pixels, 8, 0, 0) == 0u);
+
+    /* Negative dimensions are normalized without signed-overflow arithmetic. */
+    canvas.fill_rect(5, 5, -2, -3, 0xFF00FF00u);
+    assert(pixel_at(pixels, 8, 3, 2) == 0xFF00FF00u);
+    assert(pixel_at(pixels, 8, 4, 4) == 0xFF00FF00u);
+
+    canvas.set_clip(2, 2, 4, 4);
+    canvas.fill_rect(INT_MAX, INT_MAX, INT_MIN, INT_MIN, 0xFF0000FFu);
+    assert(pixel_at(pixels, 8, 2, 2) == 0xFF0000FFu);
+    assert(pixel_at(pixels, 8, 1, 1) == 0xFFFF0000u);
+    canvas.fill_rect(0, 0, 8, 8, 0xFFFFFFFFu);
+    assert(pixel_at(pixels, 8, 3, 3) == 0xFFFFFFFFu);
+    canvas.reset_clip();
+
+    canvas.clear(0xFF000000u);
+    canvas.fill_circle(4, 4, 2, 0xFFFFFFFFu);
+    assert(pixel_at(pixels, 8, 3, 3) == 0xFFFFFFFFu);
+    assert(pixel_at(pixels, 8, 0, 0) == 0xFF000000u);
+    canvas.fill_circle(1.0e30f, 1.0e30f, 1.0e30f, 0xFFFFFFFFu);
+    assert(pixel_at(pixels, 8, 0, 0) == 0xFF000000u);
+
+    canvas.clear(0xFF000000u);
+    canvas.fill_triangle(Xbox360Point(1, 1), Xbox360Point(6, 1), Xbox360Point(1, 6), 0xFF0000FFu);
+    assert(pixel_at(pixels, 8, 2, 2) == 0xFF0000FFu);
+    assert(pixel_at(pixels, 8, 6, 6) == 0xFF000000u);
+    /* Huge off-screen coordinates must clip before integer conversion. */
+    canvas.fill_triangle(Xbox360Point(-1.0e30f, 0), Xbox360Point(1.0e30f, 0),
+            Xbox360Point(0, 1.0e30f), 0xFFFFFFFFu);
+
+    /* Two translucent triangles making a quad must not blend their shared
+     * diagonal twice. */
+    canvas.clear(0x00000000u);
+    canvas.fill_triangle(Xbox360Point(1, 1), Xbox360Point(6, 1), Xbox360Point(6, 6), 0x80FF0000u);
+    canvas.fill_triangle(Xbox360Point(1, 1), Xbox360Point(6, 6), Xbox360Point(1, 6), 0x80FF0000u);
+    assert((pixel_at(pixels, 8, 3, 3) >> 24) == 128u);
+    assert(((pixel_at(pixels, 8, 3, 3) >> 16) & 255u) == 255u);
+
+    /* Straight-alpha source-over: drawing half-transparent red onto an
+     * opaque black surface yields half red; onto transparent yields red. */
+    canvas.clear(0xFF000000u);
+    canvas.put_pixel(1, 1, 0x80FF0000u);
+    assert(((pixel_at(pixels, 8, 1, 1) >> 16) & 255u) == 128u);
+    assert((pixel_at(pixels, 8, 1, 1) >> 24) == 255u);
+    canvas.clear(0x00000000u);
+    canvas.put_pixel(1, 1, 0x80FF0000u);
+    assert(pixel_at(pixels, 8, 1, 1) == 0x80FF0000u);
+    canvas.put_pixel(1, 1, 0x800000FFu);
+    assert((pixel_at(pixels, 8, 1, 1) >> 24) == 192u);
+
+    canvas.clear(0xFF000000u);
+    const uint8_t texture[4] = { 255, 0, 0, 255 };
+    canvas.fill_textured_triangle(Xbox360Point(0, 0), Xbox360Point(7, 0), Xbox360Point(0, 7),
+            Xbox360Point(0, 0), Xbox360Point(1, 0), Xbox360Point(0, 1), texture, 1, 1, 0xFFFFFFFFu);
+    assert(pixel_at(pixels, 8, 1, 1) == 0xFFFF0000u);
+
+    /* Repeated texture coordinates wrap like the CANVAS_RECT_TILE path;
+     * ordinary texture coordinates clamp to the final texel. */
+    const uint8_t stripe_texture[8] = { 255, 0, 0, 255, 0, 0, 255, 255 };
+    canvas.clear(0xFF000000u);
+    canvas.fill_textured_triangle(Xbox360Point(0, 0), Xbox360Point(7, 0), Xbox360Point(0, 7),
+            Xbox360Point(1.25f, 0.25f), Xbox360Point(1.25f, 0.25f), Xbox360Point(1.25f, 0.25f),
+            stripe_texture, 2, 1, 0xFFFFFFFFu, true);
+    assert(pixel_at(pixels, 8, 1, 1) == 0xFFFF0000u);
+    canvas.clear(0xFF000000u);
+    canvas.fill_textured_triangle(Xbox360Point(0, 0), Xbox360Point(7, 0), Xbox360Point(0, 7),
+            Xbox360Point(1.25f, 0.25f), Xbox360Point(1.25f, 0.25f), Xbox360Point(1.25f, 0.25f),
+            stripe_texture, 2, 1, 0xFFFFFFFFu, false);
+    assert(pixel_at(pixels, 8, 1, 1) == 0xFF0000FFu);
+
+    /* Vertex colours interpolate across untextured and textured triangles. */
+    canvas.clear(0xFF000000u);
+    canvas.fill_colored_triangle(Xbox360Point(1, 1), Xbox360Point(6, 1), Xbox360Point(1, 6),
+            0xFFFF0000u, 0xFF00FF00u, 0xFF0000FFu);
+    assert(pixel_at(pixels, 8, 2, 2) == 0xFF664D4Du);
+
+    const uint8_t white_texture[4] = { 255, 255, 255, 255 };
+    canvas.clear(0xFF000000u);
+    canvas.fill_textured_triangle(Xbox360Point(1, 1), Xbox360Point(6, 1), Xbox360Point(1, 6),
+            Xbox360Point(0, 0), Xbox360Point(1, 0), Xbox360Point(0, 1),
+            white_texture, 1, 1, 0xFFFF0000u, 0xFF00FF00u, 0xFF0000FFu);
+    assert(pixel_at(pixels, 8, 2, 2) == 0xFF664D4Du);
+
+    /* Polyline and two-point primitive colours should retain their gradient. */
+    canvas.clear(0xFF000000u);
+    canvas.draw_gradient_line(0, 5, 6, 5, 1, 0xFFFF0000u, 0xFF0000FFu);
+    assert(pixel_at(pixels, 8, 3, 5) == 0xFF800080u);
+    assert(pixel_at(pixels, 8, 6, 5) == 0xFF0000FFu);
+
+    /* Empty clips and off-screen/degenerate lines are safe no-ops. */
+    canvas.set_clip(4, 4, 4, 8);
+    canvas.fill_rect(0, 0, 8, 8, 0xFFFFFFFFu);
+    canvas.draw_line(-1.0e30f, -1.0e30f, 1.0e30f, 1.0e30f, 1.0f, 0xFFFFFFFFu);
+    canvas.reset_clip();
+    canvas.clear(0xFF000000u);
+    canvas.draw_line(-1000000.0f, 4.0f, 1000000.0f, 4.0f, 1.0f, 0xFFFFFFFFu);
+    assert(pixel_at(pixels, 8, 0, 4) == 0xFFFFFFFFu);
+    assert(pixel_at(pixels, 8, 7, 4) == 0xFFFFFFFFu);
+
+    canvas.configure(pixels, -1, 8);
+    canvas.clear(0xFFFFFFFFu);
+    assert(canvas.get_width() == 0);
+    return 0;
+}
