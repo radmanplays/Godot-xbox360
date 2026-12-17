@@ -1,4 +1,4 @@
-# Port status — 1 December 2026
+# Port status — 17 December 2026
 
 ## What the repository contains
 
@@ -49,7 +49,7 @@ Implemented in source:
 - High polygon throughput and hardware performance profiling; the CPU path is intended for simple scenes and bring-up only. Vertex transforms are cached per used vertex and converted textures are cached with a memory budget, but there are no Xbox 360 frame-time measurements.
 - CanvasItem material shaders, advanced blend modes, nine-patches, meshes, multimeshes, particles, screen-copy effects, all texture flags and all filter modes.
 - Arbitrary polygon triangulation inside this renderer, per-vertex colour interpolation on every CanvasItem command, and every texture sampling/wrap/filter mode.
-- Full Editor export-platform integration.
+- Full Editor export-platform integration; the current helper uses a normal supported Godot export preset solely to produce a PCK.
 
 This is enough to attempt simple 2D and basic 3D scenes, not enough to claim broad Godot compatibility or production readiness.
 
@@ -64,6 +64,10 @@ This is enough to attempt simple 2D and basic 3D scenes, not enough to claim bro
 - `audio_frame_converter.h`: unit-testable Q31-to-planar-float and controller-axis conversion.
 - `software_canvas.h`, `software_3d.h`, `rasterizer_xbox360.*`: the CPU CanvasItem and basic mesh rasterizers, texture/material/light storage and xsdk display presenter.
 
+## Export workflow automation
+
+`scripts/export_and_package.sh` automates the supported part of the current workflow: it invokes a Godot 3.5 editor with `--headless --path <project> --export-pack <existing-preset> <temporary.pck>`, checks that a non-empty pack was created, then copies that pack beside the already-built `godot_xbox360.xex`. It accepts `GODOT_EDITOR` and `GODOT_XEX` overrides. It does **not** register an Xbox 360 `EditorExportPlatform`, create an Xbox export preset, build an XEX, or prove that `game:\\godot_xbox360.pck` resolves on a console. An actual editor integration would require the Godot editor build (`tools=True`) and an export-platform implementation in the matching Godot 3.5.3 editor source; the runtime target currently disables tools.
+
 ## Remaining blockers
 
 1. Run a clean Godot 3.5.3 cross-build with the real `powerpc-xsdk-elf` toolchain and resolve compiler, libc, threading or linker gaps.
@@ -76,6 +80,8 @@ This is enough to attempt simple 2D and basic 3D scenes, not enough to claim bro
 8. Add an `EditorExportPlatform` implementation and export-template packaging to make this a selectable editor export target.
 
 ## Validation performed here
+
+- Added a GitHub Actions host-validation workflow for pushes, pull requests and manual runs. The workflow is configured to run the existing structural/C++ tests plus the mock-editor PCK-export/packaging integration test; a green workflow is not evidence of an Xbox cross-build.
 
 - Python structural checks for the platform detector, build scripts and source wiring, including rejection of compilers with the wrong target triple.
 - C++ host unit tests for the software pixel canvas, PowerPC front-buffer word conversion and audio/controller conversion helpers.
