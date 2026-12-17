@@ -2,6 +2,8 @@
 
 ## 0.6.0-experimental — 17 December 2026
 
+- Added a pinned PowerPC build workflow that builds xsdk's documented toolchain and runtime, installs the overlay into the pinned Godot 3.5.3 checkout, and attempts a full engine-to-XEX cross-build. This is an automated attempt; the target build is not marked complete until CI passes.
+
 - Added `scripts/export_and_package.sh`, which uses Godot 3.5's documented `--export-pack` CLI option with an existing project export preset, then bundles the resulting PCK beside the built Xbox 360 runtime.
 - Added a mock-editor integration test covering command arguments, output filenames, packaging and temporary-directory cleanup; wired it into the standard host test command.
 - Added a GitHub Actions workflow to run host checks on pushes, pull requests and manual dispatch.
