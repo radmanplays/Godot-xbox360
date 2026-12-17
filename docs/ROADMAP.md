@@ -48,7 +48,8 @@
 - [ ] Cross-build and run 2D/3D smoke scenes on hardware; profile CPU cost and memory.
 
 ## Stage 4 — export workflow
-- [ ] Implement XEX + `.pck` bundling/lookup with verified path semantics.
+- [x] Automate PCK export through an existing Godot editor preset and place the PCK beside the built runtime XEX.
+- [ ] Verify `game:` sidecar-PCK lookup on an Xbox 360 or compatible test environment.
 - [ ] Add a Godot Editor `EditorExportPlatform` and Xbox 360 export preset.
 - [ ] Generate stable title IDs and configurable dashboard metadata.
 - [ ] Add one-click deployment only if the homebrew setup supports it safely/reliably.
