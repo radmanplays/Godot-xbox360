@@ -16,6 +16,7 @@ This is a restricted compatibility slice, not a full Godot renderer. It does not
 - `scripts/install_godot_port.sh`: copies the platform folder into a Godot source checkout and checks its revision.
 - `scripts/build_godot_port.sh`: invokes SCons and packages the runtime ELF into XEX.
 - `scripts/package_game.sh`: copies a Godot PCK beside the XEX using the runtime's default pack name.
+- `scripts/export_and_package.sh`: exports a PCK with an existing Godot editor preset, then bundles it beside the Xbox 360 runtime.
 - `tests/`: host-side checks, including C++ unit tests for audio conversion and software 2D/3D raster primitives, plus a host-only 720p software 3D microbenchmark.
 
 Run the 720p host microbenchmark with:
@@ -57,7 +58,7 @@ export XSDK_TOOLCHAIN="$HOME/xsdk-gcc"
 ## 2. Build the standalone SDK bootstrap
 
 ```bash
-./scripts/build_bootstrap.sh
+bash scripts/build_bootstrap.sh
 ```
 
 Expected output:
@@ -71,14 +72,14 @@ This smoke test clears the display and changes its solid color with A/B/X/Y. Bac
 ## 3. Get the pinned Godot source
 
 ```bash
-./scripts/get_godot_source.sh "$PWD/godot-3.5.3"
+bash scripts/get_godot_source.sh "$PWD/godot-3.5.3"
 ```
 
 ## 4. Install the Godot platform overlay
 
 ```bash
 export GODOT_SOURCE="$PWD/godot-3.5.3"
-./scripts/install_godot_port.sh
+bash scripts/install_godot_port.sh
 ```
 
 This adds `platform/xbox360` to that Godot checkout. It refuses to overwrite an existing folder.
@@ -89,7 +90,7 @@ This adds `platform/xbox360` to that Godot checkout. It refuses to overwrite an 
 export GODOT_SOURCE="$PWD/godot-3.5.3"
 export XSDK_ROOT="$HOME/xsdk"
 export XSDK_TOOLCHAIN="$HOME/xsdk-gcc"
-JOBS=4 ./scripts/build_godot_port.sh
+JOBS=4 bash scripts/build_godot_port.sh
 ```
 
 The intended output is `godot-3.5.3/bin/godot_xbox360.xex`. The runtime uses restricted CPU 2D and basic CPU 3D rendering; successful linkage and visible output still need validation with the actual xsdk toolchain and hardware. The platform build may expose unsupported compiler/library assumptions.
@@ -119,10 +120,10 @@ The xsdk audio adapter targets 48 kHz and uses the SDK's stereo/surround speaker
 ## Tests available in this package
 
 ```bash
-./scripts/run_host_tests.sh
+bash scripts/run_host_tests.sh
 ```
 
-These are host-side structural/unit checks. They validate 2D/3D geometry helpers, front-buffer byte conversion, audio conversion, SDK-target detection and source wiring; they do not compile the Godot platform overlay or replace an XEX validation, emulator run or physical-console test. `tests/bench_software_3d.cpp` measures only the standalone CPU rasterizer on the host and is not a console-performance result.
+These are host-side structural/unit checks. They validate 2D/3D geometry helpers, front-buffer byte conversion, audio conversion, SDK-target detection, source wiring and the automated PCK/XEX packaging contract. A GitHub Actions workflow runs this suite on pushes and pull requests. These checks do not compile the Godot platform overlay or replace an XEX validation, emulator run or physical-console test. `tests/bench_software_3d.cpp` measures only the standalone CPU rasterizer on the host and is not a console-performance result.
 
 ## Upstream references
 
