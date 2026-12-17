@@ -1,0 +1,88 @@
+name: Xbox 360 PowerPC build
+
+on:
+  pull_request:
+    paths:
+      - "godot-port/**"
+      - "scripts/**"
+      - ".github/workflows/powerpc-build.yml"
+      - "README.md"
+      - "docs/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: powerpc-build-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  cross-build:
+    name: Godot 3.5.3 PowerPC cross-build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      XSDK_COMMIT: 9e6de98f6b5d737bce0fecd2864edae94bdd2637
+      GODOT_COMMIT: 6c814135b69d4e703956bacc2073b4b179ff5a00
+      XSDK_ROOT: ${{ runner.temp }}/xsdk
+      XSDK_TOOLCHAIN: ${{ runner.temp }}/xsdk-gcc
+      GODOT_SOURCE: ${{ runner.temp }}/godot-3.5.3
+      JOBS: "4"
+
+    steps:
+      - name: Check out port repository
+        uses: actions/checkout@v4
+
+      - name: Install documented xsdk and Godot host dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes \
+            build-essential bison flex texinfo \
+            libgmp-dev libmpfr-dev libmpc-dev \
+            curl xz-utils patch python3 python3-scons \
+            cmake ninja-build git
+
+      - name: Fetch pinned xsdk source
+        run: |
+          git clone --filter=blob:none https://github.com/xenosworks/xsdk.git "$XSDK_ROOT"
+          git -C "$XSDK_ROOT" checkout --detach "$XSDK_COMMIT"
+          test "$(git -C "$XSDK_ROOT" rev-parse HEAD)" = "$XSDK_COMMIT"
+
+      - name: Build xsdk PowerPC compiler toolchain
+        run: |
+          cd "$XSDK_ROOT"
+          PREFIX="$XSDK_TOOLCHAIN" \
+          WORK="${{ runner.temp }}/xsdk-gcc-work" \
+          JOBS="$JOBS" \
+            tools/toolchain/build.sh
+          "$XSDK_TOOLCHAIN/bin/powerpc-xsdk-elf-gcc" -dumpmachine | grep -Fx powerpc-xsdk-elf
+
+      - name: Build xsdk runtime library and packaging tools
+        run: |
+          cd "$XSDK_ROOT"
+          make -j"$JOBS" TOOLCHAIN="$XSDK_TOOLCHAIN/bin/powerpc-xsdk-elf-"
+          test -s "$XSDK_ROOT/build/libxsdk.a"
+          test -s "$XSDK_ROOT/tools/elf2xex.py"
+
+      - name: Fetch pinned Godot 3.5.3 source
+        run: |
+          git clone --filter=blob:none https://github.com/godotengine/godot.git "$GODOT_SOURCE"
+          git -C "$GODOT_SOURCE" checkout --detach "$GODOT_COMMIT"
+          test "$(git -C "$GODOT_SOURCE" rev-parse HEAD)" = "$GODOT_COMMIT"
+
+      - name: Install Xbox 360 platform overlay
+        run: bash scripts/install_godot_port.sh
+        env:
+          GODOT_SOURCE: ${{ runner.temp }}/godot-3.5.3
+
+      - name: Cross-build Godot and package XEX
+        run: bash scripts/build_godot_port.sh
+
+      - name: Upload generated XEX
+        uses: actions/upload-artifact@v4
+        with:
+          name: godot-xbox360-xex
+          path: godot-port/godot_xbox360.xex
+          if-no-files-found: error
+          retention-days: 7
