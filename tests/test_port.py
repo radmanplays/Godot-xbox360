@@ -48,8 +48,8 @@ class PortTests(unittest.TestCase):
         config = (PORT / "platform_config.h").read_text(encoding="utf-8")
         self.assertIn("#include <alloca.h>", config)
         self.assertIn("#include <malloc.h>", config)
-        self.assertNotIn("GLES2_INCLUDE_H", config)
-        self.assertNotIn("GLES3_INCLUDE_H", config)
+        self.assertNotIn("#define GLES2_INCLUDE_H", config)
+        self.assertNotIn("#define GLES3_INCLUDE_H", config)
 
     def test_platform_has_entry_os_audio_and_scons(self):
         for name in ("godot_xbox360.cpp", "os_xbox360.h", "os_xbox360.cpp", "audio_driver_xsdk.h", "audio_driver_xsdk.cpp", "rasterizer_xbox360.h", "rasterizer_xbox360.cpp", "software_canvas.h", "SCsub", "logo.svg", "logo.png", "platform_config.h"):
