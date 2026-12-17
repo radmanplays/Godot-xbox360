@@ -28,6 +28,7 @@ jobs:
       XSDK_ROOT: /tmp/xsdk
       XSDK_TOOLCHAIN: /tmp/xsdk-gcc
       GODOT_SOURCE: /tmp/godot-3.5.3
+      XSDK_TOOLCHAIN_WORK: /tmp/xsdk-gcc-work
       JOBS: "4"
 
     steps:
@@ -54,14 +55,14 @@ jobs:
         with:
           path: |
             /tmp/xsdk-gcc
-            ${{ runner.temp }}/xsdk-gcc-work
+            /tmp/xsdk-gcc-work
           key: xsdk-toolchain-${{ runner.os }}-${{ env.XSDK_COMMIT }}-gcc15.3-newlib4.6-v1
 
       - name: Build xsdk PowerPC compiler toolchain
         run: |
           cd "$XSDK_ROOT"
           PREFIX="$XSDK_TOOLCHAIN" \
-          WORK="$RUNNER_TEMP/xsdk-gcc-work" \
+          WORK="$XSDK_TOOLCHAIN_WORK" \
           JOBS="$JOBS" \
             bash tools/toolchain/build.sh
           "$XSDK_TOOLCHAIN/bin/powerpc-xsdk-elf-gcc" -dumpmachine | grep -Fx powerpc-xsdk-elf
