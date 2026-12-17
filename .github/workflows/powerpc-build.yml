@@ -69,7 +69,7 @@ jobs:
       - name: Build xsdk runtime library and packaging tools
         run: |
           cd "$XSDK_ROOT"
-          make -j"$JOBS" TOOLCHAIN="$XSDK_TOOLCHAIN/bin/powerpc-xsdk-elf-"
+          make -j"$JOBS" build/libxsdk.a TOOLCHAIN="$XSDK_TOOLCHAIN/bin/powerpc-xsdk-elf-"
           test -s "$XSDK_ROOT/build/libxsdk.a"
           test -s "$XSDK_ROOT/tools/elf2xex.py"
 
