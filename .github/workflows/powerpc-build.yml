@@ -35,9 +35,9 @@ jobs:
     env:
       XSDK_COMMIT: 9e6de98f6b5d737bce0fecd2864edae94bdd2637
       GODOT_COMMIT: 6c814135b69d4e703956bacc2073b4b179ff5a00
-      XSDK_ROOT: ${{ runner.temp }}/xsdk
-      XSDK_TOOLCHAIN: ${{ runner.temp }}/xsdk-gcc
-      GODOT_SOURCE: ${{ runner.temp }}/godot-3.5.3
+      XSDK_ROOT: /tmp/xsdk
+      XSDK_TOOLCHAIN: /tmp/xsdk-gcc
+      GODOT_SOURCE: /tmp/godot-3.5.3
       JOBS: "4"
 
     steps:
@@ -63,7 +63,7 @@ jobs:
         run: |
           cd "$XSDK_ROOT"
           PREFIX="$XSDK_TOOLCHAIN" \
-          WORK="${{ runner.temp }}/xsdk-gcc-work" \
+          WORK="$RUNNER_TEMP/xsdk-gcc-work" \
           JOBS="$JOBS" \
             tools/toolchain/build.sh
           "$XSDK_TOOLCHAIN/bin/powerpc-xsdk-elf-gcc" -dumpmachine | grep -Fx powerpc-xsdk-elf
