@@ -65,7 +65,7 @@ jobs:
           PREFIX="$XSDK_TOOLCHAIN" \
           WORK="$RUNNER_TEMP/xsdk-gcc-work" \
           JOBS="$JOBS" \
-            tools/toolchain/build.sh
+            bash tools/toolchain/build.sh
           "$XSDK_TOOLCHAIN/bin/powerpc-xsdk-elf-gcc" -dumpmachine | grep -Fx powerpc-xsdk-elf
 
       - name: Build xsdk runtime library and packaging tools
