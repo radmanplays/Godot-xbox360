@@ -17,6 +17,7 @@ This is a restricted compatibility slice, not a full Godot renderer. It does not
 - `scripts/build_godot_port.sh`: invokes SCons and packages the runtime ELF into XEX.
 - `scripts/package_game.sh`: copies a Godot PCK beside the XEX using the runtime's default pack name.
 - `scripts/export_and_package.sh`: exports a PCK with an existing Godot editor preset, then bundles it beside the Xbox 360 runtime.
+- `.github/workflows/powerpc-build.yml`: pinned CI build of xsdk's PowerPC toolchain, xsdk runtime library and the Godot 3.5.3 Xbox 360 XEX.
 - `tests/`: host-side checks, including C++ unit tests for audio conversion and software 2D/3D raster primitives, plus a host-only 720p software 3D microbenchmark.
 
 Run the 720p host microbenchmark with:
@@ -123,7 +124,11 @@ The xsdk audio adapter targets 48 kHz and uses the SDK's stereo/surround speaker
 bash scripts/run_host_tests.sh
 ```
 
-These are host-side structural/unit checks. They validate 2D/3D geometry helpers, front-buffer byte conversion, audio conversion, SDK-target detection, source wiring and the automated PCK/XEX packaging contract. A GitHub Actions workflow runs this suite on pushes and pull requests. These checks do not compile the Godot platform overlay or replace an XEX validation, emulator run or physical-console test. `tests/bench_software_3d.cpp` measures only the standalone CPU rasterizer on the host and is not a console-performance result.
+These are host-side structural/unit checks. They validate 2D/3D geometry helpers, front-buffer byte conversion, audio conversion, SDK-target detection, source wiring and the automated PCK/XEX packaging contract. GitHub Actions runs this suite on pushes and pull requests. A separate PowerPC workflow builds pinned xsdk and Godot 3.5.3 sources and uploads the generated XEX if compilation succeeds. A successful cross-build still does not replace an emulator or physical-console test. `tests/bench_software_3d.cpp` measures only the standalone CPU rasterizer on the host and is not a console-performance result.
+
+## Cross-build automation
+
+The **Xbox 360 PowerPC build** GitHub Actions workflow can be started manually from the repository's Actions tab. It pins xsdk to `9e6de98f6b5d737bce0fecd2864edae94bdd2637`, builds the documented GCC/binutils/newlib cross-toolchain, builds xsdk, checks out the pinned Godot 3.5.3 source revision, installs this overlay and attempts the full engine build. On success it uploads `godot-xbox360-xex`. The first run may expose compiler, linker or API mismatches that must be fixed before the runtime can be considered buildable. The workflow does not launch a console or assert graphics/audio behavior.
 
 ## Upstream references
 
