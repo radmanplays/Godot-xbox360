@@ -1,16 +1,6 @@
 name: Xbox 360 PowerPC build
 
 on:
-  push:
-    branches:
-      - main
-      - codex/complete-build-and-export-workflow
-    paths:
-      - "godot-port/**"
-      - "scripts/**"
-      - ".github/workflows/powerpc-build.yml"
-      - "README.md"
-      - "docs/**"
   pull_request:
     paths:
       - "godot-port/**"
@@ -59,6 +49,14 @@ jobs:
           git -C "$XSDK_ROOT" checkout --detach "$XSDK_COMMIT"
           test "$(git -C "$XSDK_ROOT" rev-parse HEAD)" = "$XSDK_COMMIT"
 
+      - name: Restore xsdk PowerPC toolchain cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            /tmp/xsdk-gcc
+            ${{ runner.temp }}/xsdk-gcc-work
+          key: xsdk-toolchain-${{ runner.os }}-${{ env.XSDK_COMMIT }}-gcc15.3-newlib4.6-v1
+
       - name: Build xsdk PowerPC compiler toolchain
         run: |
           cd "$XSDK_ROOT"
@@ -83,8 +81,6 @@ jobs:
 
       - name: Install Xbox 360 platform overlay
         run: bash scripts/install_godot_port.sh
-        env:
-          GODOT_SOURCE: ${{ runner.temp }}/godot-3.5.3
 
       - name: Cross-build Godot and package XEX
         run: bash scripts/build_godot_port.sh
