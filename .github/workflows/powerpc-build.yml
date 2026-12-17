@@ -1,6 +1,16 @@
 name: Xbox 360 PowerPC build
 
 on:
+  push:
+    branches:
+      - main
+      - codex/complete-build-and-export-workflow
+    paths:
+      - "godot-port/**"
+      - "scripts/**"
+      - ".github/workflows/powerpc-build.yml"
+      - "README.md"
+      - "docs/**"
   pull_request:
     paths:
       - "godot-port/**"
