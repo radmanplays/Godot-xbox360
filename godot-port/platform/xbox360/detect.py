@@ -104,10 +104,8 @@ def configure(env):
 
     env["XSDK_ROOT"] = root
     env["XSDK_TOOLCHAIN"] = toolchain
-    # Godot 3.5's drivers/SCsub gates drivers/unix/SCsub on this SCons
-    # variable. The UNIX_ENABLED preprocessor define alone does not compile
-    # OS_Unix's implementation object.
-    env["unix_enabled"] = True
+    # Godot 3.5's drivers/SCsub includes drivers/unix/SCsub for all platforms.
+    # UNIX_ENABLED selects the OS_Unix code paths in the platform sources.
     env["CC"] = prefix + "gcc"
     env["CXX"] = prefix + "g++"
     env["LINK"] = prefix + "g++"
