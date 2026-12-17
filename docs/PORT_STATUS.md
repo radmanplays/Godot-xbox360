@@ -66,7 +66,7 @@ This is enough to attempt simple 2D and basic 3D scenes, not enough to claim bro
 
 ## Export workflow automation
 
-`scripts/export_and_package.sh` automates the supported part of the current workflow: it invokes a Godot 3.5 editor with `--headless --path <project> --export-pack <existing-preset> <temporary.pck>`, checks that a non-empty pack was created, then copies that pack beside the already-built `godot_xbox360.xex`. It accepts `GODOT_EDITOR` and `GODOT_XEX` overrides. It does **not** register an Xbox 360 `EditorExportPlatform`, create an Xbox export preset, build an XEX, or prove that `game:\\godot_xbox360.pck` resolves on a console. An actual editor integration would require the Godot editor build (`tools=True`) and an export-platform implementation in the matching Godot 3.5.3 editor source; the runtime target currently disables tools.
+`scripts/export_and_package.sh` automates the supported part of the current workflow: it invokes a Godot 3.5 editor with `--no-window --path <project> --export-pack <existing-preset> <temporary.pck>`, checks that a non-empty pack was created, then copies that pack beside the already-built `godot_xbox360.xex`. It accepts `GODOT_EDITOR` and `GODOT_XEX` overrides. It does **not** register an Xbox 360 `EditorExportPlatform`, create an Xbox export preset, build an XEX, or prove that `game:\\godot_xbox360.pck` resolves on a console. An actual editor integration would require the Godot editor build (`tools=True`) and an export-platform implementation in the matching Godot 3.5.3 editor source; the runtime target currently disables tools.
 
 ## Remaining blockers
 
