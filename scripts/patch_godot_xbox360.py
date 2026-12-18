@@ -228,29 +228,16 @@ else:
         "\treturn -1;"
     )
 
-    replace_once(
+    wrap_function(
         ip_unix,
-        """static IP_Address _sockaddr2ip(struct sockaddr *p_addr) {
-\tIP_Address ip;
-
-\tif (p_addr->sa_family == AF_INET) {
-\t\tstruct sockaddr_in *addr = (struct sockaddr_in *)p_addr;
-\t\tip.set_ipv4((uint8_t *)&(addr->sin_addr));
-\t} else if (p_addr->sa_family == AF_INET6) {
-\t\tstruct sockaddr_in6 *addr6 = (struct sockaddr_in6 *)p_addr;
-\t\tip.set_ipv6(addr6->sin6_addr.s6_addr);
-\t};
-
-\treturn ip;
-};""",
-        """static IP_Address _sockaddr2ip(struct sockaddr *p_addr) {
-\tIP_Address ip;
-\tif (p_addr && p_addr->sa_family == AF_INET) {
-\t\tstruct sockaddr_in *addr = (struct sockaddr_in *)p_addr;
-\t\tip.set_ipv4((uint8_t *)&addr->sin_addr);
-\t}
-\treturn ip;
-};"""
+        "static IP_Address _sockaddr2ip(",
+        "void IP_Unix::_resolve_hostname(",
+        "\tIP_Address ip;\n"
+        "\tif (p_addr && p_addr->sa_family == AF_INET) {\n"
+        "\t\tstruct sockaddr_in *addr = (struct sockaddr_in *)p_addr;\n"
+        "\t\tip.set_ipv4((uint8_t *)&addr->sin_addr);\n"
+        "\t}\n"
+        "\treturn ip;"
     )
     wrap_function(
         ip_unix,
@@ -267,20 +254,18 @@ else:
         "\t\tif (ip.is_valid() && !r_addresses.find(ip)) r_addresses.push_back(ip);\n"
         "\t}\n\tfreeaddrinfo(result);"
     )
-    replace_once(
-        ip_unix,
-        """family = ifa->ifa_addr->sa_family;
-
-		if (family != AF_INET && family != AF_INET6) {""",
-        """family = ifa->ifa_addr->sa_family;
-
-		if (family != AF_INET) {"""
-    )
-    replace_once(
-        ip_unix,
-        'info.index = String::num_uint64(if_nametoindex(ifa->ifa_name));',
-        'info.index = String::num_uint64(1); // xsdk exposes one interface, eth0.'
-    )
+    ip_text = ip_unix.read_text(encoding="utf-8")
+    old_family_check = "family != AF_INET && family != AF_INET6"
+    if old_family_check in ip_text:
+        ip_text = ip_text.replace(old_family_check, "family != AF_INET")
+    elif "family != AF_INET" not in ip_text:
+        raise RuntimeError("Expected IPv4/IPv6 interface family check in " + str(ip_unix))
+    old_index = "String::num_uint64(if_nametoindex(ifa->ifa_name))"
+    if old_index in ip_text:
+        ip_text = ip_text.replace(old_index, "String::num_uint64(1)")
+    elif "String::num_uint64(1)" not in ip_text:
+        raise RuntimeError("Expected interface-index lookup in " + str(ip_unix))
+    ip_unix.write_text(ip_text, encoding="utf-8")
 
     print("Applied Godot 3.5.3 Xbox 360 Unix compatibility patch.")
     return 0
