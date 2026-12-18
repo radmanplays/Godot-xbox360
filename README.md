@@ -36,6 +36,10 @@ When XAM successfully mounts the per-title content package, Godot's `user://` ro
 
 The pinned xsdk path layer accepts slash/backslash and drive-qualified paths, but FATX limits filename components to 42 characters and has no symbolic links. Godot's optional `.tmp` backup-save suffix is skipped when it would exceed the FATX limit; those longer valid filenames are written directly and do not get the temp-file atomicity guarantee. Open-file rename/removal may fail with `EBUSY`, permission bits are not full POSIX permissions, and file times have two-second granularity. The XAM save package is keyed by the XEX title ID; the template's current default is `0x474F4432`, so projects need distinct title IDs for isolated save data. Set `XBOX360_TITLE_ID` when building a project-specific template; the native exporter does not yet assign project-specific IDs.
 
+## Networking and TLS
+
+The port includes Godot's POSIX TCP/UDP/DNS adapter with IPv4-only addressing. xsdk's zero-valued network-limit configuration selects XAM defaults (32 stream sockets, 8 datagram sockets, and 16 KiB send/receive buffers). The Godot mbedTLS module is enabled in the platform detector and its entropy source is adapted to xsdk's cryptographic `getentropy()` API, which accepts up to 256 bytes per call. The entropy helper chunks larger requests. The change is under host/PowerPC CI validation; it is not yet a claim that the TLS module target-compiles or that TLS handshakes have been runtime-verified. IPv6, multicast groups and System Link remain unsupported.
+
 ## Supported source baseline
 
 The overlay is written against **Godot 3.5.3-stable**, commit `6c814135b69d4e703956bacc2073b4b179ff5a00`. Godot 3.5 is end-of-life; it is retained here because the earlier scaffold selected the 3.5 platform architecture and Homebrodot has a 3.5 console-port reference. It is not a claim that Godot 3.5.3 has an Xbox 360 port upstream.
@@ -93,7 +97,7 @@ This adds `platform/xbox360` to that Godot checkout. It refuses to overwrite an 
 
 ## 5. Install-time xsdk compatibility patch
 
-The installer runs `scripts/patch_godot_xbox360.py` against the pinned Godot 3.5.3 tree. The patch excludes GLES2/GLES3 and GL-context sources for the CPU renderer, selects only required Unix filesystem/directory/OS/thread sources (excluding networking and syslog), disables optional pthread thread naming, and provides Xbox-only stubs for desktop process/signal and dynamic-library services. It guards socket cleanup under `NO_NETWORK` and avoids an xsdk newlib `<malloc.h>` C-linkage conflict. The version-checked patch does not add fake POSIX headers or modify upstream files outside the checked-out Godot tree. Re-running the patch is safe.
+The installer runs `scripts/patch_godot_xbox360.py` against the pinned Godot 3.5.3 tree. The patch excludes GLES2/GLES3 and GL-context sources for the CPU renderer, selects required Unix filesystem/directory/OS/thread sources plus IPv4 TCP/UDP and DNS adapters (excluding syslog), enables the Godot mbedTLS module with an xsdk `getentropy()` entropy adapter, disables optional pthread thread naming, and provides Xbox-only stubs for desktop process/signal and dynamic-library services. It guards socket cleanup under `NO_NETWORK` and avoids an xsdk newlib `<malloc.h>` C-linkage conflict. The version-checked patch does not add fake POSIX headers or modify upstream files outside the checked-out Godot tree. Re-running the patch is safe.
 
 ## 6. Attempt the Godot XEX build
 

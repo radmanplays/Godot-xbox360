@@ -35,7 +35,9 @@ Status is based on the source currently in this branch. A checked item means the
 - [x] Test stereo and six-channel interleaved-to-planar mapping against xsdk's FL/FR/C/LFE/BL/BR order.
 - [x] Classify xsdk audio queue-ready, timeout, unexpected-error, device-closed and shutdown outcomes; stop the feeder on a closed handle and avoid counting shutdown races as runtime failures (host helper tests).
 - [ ] Add host audio-stream lifecycle fixtures for restart, sustained queue underrun, and close while idle; current host tests validate the wait-state helper and source wiring, not the xsdk callback lifecycle.
-- [x] Integrate Godot's POSIX TCP/UDP and IP/DNS sources behind Xbox-specific guards, with IPv4-only addressing, unsupported multicast rejection and an explicit no-`ioctl` byte-count fallback. IPv6/System Link remain unsupported; PowerPC CI validates the current source head.
+- [x] Integrate Godot's POSIX TCP/UDP and IP/DNS sources behind Xbox-specific guards, with IPv4-only addressing, unsupported multicast rejection, null-address interface handling and an explicit no-`ioctl` byte-count fallback. IPv6/System Link remain unsupported.
+- [x] Enable the Godot mbedTLS module in source and adapt its platform entropy poll to xsdk `getentropy()` in bounded 256-byte chunks; helper and installer regression tests added.
+- [ ] Pass current-head PowerPC compilation of the Mbed TLS module and validate TLS stream/socket error mapping; a cross-build alone does not establish a successful TLS handshake.
 - [x] Return explicit unavailable results for synchronous stdin-backed dialogs (which would otherwise spin on Xbox's empty stdin) and empty paths for unsupported desktop system directories; map xsdk's console language to Godot locale tags with host tests.
 - [ ] Audit every remaining registered OS service, including process/dynamic-library/signal paths, locale consumers and Guide/XAM UI lifecycle; implement supported services or return explicit unsupported results. The asynchronous XAM keyboard/message-box flow remains open.
 
