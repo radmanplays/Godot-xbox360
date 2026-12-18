@@ -64,11 +64,28 @@ class RasterizerStorageXbox360 : public RasterizerStorageDummy {
         uint32_t revision;
         TextureRevision() : revision(1) {}
     };
+    struct RenderTargetData : public RID_Data {
+        RID texture;
+        uint32_t *pixels;
+        float *depth;
+        int width;
+        int height;
+        int position_x;
+        int position_y;
+        uint32_t flags;
+        bool used;
+        unsigned int external_texture;
+        unsigned int external_depth;
+        RenderTargetData() : pixels(NULL), depth(NULL), width(0), height(0),
+                position_x(0), position_y(0), flags(0), used(false),
+                external_texture(0), external_depth(0) {}
+    };
 
     Vector<TextureRevision> texture_revisions;
     void bump_texture_revision(RID p_texture);
     mutable RID_Owner<LightData> light_owner;
     mutable RID_Owner<MaterialData> material_owner;
+    mutable RID_Owner<RenderTargetData> render_target_owner;
     Vector<SurfaceMaterialLink> surface_materials;
     Vector<MeshCustomAabb> custom_aabbs;
 
@@ -83,6 +100,23 @@ public:
     virtual void texture_set_flags(RID p_texture, uint32_t p_flags);
     virtual void texture_set_proxy(RID p_proxy, RID p_base);
     uint32_t texture_get_revision(RID p_texture) const;
+    RenderTargetData *render_target_get_data(RID p_render_target);
+    const RenderTargetData *render_target_get_data(RID p_render_target) const;
+    void render_target_update_texture(RID p_render_target);
+    virtual RID render_target_create();
+    virtual void render_target_set_position(RID p_render_target, int p_x, int p_y);
+    virtual void render_target_set_size(RID p_render_target, int p_width, int p_height);
+    virtual RID render_target_get_texture(RID p_render_target) const;
+    virtual uint32_t render_target_get_depth_texture_id(RID p_render_target) const;
+    virtual void render_target_set_external_texture(RID p_render_target,
+            unsigned int p_texture_id, unsigned int p_depth_id);
+    virtual void render_target_set_flag(RID p_render_target, RenderTargetFlags p_flag, bool p_value);
+    virtual bool render_target_was_used(RID p_render_target);
+    virtual void render_target_clear_used(RID p_render_target);
+    virtual void render_target_set_msaa(RID p_render_target, VS::ViewportMSAA p_msaa);
+    virtual void render_target_set_use_fxaa(RID p_render_target, bool p_fxaa);
+    virtual void render_target_set_use_debanding(RID p_render_target, bool p_debanding);
+    virtual void render_target_set_sharpen_intensity(RID p_render_target, float p_intensity);
 
     virtual uint32_t texture_get_width(RID p_texture) const {
         Ref<Image> image = texture_get_data(p_texture, 0);
@@ -294,9 +328,16 @@ class RasterizerXbox360 : public RasterizerDummy {
     bool gpu_open;
     bool display_open;
     bool texture_ready;
+    RID current_render_target;
+    uint32_t *current_framebuffer;
+    float *current_depthbuffer;
+    uint32_t current_width;
+    uint32_t current_height;
 
     static Rasterizer *_create_current();
     void present_frame();
+    void flush_current_render_target();
+    void configure_current_render_target();
 
 public:
     static void make_current();
@@ -316,6 +357,7 @@ public:
             float p_k1, float p_k2, const Vector2 &p_eye_center, float p_oversample);
     virtual void end_frame(bool p_swap_buffers);
     virtual void finalize();
+    virtual bool is_low_end() const { return false; }
 
     RasterizerXbox360();
     virtual ~RasterizerXbox360();
