@@ -83,7 +83,12 @@ The pinned xsdk contract is explicit: `xsdk_audio_next_frame()` waits for a free
 - Keep the supported thread and clock paths on xsdk/newlib; add source-level assertions and CI link probes for required symbols.
 - Audit every `OS` virtual override and every inherited `OS_Unix` method. Mark process launching, dynamic libraries and signal-dependent debugging unavailable where the console has no corresponding service.
 - Keep the Guide/XAM dialog state in the main frame loop; do not block the rendering thread waiting for UI completion.
-- Add deterministic host tests for time conversion, timer overflow and shutdown ordering.
+- Add host tests for OS service results that can be isolated from kernel state; current locale helper covers the console language map, while guide/dialog flow needs a nonblocking XAM integration.
+
+
+**Current source audit.** xsdk's sysconf(_SC_NPROCESSORS_CONF) and sysconf(_SC_NPROCESSORS_ONLN) both return six, matching the console's three dual-threaded cores; inherited OS_Unix::get_processor_count() is therefore correct. xsdk exposes the console's language through xsdk_system_language(); OS_Xbox360::get_locale() now maps all twelve pinned XSDK_LANGUAGE_* values to Godot locale tags and falls back to English for unknown values. A host C++ helper test covers every enum value.
+
+Godot's inherited OS::dialog_show() and dialog_input_text() synchronously read stdin. The Xbox implementation's get_stdin_string() returns an empty string, so inheriting the base dialog implementation would loop indefinitely. The platform now returns ERR_UNAVAILABLE from both synchronous dialog methods instead. xsdk does provide asynchronous XAM keyboard/message-box APIs, but these must be integrated with a frame-pumped state machine because XAM's UI only displays while the title continues presenting; that asynchronous integration is not yet implemented. System directories such as Documents/Downloads have no xsdk equivalent and now return an empty path rather than ".".
 
 ## 3. Rendering feature audit
 
