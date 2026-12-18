@@ -49,7 +49,7 @@ Implemented in source:
 - High polygon throughput and hardware performance profiling; the CPU path is intended for simple scenes and bring-up only. Vertex transforms are cached per used vertex and converted textures are cached with a memory budget, but there are no Xbox 360 frame-time measurements.
 - CanvasItem material shaders, advanced blend modes, nine-patches, meshes, multimeshes, particles, screen-copy effects, all texture flags and all filter modes.
 - Arbitrary polygon triangulation inside this renderer, per-vertex colour interpolation on every CanvasItem command, and every texture sampling/wrap/filter mode.
-- Full Editor export-platform integration; the current helper uses a normal supported Godot export preset solely to produce a PCK.
+- Host-editor build and end-to-end validation of the new native Xbox 360 `EditorExportPlatform`; its source is now present and auto-discovered by Godot's SCons exporter scan.
 
 This is enough to attempt simple 2D and basic 3D scenes, not enough to claim broad Godot compatibility or production readiness.
 
@@ -58,16 +58,20 @@ This is enough to attempt simple 2D and basic 3D scenes, not enough to claim bro
 - `platform_config.h`: supplies the libc compatibility headers needed by Godot core and maps `lstat` to `stat` because FATX does not expose POSIX symbolic links; no GLES headers are defined because rendering is CPU-based.
 - `detect.py`: enables the graphical platform when xsdk and the PowerPC toolchain exist; configures the cross-compiler, enables Godot 3D code and avoids Godot's dedicated-server build define.
 - `SCsub`: builds the engine executable and packages an XEX using xsdk's `elf2xex.py`.
-- `godot_xbox360.cpp`: Godot process entry point and default sidecar PCK boot argument.
+- `godot_xbox360.cpp` and `sidecar_path.h`: Godot entry point and bounded derivation of the sidecar PCK path from XAM's loaded XEX image path.
 - `os_xbox360.*`: OS singleton layered on `OS_Unix` core services, system/GPU tick bridging, XAM time-zone offset, controller event translation and main loop.
 - `timer_helpers.h`: overflow-safe conversion from the xsdk GPU clock's documented rate to microseconds and testable Windows/XAM time-zone bias conversion.
 - `audio_driver_xsdk.*`: asynchronous 48 kHz audio output using xsdk's audio queue.
 - `audio_frame_converter.h`: unit-testable Q31-to-planar-float and controller-axis conversion.
 - `software_canvas.h`, `software_3d.h`, `rasterizer_xbox360.*`: the CPU CanvasItem and basic mesh rasterizers, texture/material/light storage and xsdk display presenter.
 
-## Export workflow automation
+## Export workflow
 
-`scripts/export_and_package.sh` automates the supported part of the current workflow: it invokes a Godot 3.5 editor with `--no-window --path <project> --export-pack <existing-preset> <temporary.pck>`, checks that a non-empty pack was created, then copies that pack beside the already-built `godot_xbox360.xex`. It accepts `GODOT_EDITOR` and `GODOT_XEX` overrides. It does **not** register an Xbox 360 `EditorExportPlatform`, create an Xbox export preset, build an XEX, or prove that `game:\\godot_xbox360.pck` resolves on a console. An actual editor integration would require the Godot editor build (`tools=True`) and an export-platform implementation in the matching Godot 3.5.3 editor source; the runtime target currently disables tools.
+The overlay includes `platform/xbox360/export/export.cpp`, a native `EditorExportPlatformPC` subclass registered by Godot 3.5.3's existing SCons exporter discovery. It exposes an **Xbox 360** preset, fixes the target to 32-bit PowerPC, disables desktop block-compressed texture imports, accepts custom debug/release XEX templates (or installed `xbox360_debug.xex` / `xbox360_release.xex` templates), and delegates resource filtering/pack creation to Godot's standard exporter. The standard PC export path writes a sidecar PCK using the chosen XEX output basename.
+
+The runtime now derives the sidecar path from XAM's loaded image path, replacing the XEX extension with `.pck`. This matches Godot's standard exporter output even when the user chooses a project-specific XEX filename. The bounded path conversion is covered by C++ host tests.
+
+This is exporter implementation in the overlay, not yet a complete export-template distribution: a host Godot editor build must compile and register the class, the template files must be built and installed/configured, and an end-to-end editor export must verify that the generated XEX/PCK pair works in the title. `scripts/export_and_package.sh` remains as a legacy helper for users exporting a PCK from an existing desktop preset and manually pairing it with a runtime XEX.
 
 ## xsdk Unix compatibility patch
 
