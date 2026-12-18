@@ -24,7 +24,11 @@ Status is based on the source currently in this branch. A checked item means the
 - [x] Add the xsdk 48 kHz audio output driver and host-side sample conversion tests.
 - [x] Derive the sidecar PCK filename from the loaded XEX path.
 - [x] Add an XAM per-title content-save mount and map `user://` to `save:/` when mounted; flush and unmount during OS core finalization. Explicitly map mount failure to `game:/` instead of Godot's base `.` working-directory fallback; host root-selection test and current-head PowerPC compilation pass. Actual XAM save read-back is not host-validated.
-- [ ] Complete filesystem semantics over xsdk's POSIX/FATX layer: path normalization, directory creation/removal, metadata, access errors, save-package lifetime and consistent `res://`, `user://` and `game:` behavior.
+- [x] Audit xsdk path normalization and FATX constraints against the pinned source: slash/backslash and drive roots, dot/dot-dot normalization, 549-byte resolved-path buffer and 42-character filename-component limit.
+- [x] Keep Godot's optional `.tmp` backup-save suffix within FATX's 42-character component limit; longer valid final names use direct writes, without backup-save atomicity.
+- [x] Explicitly reject POSIX symlink creation on FATX and report XAM save unmount errors using both close and flush statuses.
+- [ ] Complete filesystem semantics over xsdk's POSIX/FATX layer: directory creation/removal edge cases, open-file sharing behavior, metadata/access error parity and consistent `res://`, `user://` and `game:` behavior.
+- [ ] Give each exported project a unique XEX title ID so XAM content saves are isolated; the current template default ID is shared and the editor exporter does not yet set project-specific IDs.
 - [x] Poll all four XAM controller slots, track connection state per device, release stale input on disconnect, and map Godot vibration strength/duration to XAM motor output (host motor conversion tests added).
 - [x] Keep sticks as raw normalized axes and triggers as linear [-1,1] axes; Godot InputMap owns action deadzones. Add host tests for button press/release edges, axis noise thresholds and endpoint/trigger normalization.
 - [x] Make audio-driver initialization idempotently finish any previous worker/device state before reinitializing; collect xsdk played/silent/queue-wait statistics and count frame timeouts/errors at shutdown.
