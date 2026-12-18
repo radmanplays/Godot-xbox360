@@ -49,7 +49,9 @@ void EditorExportPlatformXbox360::get_export_options(List<ExportOption> *r_optio
 
 bool EditorExportPlatformXbox360::get_option_visibility(const String &p_option,
 		const Map<StringName, Variant> &p_options) const {
-	if (p_option == "binary_format/64_bits") {
+	if (p_option == "binary_format/64_bits" || p_option == "texture_format/s3tc" ||
+			p_option == "texture_format/etc" || p_option == "texture_format/etc2" ||
+			p_option == "texture_format/bptc") {
 		return false;
 	}
 	return EditorExportPlatformPC::get_option_visibility(p_option, p_options);
