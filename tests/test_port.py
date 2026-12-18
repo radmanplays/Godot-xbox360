@@ -19,6 +19,50 @@ class PortTests(unittest.TestCase):
         self.assertIn("upload_buffer[i] = xbox360_argb_to_frontbuffer_word(framebuffer[i])", renderer)
         self.assertIn("upload_buffer,", renderer)
 
+    def test_xsdk_installer_patches_unix_network_and_dynamic_loading(self):
+        patcher = ROOT / "scripts/patch_godot_xbox360.py"
+        with tempfile.TemporaryDirectory() as temp_dir:
+            source = Path(temp_dir)
+            (source / "drivers/unix").mkdir(parents=True)
+            (source / "SConstruct").write_text("# mock Godot source\\n", encoding="utf-8")
+            (source / "drivers/unix/SCsub").write_text(
+                'Import("env")\\nenv.add_source_files(env.drivers_sources, "*.cpp")\\n',
+                encoding="utf-8",
+            )
+            (source / "drivers/unix/os_unix.cpp").write_text(
+                '#include <dlfcn.h>\\n'
+                'void OS_Unix::finalize_core() {\\n'
+                '\\tNetSocketPosix::cleanup();\\n'
+                '}\\n'
+                'Error OS_Unix::open_dynamic_library(const String p_path, void *&p_library_handle, bool p_also_set_library_path) {\\n'
+                '\\tString path = p_path;\\n'
+                '\\tdlopen(path.utf8().get_data(), RTLD_NOW);\\n'
+                '\\treturn OK;\\n'
+                '}\\n'
+                'Error OS_Unix::close_dynamic_library(void *p_library_handle) {\\n'
+                '\\tdlclose(p_library_handle);\\n'
+                '\\treturn OK;\\n'
+                '}\\n'
+                'Error OS_Unix::get_dynamic_library_symbol_handle(void *p_library_handle, const String p_name, void *&p_symbol_handle, bool p_optional) {\\n'
+                '\\tdlsym(p_library_handle, p_name.utf8().get_data());\\n'
+                '\\treturn OK;\\n'
+                '}\\n'
+                'Error OS_Unix::set_cwd(const String &p_cwd) {\\n',
+                encoding="utf-8",
+            )
+            subprocess.check_call(["python3", str(patcher), str(source)])
+            unix_scsub = (source / "drivers/unix/SCsub").read_text(encoding="utf-8")
+            os_unix = (source / "drivers/unix/os_unix.cpp").read_text(encoding="utf-8")
+            self.assertIn('if env["platform"] == "xbox360":', unix_scsub)
+            self.assertIn('"thread_posix.cpp"', unix_scsub)
+            self.assertNotIn('"*.cpp")', unix_scsub.split('if env["platform"] == "xbox360":', 1)[1].split("else:", 1)[0])
+            self.assertIn("#ifndef XBOX360_ENABLED", os_unix)
+            self.assertIn("#ifdef XBOX360_ENABLED", os_unix)
+            self.assertIn("#ifndef NO_NETWORK", os_unix)
+            self.assertIn("p_library_handle = nullptr;", os_unix)
+            subprocess.check_call(["python3", str(patcher), str(source)])
+            self.assertEqual(os_unix, (source / "drivers/unix/os_unix.cpp").read_text(encoding="utf-8"))
+
     def test_detector_is_valid_and_checks_sdk(self):
         source = (PORT / "detect.py").read_text(encoding="utf-8")
         ast.parse(source)
