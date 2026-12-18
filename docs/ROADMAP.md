@@ -23,7 +23,7 @@ Status is based on the source currently in this branch. A checked item means the
 - [x] Translate XAM controller state into Godot joypad events.
 - [x] Add the xsdk 48 kHz audio output driver and host-side sample conversion tests.
 - [x] Derive the sidecar PCK filename from the loaded XEX path.
-- [x] Add an XAM per-title content-save mount and map `user://` to `save:/` when mounted; flush and unmount during OS core finalization (PowerPC CI validation pending).
+- [x] Add an XAM per-title content-save mount and map `user://` to `save:/` when mounted; flush and unmount during OS core finalization. Explicitly map mount failure to `game:/` instead of Godot's base `.` working-directory fallback; host root-selection test and current-head PowerPC compilation pass. Actual XAM save read-back is not host-validated.
 - [ ] Complete filesystem semantics over xsdk's POSIX/FATX layer: path normalization, directory creation/removal, metadata, access errors, save-package lifetime and consistent `res://`, `user://` and `game:` behavior.
 - [x] Poll all four XAM controller slots, track connection state per device, release stale input on disconnect, and map Godot vibration strength/duration to XAM motor output (host motor conversion tests added).
 - [x] Keep sticks as raw normalized axes and triggers as linear [-1,1] axes; Godot InputMap owns action deadzones. Add host tests for button press/release edges, axis noise thresholds and endpoint/trigger normalization.

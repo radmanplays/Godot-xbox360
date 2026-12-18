@@ -25,6 +25,7 @@
 #include "audio_driver_xsdk.h"
 #include "audio_frame_converter.h"
 #include "controller_input_helpers.h"
+#include "user_data_path.h"
 #include "timer_helpers.h"
 #include "core/os/input_event.h"
 
@@ -434,7 +435,7 @@ String OS_Xbox360::get_name() const { return "Xbox 360 (xsdk)"; }
 String OS_Xbox360::get_user_data_dir() const {
     /* ProjectSettings globalizes user:// through this directory. Keep the
      * normal OS fallback if XAM could not mount a save package. */
-    return user_data_mounted ? String("save:/") : OS::get_user_data_dir();
+    return String(xbox360_user_data_root(user_data_mounted));
 }
 MainLoop *OS_Xbox360::get_main_loop() const { return main_loop; }
 

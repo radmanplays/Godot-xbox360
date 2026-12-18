@@ -692,5 +692,20 @@ class PortTests(unittest.TestCase):
             ])
             subprocess.check_call([str(binary)])
 
+
+    def test_user_data_root_is_explicit_with_and_without_xam_save(self):
+        helper = PORT / "user_data_path.h"
+        self.assertTrue(helper.is_file())
+        source = (PORT / "os_xbox360.cpp").read_text(encoding="utf-8")
+        self.assertIn('return String(xbox360_user_data_root(user_data_mounted));', source)
+        with tempfile.TemporaryDirectory() as temp_dir:
+            binary = Path(temp_dir) / "user_data_path_test"
+            subprocess.check_call([
+                "c++", "-std=c++11", "-Wall", "-Wextra", "-Werror",
+                "-I", str(PORT), str(ROOT / "tests/test_user_data_path.cpp"),
+                "-o", str(binary),
+            ])
+            subprocess.check_call([str(binary)])
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

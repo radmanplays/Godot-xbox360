@@ -28,7 +28,7 @@ Primary pinned source areas:
 - Add host tests for drive-root/path joining and source-level lifecycle checks; compile the integration against the pinned xsdk headers and library in CI.
 - Audit Godot's Unix file/directory implementation against FATX semantics. xsdk documents no symlinks, limited mode bits/read-only behavior, and restrictions on removing or renaming open files. The platform patch's `lstat -> stat` compatibility mapping is only a narrow fallback, not proof of full POSIX semantics.
 
-**Current branch change.** `OS_Xbox360` now attempts to mount a per-title `godot_user_data` package as `save:`, maps `user://` to `save:/` after a successful mount, and flushes/unmounts it during core finalization. The new path is awaiting the current PowerPC build/host validation results.
+**Current branch change.** `OS_Xbox360` mounts a per-title `godot_user_data` package as `save:`, maps `user://` to `save:/` after a successful mount, and flushes/unmounts it during core finalization. Godot 3.5.3's base `OS::get_user_data_dir()` returns `.`; therefore a failed XAM mount must not inherit that implicit working-directory behavior. The platform now explicitly maps the fallback to `game:/`, the title-content drive. This fallback is not claimed to be persistent. A host helper test covers both root selections, and the current branch's PowerPC build validates compilation/linking of the XAM integration; actual save read-back remains outside host CI.
 
 ### 2.2 Networking
 
