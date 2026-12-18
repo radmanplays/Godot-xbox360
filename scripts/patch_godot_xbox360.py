@@ -164,6 +164,37 @@ else:
         "\t*olen = len;\n\treturn 0;"
     )
 
+
+    # xsdk is IPv4-only and does not declare sockaddr_in6. Reject a peer with
+    # any other address family instead of compiling Mbed TLS's IPv6 branch.
+    replace_once(
+        mbedtls_net_sockets,
+        """        } else {
+            struct sockaddr_in6 *addr6 = (struct sockaddr_in6 *) &client_addr;
+            *ip_len = sizeof(addr6->sin6_addr.s6_addr);
+
+            if (buf_size < *ip_len) {
+                return MBEDTLS_ERR_NET_BUFFER_TOO_SMALL;
+            }
+
+            memcpy(client_ip, &addr6->sin6_addr.s6_addr, *ip_len);
+        }""",
+        """        } else {
+#ifdef XBOX360_ENABLED
+            return MBEDTLS_ERR_NET_ACCEPT_FAILED;
+#else
+            struct sockaddr_in6 *addr6 = (struct sockaddr_in6 *) &client_addr;
+            *ip_len = sizeof(addr6->sin6_addr.s6_addr);
+
+            if (buf_size < *ip_len) {
+                return MBEDTLS_ERR_NET_BUFFER_TOO_SMALL;
+            }
+
+            memcpy(client_ip, &addr6->sin6_addr.s6_addr, *ip_len);
+#endif
+        }"""
+    )
+
     # FATX names are limited to 42 characters. Godot's optional backup-save
     # suffix must fit too; otherwise write a valid final filename directly.
     replace_once(

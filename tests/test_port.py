@@ -138,6 +138,22 @@ int mbedtls_platform_entropy_poll(void *data,
     !defined(__HAIKU__) && !defined(__midipix__)
 #error "This module only works on Unix and Windows, see MBEDTLS_NET_C in config.h"
 #endif
+void mbedtls_test_accept_ip_family(void) {
+    if (client_addr.ss_family == AF_INET) {
+            struct sockaddr_in *addr4 = (struct sockaddr_in *) &client_addr;
+            *ip_len = sizeof(addr4->sin_addr.s_addr);
+            memcpy(client_ip, &addr4->sin_addr.s_addr, *ip_len);
+        } else {
+            struct sockaddr_in6 *addr6 = (struct sockaddr_in6 *) &client_addr;
+            *ip_len = sizeof(addr6->sin6_addr.s6_addr);
+
+            if (buf_size < *ip_len) {
+                return MBEDTLS_ERR_NET_BUFFER_TOO_SMALL;
+            }
+
+            memcpy(client_ip, &addr6->sin6_addr.s6_addr, *ip_len);
+        }
+}
 """, encoding="utf-8")
 
 class PortTests(unittest.TestCase):
@@ -313,13 +329,16 @@ class PortTests(unittest.TestCase):
             self.assertIn("info.index = String::num_uint64(1)", interface_scan)
             entropy = (source / "thirdparty/mbedtls/library/entropy_poll.c").read_text(encoding="utf-8")
             self.assertIn('#include "../../../platform/xbox360/mbedtls_entropy_helpers.h"', entropy)
-            xbox_entropy = entropy.split("#if defined(XBOX360_ENABLED)", 1)[1].split("#else", 1)[0]
+            xbox_entropy = entropy.split("#ifdef XBOX360_ENABLED", 1)[1].split("#else", 1)[0]
             self.assertIn("xbox360_mbedtls_entropy_fill(output, len, getentropy)", xbox_entropy)
             self.assertNotIn("/dev/urandom", xbox_entropy)
             self.assertIn("#if !defined(XBOX360_ENABLED) && !defined(unix)", entropy)
             self.assertIn("#ifdef XBOX360_ENABLED", xbox_entropy)
             net_sockets = (source / "thirdparty/mbedtls/library/net_sockets.c").read_text(encoding="utf-8")
             self.assertIn("#if !defined(XBOX360_ENABLED) && !defined(unix)", net_sockets)
+            xbox_net_accept = net_sockets.split("#ifdef XBOX360_ENABLED", 1)[1].split("#else", 1)[0]
+            self.assertIn("return MBEDTLS_ERR_NET_ACCEPT_FAILED;", xbox_net_accept)
+            self.assertNotIn("sockaddr_in6", xbox_net_accept)
             file_access = (source / "drivers/unix/file_access_unix.cpp").read_text(encoding="utf-8")
             self.assertIn('#include "platform/xbox360/fatx_path_helpers.h"', file_access)
             self.assertIn("xbox360_fatx_backup_path_fits(path.utf8().get_data())", file_access)
