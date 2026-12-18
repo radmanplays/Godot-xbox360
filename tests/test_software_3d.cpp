@@ -106,6 +106,17 @@ int main() {
     assert(renderer.draw_triangle(ta, tb, tc, false, rgba, 2, 2, true));
     assert(pixel_at(pixels, 16, 3, 3) == 0xFFFF0000u); // wrapped to texel (0,0)
 
+    /* The 3D material sampler honors TEXTURE_FLAG_FILTER; the normalized
+     * center coordinate bilinearly averages all four 2x2 texels. */
+    for (size_t i = 0; i < 16 * 16; ++i) pixels[i] = 0xFF000000u;
+    renderer.clear_depth();
+    const Xbox360Software3DVertex center_uv_a(1, 1, 2, 0xFFFFFFFFu, 0.5f, 0.5f);
+    const Xbox360Software3DVertex center_uv_b(14, 1, 2, 0xFFFFFFFFu, 0.5f, 0.5f);
+    const Xbox360Software3DVertex center_uv_c(1, 14, 2, 0xFFFFFFFFu, 0.5f, 0.5f);
+    assert(renderer.draw_triangle(center_uv_a, center_uv_b, center_uv_c,
+            false, rgba, 2, 2, false, true));
+    assert(pixel_at(pixels, 16, 3, 3) == 0xFF808080u);
+
     /* Finite source UVs can overflow during perspective interpolation when
      * paired with a very near depth. The sampler must reject the resulting
      * infinity before converting it to an integer texel coordinate. */

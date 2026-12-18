@@ -468,6 +468,15 @@ class PortTests(unittest.TestCase):
         self.assertIn("texture->repeat", renderer)
         self.assertIn("xbox360_mesh_get_triangle_indices", helper)
 
+    def test_software_3d_texture_filter_flag_is_supported(self):
+        renderer = (PORT / "software_3d.h").read_text(encoding="utf-8")
+        scene = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
+        self.assertIn("bool texture_filter = false", renderer)
+        self.assertIn("bool filter)", renderer)
+        self.assertIn("entry.filter = (storage->texture_get_flags", scene)
+        self.assertIn("triangle.texture_filter", scene)
+        self.assertIn("texture_repeat, texture_filter", scene)
+
     def test_canvas_multimesh_storage_and_2d_instancing(self):
         renderer = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
         header = (PORT / "rasterizer_xbox360.h").read_text(encoding="utf-8")
