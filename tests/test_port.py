@@ -17,9 +17,9 @@ def write_mock_network_sources(source):
 size_t NetSocketPosix::_set_addr_storage(struct sockaddr_storage *p_addr, const IP_Address &p_ip, uint16_t p_port, IP::Type p_ip_type) { return 0; }
 void NetSocketPosix::_set_ip_port(struct sockaddr_storage *p_addr, IP_Address &r_ip, uint16_t &r_port) {}
 NetSocket *NetSocketPosix::_create_func() { return nullptr; }
+bool NetSocketPosix::_can_use_ip(const IP_Address &p_ip, const bool p_for_bind) const { return true; }
 _FORCE_INLINE_ Error NetSocketPosix::_change_multicast_group(IP_Address p_ip, String p_if_name, bool p_add) { return OK; }
 void NetSocketPosix::_set_socket(SOCKET_TYPE p_sock, IP::Type p_ip_type, bool p_is_stream) {}
-bool NetSocketPosix::_can_use_ip(const IP_Address &p_ip, const bool p_for_bind) const { return true; }
 Error NetSocketPosix::open(Type p_sock_type, IP::Type &ip_type) { return OK; }
 void NetSocketPosix::close() {}
 Error NetSocketPosix::recvfrom(uint8_t *p_buffer, int p_len, int &r_read, IP_Address &r_ip, uint16_t &r_port, bool p_peek) { return OK; }
