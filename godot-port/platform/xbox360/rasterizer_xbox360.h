@@ -307,8 +307,10 @@ private:
     void prune_texture_cache();
     static uint32_t pack_color(const Color &color);
     TextureCacheEntry *get_texture_cache(RID p_texture);
-    void render_mesh_instance(InstanceBase *instance, const Transform &view_transform,
-            const CameraMatrix &projection, bool perspective_correct, const Color &ambient,
+    void render_mesh_instance(InstanceBase *instance, RID mesh,
+            const Transform &object_transform, const Color &instance_color,
+            const Transform &view_transform, const CameraMatrix &projection,
+            bool perspective_correct, const Color &ambient,
             const Vector<RenderLight> &lights);
 
 public:

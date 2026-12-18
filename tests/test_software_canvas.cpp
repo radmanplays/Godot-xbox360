@@ -34,6 +34,18 @@ int main() {
     assert(!xbox360_multimesh_compute_layout(99, 0, 0, layout));
     assert(!xbox360_multimesh_compute_layout(0, 99, 0, layout));
     assert(!xbox360_multimesh_compute_layout(0, 0, 99, layout));
+    const float multimesh_2d_storage[8] = {
+        2.0f, 3.0f, 0.0f, 11.0f,
+        5.0f, 7.0f, 0.0f, 13.0f
+    };
+    float multimesh_3d_rows[12] = {};
+    xbox360_multimesh_2d_to_3d_rows(multimesh_2d_storage, multimesh_3d_rows);
+    assert(multimesh_3d_rows[0] == 2.0f && multimesh_3d_rows[1] == 3.0f &&
+            multimesh_3d_rows[2] == 0.0f && multimesh_3d_rows[3] == 11.0f);
+    assert(multimesh_3d_rows[4] == 5.0f && multimesh_3d_rows[5] == 7.0f &&
+            multimesh_3d_rows[6] == 0.0f && multimesh_3d_rows[7] == 13.0f);
+    assert(multimesh_3d_rows[8] == 0.0f && multimesh_3d_rows[9] == 0.0f &&
+            multimesh_3d_rows[10] == 1.0f && multimesh_3d_rows[11] == 0.0f);
     assert(xbox360_multimesh_visible_count(12, -1) == 12);
     assert(xbox360_multimesh_visible_count(12, 4) == 4);
     assert(xbox360_multimesh_visible_count(12, 99) == 12);

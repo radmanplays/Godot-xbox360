@@ -60,9 +60,9 @@ Status is based on the source currently in this branch. A checked item means the
 - [x] Add ambient environment colour, solid backgrounds and an approximate transparent-triangle pass.
 - [x] Add host-side tests for depth, interpolation, alpha and texture sampling.
 - [ ] Complete material state: mipmapped sampling, normal maps, specular/metallic/roughness, emission, alpha-scissor/depth behavior, overlays and next passes. Bilinear CPU albedo sampling is implemented for 2D and 3D.
-- [ ] Implement skeleton deformation, blend shapes, multimeshes, particles, LOD and immediate geometry.
+- [x] Render 3D MultiMesh instances through the CPU triangle pipeline, including 2D/3D instance transforms, per-instance color, and visible-instance limits.
+- [ ] Implement skeleton deformation, blend shapes, MultiMesh physics interpolation, particles, LOD and immediate geometry.
 - [ ] Implement shadow maps, reflection probes, GI probes, sky/environment effects and post-processing, or expose clear feature exclusions.
-- [ ] Add independent render targets/Viewports and ViewportTexture integration.
 - [ ] Improve transparent ordering beyond average triangle depth and cover intersecting/cyclic geometry.
 - [ ] Add host reference-image tests for the supported 3D feature matrix.
 - [ ] Design and implement a Xenos GPU backend, shader translation/compilation and GPU resource lifecycle; begin with CanvasItem and a basic textured mesh, then expand coverage. Retain the CPU renderer as a fallback/reference path.

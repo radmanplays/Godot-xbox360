@@ -55,4 +55,23 @@ static inline uint8_t xbox360_multimesh_component_to_u8(float value) {
     return (uint8_t)(rounded < 0 ? 0 : (rounded > 255 ? 255 : rounded));
 }
 
+
+/* Convert Godot's eight-float 2D transform storage into a 3x4 row-major
+ * 3D affine matrix. This matches Transform2D's basis layout and is shared
+ * by 3D scene instances and transformed AABB construction. */
+static inline void xbox360_multimesh_2d_to_3d_rows(const float input[8], float output[12]) {
+    output[0] = input[0];
+    output[1] = input[1];
+    output[2] = 0.0f;
+    output[3] = input[3];
+    output[4] = input[4];
+    output[5] = input[5];
+    output[6] = 0.0f;
+    output[7] = input[7];
+    output[8] = 0.0f;
+    output[9] = 0.0f;
+    output[10] = 1.0f;
+    output[11] = 0.0f;
+}
+
 #endif

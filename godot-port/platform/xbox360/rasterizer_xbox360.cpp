@@ -1545,9 +1545,18 @@ AABB RasterizerStorageXbox360::_multimesh_get_aabb(RID rid) const {
         const float *p = read.ptr() + i * m->stride_floats;
         Transform t;
         if (m->transform_format == VS::MULTIMESH_TRANSFORM_2D) {
-            t.basis.elements[0][0]=p[0]; t.basis.elements[0][1]=p[1];
-            t.basis.elements[1][0]=p[4]; t.basis.elements[1][1]=p[5];
-            t.origin=Vector3(p[3],p[7],0.0f);
+            float rows[12];
+            xbox360_multimesh_2d_to_3d_rows(p, rows);
+            t.basis.elements[0][0] = rows[0];
+            t.basis.elements[1][0] = rows[1];
+            t.basis.elements[2][0] = rows[2];
+            t.basis.elements[0][1] = rows[4];
+            t.basis.elements[1][1] = rows[5];
+            t.basis.elements[2][1] = rows[6];
+            t.basis.elements[0][2] = rows[8];
+            t.basis.elements[1][2] = rows[9];
+            t.basis.elements[2][2] = rows[10];
+            t.origin = Vector3(rows[3], rows[7], rows[11]);
         } else {
             t.basis.elements[0][0]=p[0]; t.basis.elements[0][1]=p[1]; t.basis.elements[0][2]=p[2]; t.origin.x=p[3];
             t.basis.elements[1][0]=p[4]; t.basis.elements[1][1]=p[5]; t.basis.elements[1][2]=p[6]; t.origin.y=p[7];
@@ -1731,17 +1740,18 @@ VS::EnvironmentBG RasterizerSceneXbox360::environment_get_background(RID p_env) 
     return environment ? environment->background : VS::ENV_BG_CLEAR_COLOR;
 }
 
-void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance,
+void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID mesh,
+        const Transform &object_transform, const Color &instance_color,
         const Transform &view_transform, const CameraMatrix &projection,
         bool perspective_correct, const Color &ambient, const Vector<RenderLight> &lights) {
-    if (!instance || !instance->visible || instance->base_type != VS::INSTANCE_MESH ||
-            !instance->base.is_valid() || !VisualServer::get_singleton()) return;
+    if (!instance || !instance->visible || !mesh.is_valid() ||
+            !VisualServer::get_singleton()) return;
 
     VisualServer *visual_server = VisualServer::get_singleton();
-    const int surface_count = visual_server->mesh_get_surface_count(instance->base);
+    const int surface_count = visual_server->mesh_get_surface_count(mesh);
     if (surface_count <= 0) return;
 
-    const Transform model_view = view_transform * instance->transform;
+    const Transform model_view = view_transform * object_transform;
     /* Normals transform by the inverse transpose of the complete model-view
      * basis. Applying the camera basis directly is incorrect under rotated or
      * non-uniformly scaled meshes. */
@@ -1751,11 +1761,11 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance,
     const Color default_color(1.0f, 1.0f, 1.0f, 1.0f);
 
     for (int surface = 0; surface < surface_count; ++surface) {
-        const VS::PrimitiveType primitive = visual_server->mesh_surface_get_primitive_type(instance->base, surface);
+        const VS::PrimitiveType primitive = visual_server->mesh_surface_get_primitive_type(mesh, surface);
         if (primitive != VS::PRIMITIVE_TRIANGLES && primitive != VS::PRIMITIVE_TRIANGLE_STRIP &&
                 primitive != VS::PRIMITIVE_TRIANGLE_FAN) continue;
 
-        Array arrays = visual_server->mesh_surface_get_arrays(instance->base, surface);
+        Array arrays = visual_server->mesh_surface_get_arrays(mesh, surface);
         if (arrays.size() < VS::ARRAY_MAX) continue;
         PoolVector<Vector3> vertices = arrays[VS::ARRAY_VERTEX];
         if (vertices.size() < 3) continue;
@@ -1777,7 +1787,7 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance,
             surface_material = instance->materials[surface];
         }
         if (!surface_material.is_valid() && storage) {
-            surface_material = storage->mesh_surface_get_material(instance->base, surface);
+            surface_material = storage->mesh_surface_get_material(mesh, surface);
         }
         RID albedo_texture;
         if (surface_material.is_valid() && storage) {
@@ -1786,6 +1796,7 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance,
             const Variant texture = storage->material_get_param(surface_material, StringName("texture_albedo"));
             if (texture.get_type() == Variant::_RID) albedo_texture = texture;
         }
+        surface_albedo *= instance_color;
 
         TextureCacheEntry *texture_entry = has_uvs ? get_texture_cache(albedo_texture) : NULL;
         PoolVector<uint8_t>::Read texture_read;
@@ -2004,8 +2015,48 @@ void RasterizerSceneXbox360::render_scene(const Transform &p_cam_transform,
 
     if (p_cull_result && p_cull_count > 0) {
         for (int i = 0; i < p_cull_count; ++i) {
-            render_mesh_instance(p_cull_result[i], view_transform, p_cam_projection,
-                    !p_cam_ortogonal, ambient, lights);
+            InstanceBase *instance = p_cull_result[i];
+            if (!instance || !instance->visible) continue;
+
+            if (instance->base_type == VS::INSTANCE_MESH) {
+                render_mesh_instance(instance, instance->base, instance->transform,
+                        Color(1.0f, 1.0f, 1.0f, 1.0f), view_transform,
+                        p_cam_projection, !p_cam_ortogonal, ambient, lights);
+                continue;
+            }
+
+            if (instance->base_type != VS::INSTANCE_MULTIMESH || !storage) continue;
+            const RID mesh = storage->multimesh_get_mesh(instance->base);
+            if (!mesh.is_valid()) continue;
+
+            const int instance_count = storage->multimesh_get_instance_count(instance->base);
+            const int visible_instances = storage->multimesh_get_visible_instances(instance->base);
+            const int draw_count = xbox360_multimesh_visible_count(instance_count, visible_instances);
+            for (int multi_index = 0; multi_index < draw_count; ++multi_index) {
+                Transform local_transform;
+                if (storage->multimesh_uses_2d_transform(instance->base)) {
+                    const Transform2D t2 =
+                            storage->multimesh_instance_get_transform_2d(instance->base, multi_index);
+                    const float values[8] = {
+                        t2.elements[0][0], t2.elements[1][0], 0.0f, t2.elements[2][0],
+                        t2.elements[0][1], t2.elements[1][1], 0.0f, t2.elements[2][1]
+                    };
+                    float rows[12];
+                    xbox360_multimesh_2d_to_3d_rows(values, rows);
+                    Basis basis;
+                    basis.elements[0][0] = rows[0]; basis.elements[1][0] = rows[1]; basis.elements[2][0] = rows[2];
+                    basis.elements[0][1] = rows[4]; basis.elements[1][1] = rows[5]; basis.elements[2][1] = rows[6];
+                    basis.elements[0][2] = rows[8]; basis.elements[1][2] = rows[9]; basis.elements[2][2] = rows[10];
+                    local_transform = Transform(basis, Vector3(rows[3], rows[7], rows[11]));
+                } else {
+                    local_transform = storage->multimesh_instance_get_transform(instance->base, multi_index);
+                }
+                const Color instance_color =
+                        storage->multimesh_instance_get_color(instance->base, multi_index);
+                render_mesh_instance(instance, mesh, instance->transform * local_transform,
+                        instance_color, view_transform, p_cam_projection,
+                        !p_cam_ortogonal, ambient, lights);
+            }
         }
     }
 
