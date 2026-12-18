@@ -21,6 +21,12 @@ int main() {
     assert(xbox360_trigger_to_float(127) < 0.0f);
     assert(xbox360_trigger_to_float(128) > 0.0f);
     assert(xbox360_trigger_to_float(255) == 1.0f);
+    assert(xbox360_vibration_to_motor(0.0f) == 0);
+    assert(xbox360_vibration_to_motor(0.5f) == 32768);
+    assert(xbox360_vibration_to_motor(1.0f) == 65535);
+    assert(xbox360_vibration_to_motor(1.5f) == 65535);
+    assert(xbox360_vibration_to_motor(-0.5f) == 0);
+    assert(xbox360_vibration_to_motor(NAN) == 0);
     assert(xbox360_gpu_ticks_to_usec(0) == 0);
     assert(xbox360_gpu_ticks_to_usec(1995) == 4);
     assert(xbox360_gpu_ticks_to_usec(49875) == 100);
