@@ -52,7 +52,7 @@ Status is based on the source currently in this branch. A checked item means the
 - [x] Add independent software Viewport color/depth storage, target switching, resize, clear/update support, backing ViewportTextures, transparent/vertical-flip flags, screen compositing and sampled-use tracking.
 - [ ] Complete external XR surfaces, depth texture export, full render-target flag behavior and MSAA/FXAA.
 - [ ] Expand font, text, clipping and transform behavior to cover the common Godot 3.5 UI/control use cases.
-- [ ] Add deterministic host image tests for representative 2D scenes and rendering edge cases.
+- [ ] Add deterministic host image tests for representative 2D scenes and rendering edge cases. Current sampler parity, FATX boundary and save-flush checks are host source/helper regressions; they are not full-scene golden-image or FATX runtime tests.
 - [ ] Evaluate and implement a Xenos-accelerated 2D path if the CPU renderer cannot meet the documented performance budget.
 
 ## Stage 3 — 3D rendering
