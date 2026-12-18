@@ -468,6 +468,18 @@ class PortTests(unittest.TestCase):
         self.assertIn("texture->repeat", renderer)
         self.assertIn("xbox360_mesh_get_triangle_indices", helper)
 
+    def test_canvas_multimesh_storage_and_2d_instancing(self):
+        renderer = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
+        header = (PORT / "rasterizer_xbox360.h").read_text(encoding="utf-8")
+        helper = (PORT / "multimesh_helpers.h").read_text(encoding="utf-8")
+        self.assertIn("case Command::TYPE_MULTIMESH", renderer)
+        self.assertIn("void RasterizerCanvasXbox360::draw_multimesh", renderer)
+        self.assertIn("multimesh_instance_get_transform_2d", renderer)
+        self.assertIn("multimesh_get_visible_instances", renderer)
+        self.assertIn("virtual void _multimesh_set_as_bulk_array", header)
+        self.assertIn("return NULL;", renderer.split("::_multimesh_get_interpolator", 1)[1].split("}", 1)[0])
+        self.assertIn("xbox360_multimesh_compute_layout", helper)
+
     def test_tiled_rect_uvs_scale_with_destination_extent(self):
         source = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
         helpers = (PORT / "software_canvas.h").read_text(encoding="utf-8")
