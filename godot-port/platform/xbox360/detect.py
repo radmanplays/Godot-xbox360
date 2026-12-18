@@ -126,6 +126,7 @@ def configure(env):
             "UNIX_ENABLED",
             "NO_NETWORK",
             "XBOX360_ENABLED",
+            "PTHREAD_NO_RENAME",
             "_POSIX_TIMERS",
         ]
     )
