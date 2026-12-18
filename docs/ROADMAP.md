@@ -25,9 +25,10 @@ Status is based on the source currently in this branch. A checked item means the
 - [x] Derive the sidecar PCK filename from the loaded XEX path.
 - [x] Add an XAM per-title content-save mount and map `user://` to `save:/` when mounted; flush and unmount during OS core finalization (PowerPC CI validation pending).
 - [ ] Complete filesystem semantics over xsdk's POSIX/FATX layer: path normalization, directory creation/removal, metadata, access errors, save-package lifetime and consistent `res://`, `user://` and `game:` behavior.
-- [ ] Implement controller connection-state handling, dead-zone policy, vibration API mapping and safe teardown.
+- [x] Poll all four XAM controller slots, track connection state per device, release stale input on disconnect, and map Godot vibration strength/duration to XAM motor output (host motor conversion tests added).
+- [ ] Finalize stick dead-zone policy and trigger normalization, with host tests for state transitions and axis behavior.
 - [ ] Complete audio queue lifecycle, channel-layout conversion, underrun handling and deterministic shutdown.
-- [ ] Re-enable Godot's POSIX socket/IP sources where their syscall requirements match xsdk; add compile/link probes and explicitly scope out unsupported IPv6/System Link behavior.
+- [ ] Implement an IPv4 Godot network adapter over xsdk or an Xbox-guarded POSIX adapter; account for `ioctl`/`fcntl` differences, `poll`/`select`, DNS and interface metadata, and explicitly reject unsupported IPv6/System Link behavior.
 - [ ] Audit every registered OS service, including system directories, process/dynamic-library/signal paths and Guide/XAM UI lifecycle; implement supported services or return explicit unsupported results.
 
 ## Stage 2 — 2D rendering
