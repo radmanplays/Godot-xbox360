@@ -450,6 +450,13 @@ class PortTests(unittest.TestCase):
         self.assertIn("value.dst = is_daylight", source)
         self.assertIn("xbox360_zone_is_daylight", helpers)
 
+    def test_texture_rect_clip_uv_matches_source_region(self):
+        renderer = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
+        canvas = (PORT / "software_canvas.h").read_text(encoding="utf-8")
+        self.assertIn("CANVAS_RECT_CLIP_UV", renderer)
+        self.assertIn("fabsf(source.size.x)", renderer)
+        self.assertIn("xbox360_clamp_uv_component", canvas)
+
     def test_tiled_rect_uvs_scale_with_destination_extent(self):
         source = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
         helpers = (PORT / "software_canvas.h").read_text(encoding="utf-8")

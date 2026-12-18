@@ -180,6 +180,20 @@ static void draw_textured_quad(Xbox360SoftwareCanvas &canvas, const Transform2D 
         uv1 = uv3;
         uv3 = temp;
     }
+    if (flags & RasterizerCanvas::CANVAS_RECT_CLIP_UV) {
+        /* GLES3's canvas shader clamps to SRC_RECT.xy .. xy + abs(SRC_RECT.zw),
+         * after tile/flip/transpose UV generation. */
+        const float clip_min_u = region ? source.position.x / (float)image_width : 0.0f;
+        const float clip_min_v = region ? source.position.y / (float)image_height : 0.0f;
+        const float clip_max_u = region ?
+                (source.position.x + fabsf(source.size.x)) / (float)image_width : 1.0f;
+        const float clip_max_v = region ?
+                (source.position.y + fabsf(source.size.y)) / (float)image_height : 1.0f;
+        uv0 = xbox360_clamp_uv(uv0, clip_min_u, clip_max_u, clip_min_v, clip_max_v);
+        uv1 = xbox360_clamp_uv(uv1, clip_min_u, clip_max_u, clip_min_v, clip_max_v);
+        uv2 = xbox360_clamp_uv(uv2, clip_min_u, clip_max_u, clip_min_v, clip_max_v);
+        uv3 = xbox360_clamp_uv(uv3, clip_min_u, clip_max_u, clip_min_v, clip_max_v);
+    }
     Point2 points[4] = {
         rect.position,
         rect.position + Point2(rect.size.x, 0.0f),

@@ -30,6 +30,24 @@ struct Xbox360Point {
     Xbox360Point(float p_x, float p_y) : x(p_x), y(p_y) {}
 };
 
+/* Godot's CANVAS_RECT_CLIP_UV clamps the final UV to the source rectangle
+ * bounds, including when a flip encodes a negative source extent. */
+static inline float xbox360_clamp_uv_component(float value, float bound_a, float bound_b) {
+    const float lower = bound_a < bound_b ? bound_a : bound_b;
+    const float upper = bound_a > bound_b ? bound_a : bound_b;
+    if (!(value == value)) return lower;
+    if (value < lower) return lower;
+    if (value > upper) return upper;
+    return value;
+}
+
+static inline Xbox360Point xbox360_clamp_uv(const Xbox360Point &uv,
+        float min_u, float max_u, float min_v, float max_v) {
+    return Xbox360Point(
+            xbox360_clamp_uv_component(uv.x, min_u, max_u),
+            xbox360_clamp_uv_component(uv.y, min_v, max_v));
+}
+
 /* Godot 3.5's canvas_item_add_triangle_array stores unindexed triangles as
  * sequential groups of three vertices. Indexed commands use count as the
  * number of indices, not triangles. */

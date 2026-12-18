@@ -103,7 +103,7 @@ Godot 3.5 Viewports can own separate 2D/3D worlds, act as render targets, expose
 **Already present.** The CPU canvas supports a subset of transformed primitives, polygons/triangle arrays, textured primitives, clipping and source-over alpha.
 
 **Remaining common semantics.**
-- Nine-patches are now implemented with separate horizontal/vertical stretch, tile and tile-fit modes, border geometry and optional center omission. Remaining work includes the full texture-region/flag matrix, including all flip/transpose/source-rectangle combinations.
+- Nine-patches are now implemented with separate horizontal/vertical stretch, tile and tile-fit modes, border geometry and optional center omission. `CANVAS_RECT_CLIP_UV` also clamps the final UV to the source-region bounds after tile/flip/transpose mapping. Remaining work includes full edge-case compatibility for every source-rectangle/flip/transpose combination and sampler filter mode.
 - CanvasItem modulation, self-modulation, per-vertex color and blend modes.
 - Texture filtering, repeat/clamp, bilinear sampling and mip selection.
 - Mesh and multimesh canvas commands, particles, polygon skeleton/bone data and custom draw commands.

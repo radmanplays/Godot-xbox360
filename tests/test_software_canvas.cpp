@@ -13,6 +13,14 @@ int main() {
     assert(xbox360_argb_to_frontbuffer_word(0xFF000000u) == 0x000000FFu);
     assert(xbox360_argb_to_frontbuffer_word(0xFFFF0000u) == 0x0000FFFFu);
 
+    assert(xbox360_clamp_uv_component(-0.2f, 0.25f, 0.75f) == 0.25f);
+    assert(xbox360_clamp_uv_component(0.5f, 0.25f, 0.75f) == 0.5f);
+    assert(xbox360_clamp_uv_component(1.2f, 0.25f, 0.75f) == 0.75f);
+    assert(xbox360_clamp_uv_component(0.1f, 0.75f, 0.25f) == 0.25f);
+    const Xbox360Point clipped_uv = xbox360_clamp_uv(
+            Xbox360Point(-0.5f, 1.5f), 0.2f, 0.8f, 0.3f, 0.7f);
+    assert(clipped_uv.x == 0.2f && clipped_uv.y == 0.7f);
+
     uint32_t pixels[8 * 8];
     memset(pixels, 0, sizeof(pixels));
     Xbox360SoftwareCanvas canvas;
