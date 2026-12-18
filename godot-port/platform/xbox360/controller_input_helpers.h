@@ -1,0 +1,26 @@
+#ifndef GODOT_XBOX360_CONTROLLER_INPUT_HELPERS_H
+#define GODOT_XBOX360_CONTROLLER_INPUT_HELPERS_H
+
+#include <math.h>
+#include <stdbool.h>
+#include <stdint.h>
+
+/* Preserve the full stick range. Godot's InputMap action deadzone is the
+ * user-configurable filtering layer, so the platform does not impose a
+ * controller-specific radial deadzone that would also alter raw axis reads. */
+static inline bool xbox360_axis_needs_event(float previous, float current) {
+    if (!(previous == previous) || !(current == current)) return false;
+    const float delta = current - previous;
+    return delta > 0.003f || delta < -0.003f;
+}
+
+static inline bool xbox360_button_transition(uint16_t previous, uint16_t current,
+        uint16_t mask, bool &pressed) {
+    const bool was_pressed = (previous & mask) != 0;
+    const bool is_pressed = (current & mask) != 0;
+    if (was_pressed == is_pressed) return false;
+    pressed = is_pressed;
+    return true;
+}
+
+#endif

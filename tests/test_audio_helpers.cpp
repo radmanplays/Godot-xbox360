@@ -33,6 +33,16 @@ int main() {
     assert(frame[2] > 0.999f && frame[2] <= 1.0f);
     assert(frame[3] > 0.49f && frame[3] < 0.51f);
     for (int i = 4; i < 12; ++i) assert(frame[i] == 0.0f);
+    /* Platform input reports raw normalized stick axes; action deadzones are
+     * left to Godot's InputMap. Button transitions only emit on edges. */
+    assert(!xbox360_axis_needs_event(0.0f, 0.0029f));
+    assert(xbox360_axis_needs_event(0.0f, 0.0031f));
+    assert(xbox360_axis_needs_event(0.5f, 0.49f));
+    assert(!xbox360_axis_needs_event(NAN, 1.0f));
+    bool pressed = false;
+    assert(xbox360_button_transition(0x0000u, 0x1000u, 0x1000u, pressed) && pressed);
+    assert(!xbox360_button_transition(0x1000u, 0x1000u, 0x1000u, pressed));
+    assert(xbox360_button_transition(0x1000u, 0x0000u, 0x1000u, pressed) && !pressed);
     assert(xbox360_stick_axis_to_godot(INT16_MIN, false) == -1.0f);
     assert(xbox360_stick_axis_to_godot(INT16_MAX, false) == 1.0f);
     assert(xbox360_stick_axis_to_godot(INT16_MIN, true) == 1.0f);

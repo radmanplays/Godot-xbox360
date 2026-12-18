@@ -24,6 +24,7 @@
 
 #include "audio_driver_xsdk.h"
 #include "audio_frame_converter.h"
+#include "controller_input_helpers.h"
 #include "timer_helpers.h"
 #include "core/os/input_event.h"
 
@@ -322,9 +323,11 @@ void OS_Xbox360::poll_controller() {
 
         const uint16_t buttons = state.gamepad.buttons;
         for (unsigned int i = 0; i < sizeof(BUTTON_MAP) / sizeof(BUTTON_MAP[0]); i++) {
-            const bool was_pressed = (last_buttons[device] & BUTTON_MAP[i].xsdk_mask) != 0;
-            const bool is_pressed = (buttons & BUTTON_MAP[i].xsdk_mask) != 0;
-            if (was_pressed != is_pressed) send_button(device, BUTTON_MAP[i].godot_button, is_pressed);
+            bool is_pressed = false;
+            if (xbox360_button_transition(last_buttons[device], buttons,
+                        BUTTON_MAP[i].xsdk_mask, is_pressed)) {
+                send_button(device, BUTTON_MAP[i].godot_button, is_pressed);
+            }
         }
         last_buttons[device] = buttons;
 
@@ -338,8 +341,7 @@ void OS_Xbox360::poll_controller() {
         };
         const int godot_axes[6] = { JOY_AXIS_0, JOY_AXIS_1, JOY_AXIS_2, JOY_AXIS_3, JOY_AXIS_6, JOY_AXIS_7 };
         for (int i = 0; i < 6; i++) {
-            if (axes[i] - last_axes[device][i] > 0.003f ||
-                    last_axes[device][i] - axes[i] > 0.003f) {
+            if (xbox360_axis_needs_event(last_axes[device][i], axes[i])) {
                 send_axis(device, godot_axes[i], axes[i]);
                 last_axes[device][i] = axes[i];
             }
