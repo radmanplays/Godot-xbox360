@@ -186,6 +186,13 @@ class PortTests(unittest.TestCase):
                 '}\\n',
                 encoding="utf-8",
             )
+            (source / "drivers/unix/dir_access_unix.cpp").write_text(
+                'Error DirAccessUnix::create_link(String p_source, String p_target) {\\n'
+                '\\treturn symlink(p_source.utf8().get_data(), p_target.utf8().get_data()) == 0 ? OK : FAILED;\\n'
+                '}\\n'
+                'uint64_t DirAccessUnix::get_space_left() { return 0; }\\n',
+                encoding="utf-8",
+            )
             subprocess.check_call(["python3", str(patcher), str(source)])
             drivers_scsub = (source / "drivers/SCsub").read_text(encoding="utf-8")
             unix_scsub = (source / "drivers/unix/SCsub").read_text(encoding="utf-8")
@@ -233,10 +240,16 @@ class PortTests(unittest.TestCase):
             self.assertIn('#include "platform/xbox360/fatx_path_helpers.h"', file_access)
             self.assertIn("xbox360_fatx_backup_path_fits(path.utf8().get_data())", file_access)
             self.assertIn("writing directly.", file_access)
+            dir_access = (source / "drivers/unix/dir_access_unix.cpp").read_text(encoding="utf-8")
+            link_xbox = dir_access.split("Error DirAccessUnix::create_link(", 1)[1].split("#else", 1)[0]
+            self.assertIn("return ERR_UNAVAILABLE;", link_xbox)
+            self.assertNotIn("symlink(", link_xbox)
             subprocess.check_call(["python3", str(patcher), str(source)])
             self.assertEqual(os_unix, (source / "drivers/unix/os_unix.cpp").read_text(encoding="utf-8"))
             self.assertEqual(net_socket, (source / "drivers/unix/net_socket_posix.cpp").read_text(encoding="utf-8"))
             self.assertEqual(ip_unix, (source / "drivers/unix/ip_unix.cpp").read_text(encoding="utf-8"))
+            self.assertEqual(file_access, (source / "drivers/unix/file_access_unix.cpp").read_text(encoding="utf-8"))
+            self.assertEqual(dir_access, (source / "drivers/unix/dir_access_unix.cpp").read_text(encoding="utf-8"))
 
     def test_detector_is_valid_and_checks_sdk(self):
         source = (PORT / "detect.py").read_text(encoding="utf-8")

@@ -42,7 +42,8 @@ def main():
     net_socket = root / "drivers/unix/net_socket_posix.cpp"
     ip_unix = root / "drivers/unix/ip_unix.cpp"
     file_access = root / "drivers/unix/file_access_unix.cpp"
-    required_sources = [root / "SConstruct", drivers_scsub, unix_scsub, os_unix, net_socket, ip_unix, file_access]
+    dir_access = root / "drivers/unix/dir_access_unix.cpp"
+    required_sources = [root / "SConstruct", drivers_scsub, unix_scsub, os_unix, net_socket, ip_unix, file_access, dir_access]
     missing_sources = [str(path.relative_to(root)) for path in required_sources if not path.is_file()]
     if missing_sources:
         print("Not a compatible Godot source tree; missing: " + ", ".join(missing_sources), file=sys.stderr)
@@ -121,6 +122,16 @@ else:
         "\t(void)p_library_handle;\n\t(void)p_name;\n\t(void)p_optional;\n\tp_symbol_handle = nullptr;\n\treturn ERR_UNAVAILABLE;"
     )
 
+
+
+    # FATX does not implement POSIX symbolic links. Reject link creation
+    # instead of relying on a host-style symlink() implementation.
+    wrap_function(
+        dir_access,
+        "Error DirAccessUnix::create_link(",
+        "uint64_t DirAccessUnix::get_space_left(",
+        "\\t(void)p_source;\\n\\t(void)p_target;\\n\\treturn ERR_UNAVAILABLE;"
+    )
 
     # FATX names are limited to 42 characters. Godot's optional backup-save
     # suffix must fit too; otherwise write a valid final filename directly.
