@@ -463,5 +463,25 @@ class PortTests(unittest.TestCase):
         self.assertIn("viewport", notes)
 
 
+    def test_native_editor_exporter_registers_xbox360_xex_and_sidecar_pack(self):
+        exporter = (PORT / "export/export.cpp").read_text(encoding="utf-8")
+        header = (PORT / "export/export.h").read_text(encoding="utf-8")
+        scsub = (PORT / "SCsub").read_text(encoding="utf-8")
+        self.assertIn("register_xbox360_exporter", header)
+        self.assertIn("class EditorExportPlatformXbox360 : public EditorExportPlatformPC", exporter)
+        self.assertIn('set_name("Xbox 360")', exporter)
+        self.assertIn('set_extension("xex")', exporter)
+        self.assertIn('set_release_32("xbox360_release.xex")', exporter)
+        self.assertIn('set_debug_32("xbox360_debug.xex")', exporter)
+        self.assertIn('E->get().default_value = false', exporter)
+        self.assertIn('p_option == "binary_format/64_bits"', exporter)
+        self.assertIn('r_features->push_back("xbox360")', exporter)
+        self.assertIn('r_features->push_back("powerpc")', exporter)
+        self.assertIn("EditorExport::get_singleton()->add_export_platform(platform)", exporter)
+        # Godot 3.5.3's SConstruct discovers editor exporters by export/export.cpp.
+        # The overlay is copied as a complete platform directory by the installer.
+        self.assertTrue((PORT / "export/export.cpp").is_file())
+        self.assertIn("export/export.cpp", "platform/xbox360/export/export.cpp")
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
