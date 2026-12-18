@@ -66,11 +66,13 @@ Primary references for this audit: pinned Godot `drivers/unix/file_access_unix.c
 
 **xsdk capability.** `xsdk_audio_*` consumes 256 samples per channel at 48 kHz, with up to six channels in front-left, front-right, center, LFE, back-left, back-right order. The API waits for a free frame slot and exposes queue/underrun statistics. XMA decoding and capture are not part of this PCM path.
 
-**Implemented in the current branch.** Reinitialization first calls finish() so an existing feeder thread is joined and its device closed before new buffers are allocated. The feeder counts STATUS_IO_TIMEOUT separately from other errors without treating the expected close-time invalid-handle result as a fault. Shutdown snapshots xsdk's played/silent/fewest-queued/longest-wait statistics and logs them together with feeder timeout/error counters after the worker has joined and before the device closes.
+**Implemented in the current branch.** Reinitialization first calls finish() so an existing feeder thread is joined and its device closed before new buffers are allocated. A host-tested wait-state classifier separates a ready frame, a full-queue timeout, an unexpected error and a closed device. A timeout does not run the mixer and retries after a short yield; unexpected errors are counted and retried; `STATUS_INVALID_HANDLE` stops the feeder instead of spinning on a permanently closed queue. A shutdown request takes precedence over timeout/error accounting. Shutdown snapshots xsdk's played/silent/fewest-queued/longest-wait statistics and logs them together with feeder timeout/error counters after the worker has joined and before the device closes.
+
+The pinned xsdk contract is explicit: `xsdk_audio_next_frame()` waits for a free slot, returns `STATUS_IO_TIMEOUT` when none frees before the requested wait, returns `STATUS_INVALID_HANDLE` after close, and hands the same frame buffer back until `xsdk_audio_queue_frame()` is called. The driver queues only when the wait result is success and the frame pointer is non-null. The current join-before-close order keeps the frame buffer and xsdk client alive until the feeder has stopped; its bounded wait can delay shutdown by at most the 250 ms queue wait plus the 1 ms retry yield.
 
 **Remaining direction.**
 - Verify the Godot speaker-mode contract against xsdk's six-channel ordering and test stereo and 5.1 mapping with host fixtures.
-- Add deterministic host tests for queue timeout/retry state and format/layout conversion.
+- Add deterministic host fixtures for full AudioServer stream lifecycle, restart, underrun and close while idle; helper tests cover queue wait-state classification but do not emulate xsdk's render callback.
 - Keep XMA decoding out of the PCM engine audio milestone: Godot's mixer already produces PCM and does not require the console's XMA voice path.
 
 ### 2.5 Time, threads and OS lifecycle
