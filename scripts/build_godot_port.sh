@@ -5,8 +5,12 @@ GODOT_SOURCE="${GODOT_SOURCE:-}"
 XSDK_ROOT="${XSDK_ROOT:-$HOME/xsdk}"
 XSDK_TOOLCHAIN="${XSDK_TOOLCHAIN:-$HOME/xsdk-gcc}"
 JOBS="${JOBS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)}"
+GODOT_BUILD_TARGET="${GODOT_BUILD_TARGET:-release}"
+XBOX360_XEX_NAME="${XBOX360_XEX_NAME:-godot_xbox360.xex}"
 fail() { echo "error: $*" >&2; exit 2; }
 [[ -n "$GODOT_SOURCE" && -f "$GODOT_SOURCE/SConstruct" ]] || fail "Set GODOT_SOURCE to a Godot 3.5.3 source checkout."
+[[ "$GODOT_BUILD_TARGET" == "debug" || "$GODOT_BUILD_TARGET" == "release" ]] || fail "GODOT_BUILD_TARGET must be debug or release."
+[[ "$XBOX360_XEX_NAME" =~ ^[A-Za-z0-9._-]+\.xex$ ]] || fail "XBOX360_XEX_NAME must be a plain .xex filename."
 [[ -f "$GODOT_SOURCE/platform/xbox360/detect.py" ]] || fail "Port not installed. Run scripts/install_godot_port.sh first."
 PINNED_COMMIT="6c814135b69d4e703956bacc2073b4b179ff5a00"
 if git -C "$GODOT_SOURCE" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
@@ -30,14 +34,14 @@ done
 TARGET_TRIPLE="$("$XSDK_TOOLCHAIN/bin/powerpc-xsdk-elf-g++" -dumpmachine)" || fail "Unable to query xsdk compiler target."
 [[ "$TARGET_TRIPLE" == "powerpc-xsdk-elf" ]] || fail "Expected powerpc-xsdk-elf compiler, got '$TARGET_TRIPLE'."
 command -v scons >/dev/null 2>&1 || fail "SCons is required on the host."
-export XSDK_ROOT XSDK_TOOLCHAIN
+export XSDK_ROOT XSDK_TOOLCHAIN XBOX360_XEX_NAME
 cd "$GODOT_SOURCE"
-scons platform=xbox360 target=release -j"$JOBS"
-[[ -f "$GODOT_SOURCE/bin/godot_xbox360.xex" ]] || fail "SCons finished without bin/godot_xbox360.xex; inspect the SCons output."
-cp "$GODOT_SOURCE/bin/godot_xbox360.xex" "$ROOT_DIR/godot-port/godot_xbox360.xex"
-echo "Built runtime XEX: $ROOT_DIR/godot-port/godot_xbox360.xex"
+scons platform=xbox360 target="$GODOT_BUILD_TARGET" -j"$JOBS"
+[[ -f "$GODOT_SOURCE/bin/$XBOX360_XEX_NAME" ]] || fail "SCons finished without bin/$XBOX360_XEX_NAME; inspect the SCons output."
+cp "$GODOT_SOURCE/bin/$XBOX360_XEX_NAME" "$ROOT_DIR/godot-port/$XBOX360_XEX_NAME"
+echo "Built $GODOT_BUILD_TARGET XEX template: $ROOT_DIR/godot-port/$XBOX360_XEX_NAME"
 if [[ -n "${GODOT_PCK:-}" ]]; then
-  GODOT_XEX="$ROOT_DIR/godot-port/godot_xbox360.xex" \
+  GODOT_XEX="$ROOT_DIR/godot-port/$XBOX360_XEX_NAME" \
     GODOT_PCK="$GODOT_PCK" \
     bash "$ROOT_DIR/scripts/package_game.sh" "$ROOT_DIR/dist"
 fi
