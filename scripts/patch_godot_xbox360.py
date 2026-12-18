@@ -36,12 +36,18 @@ def main():
         print("Usage: patch_godot_xbox360.py <godot-source>", file=sys.stderr)
         return 2
     root = Path(sys.argv[1]).resolve()
+    drivers_scsub = root / "drivers/SCsub"
     unix_scsub = root / "drivers/unix/SCsub"
     os_unix = root / "drivers/unix/os_unix.cpp"
-    if not (root / "SConstruct").is_file() or not unix_scsub.is_file() or not os_unix.is_file():
+    if not (root / "SConstruct").is_file() or not drivers_scsub.is_file() or not unix_scsub.is_file() or not os_unix.is_file():
         print("Not a compatible Godot source tree.", file=sys.stderr)
         return 2
 
+    replace_once(
+        drivers_scsub,
+        'if env["platform"] != "server":',
+        'if env["platform"] not in ["server", "xbox360"]:',
+    )
     replace_once(
         unix_scsub,
         'env.add_source_files(env.drivers_sources, "*.cpp")',
