@@ -34,25 +34,24 @@ Primary pinned source areas:
 
 **xsdk capability.** The pinned xsdk POSIX layer documents TCP/UDP sockets, `poll`, `select`, non-blocking mode, socket timeouts, DNS through `getaddrinfo`, interface enumeration and TLS 1.2 through its mbedTLS port. It documents no IPv6, no System Link secure transport, and some limits in socket error reporting and `select` for high-numbered descriptors.
 
-**Current port gap.** The Godot Unix SCons integration deliberately excludes `net_socket_posix.cpp` and `ip_unix.cpp`; consequently the presence of POSIX networking in xsdk does not currently mean Godot's `IP`, `StreamPeerTCP`, `PacketPeerUDP` or HTTP clients are wired up.
+**Current port gap.** The Godot Unix SCons integration deliberately excludes `net_socket_posix.cpp` and `ip_unix.cpp`; consequently Godot's network classes are not wired up. Re-enabling those files verbatim is not yet safe: `NetSocketPosix` references `ioctl`, close-on-exec/nonblocking `fcntl` paths, IPv6 address and multicast structures, while the xsdk parity list does not promise `ioctl` or IPv6. `IP_Unix` also expects interface-index/netmask details that xsdk's documented `getifaddrs` implementation does not fully provide.
 
 **Implementation direction.**
-- Re-enable the Godot POSIX network sources only after auditing each syscall they use against xsdk's implemented symbol list.
-- Add a small compile/link probe for every required symbol and a host test for Godot's address/socket adapter logic.
+- Implement a deliberately IPv4-only Godot socket/IP adapter over xsdk's BSD socket and DNS calls, or patch the POSIX adapter behind Xbox-specific feature guards; do not simply re-enable the files and assume ABI parity.
+- Audit nonblocking mode, descriptor flags, `poll`/`select`, socket options, DNS and interface enumeration one syscall at a time.
+- Add compile/link probes for every required symbol and host tests for address conversion, timeout/error mapping and unsupported-family rejection.
 - Explicitly scope out IPv6 and Xbox Live/System Link-specific APIs until their contracts exist.
-- Make unsupported socket options and error paths return deterministic Godot errors instead of silent success.
 
 ### 2.3 Controller input
 
-**Current implementation.** The OS polls controller index 0 with `XamInputGetState`, maps buttons, sticks and triggers into Godot joypad events, emits connection/disconnection and releases stale state on disconnect.
+**Current implementation.** The OS polls all four controller indices, tracks button/axis history per device, announces connect/disconnect transitions, releases stale state on disconnect, and maps Godot weak/strong vibration requests to the two XAM motor speeds. Vibration duration is expired using Godot's timestamp/duration values; repeated motor commands are suppressed unless the request changes. Host tests cover normalized motor conversion, including clamping and invalid values.
 
-**xsdk capability.** The pinned kernel interface exposes both `XamInputGetState` and `XamInputSetState`; the latter is the vibration output. The xsdk parity notes describe controller state as available for indices 0–3, while the current Godot adapter only exposes the first controller.
+**xsdk capability.** The pinned kernel interface exposes `XamInputGetState` and `XamInputSetState`; the latter accepts 16-bit left/right motor speeds. xsdk documents controller indices 0–3. Godot 3.5's `InputDefault` stores vibration magnitudes, duration and a monotonic timestamp; the platform polls those values from its main loop.
 
-**Implementation direction.**
-- Inspect Godot 3.5's `InputDefault` vibration API and map its weak/strong motor values to `INPUT_VIBRATION` and `XamInputSetState`.
-- Track all four controller slots independently, including per-device connection state, button history, axis history and disconnect cleanup.
-- Make dead-zone and trigger normalization explicit and covered by host unit tests.
-- Avoid emitting unchanged axis events; test reconnect transitions and stale-state release through extracted pure helpers.
+**Remaining direction.**
+- Make stick dead-zone policy and trigger normalization explicit and cover both with host unit tests.
+- Add host-testable controller state transition helpers for reconnect, button release and axis release.
+- Add diagnostics for controller API failures without logging every frame.
 
 ### 2.4 Audio
 
