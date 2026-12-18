@@ -738,6 +738,11 @@ class PortTests(unittest.TestCase):
         self.assertIn("xbox360_save_unmount_succeeded(status, flush_status, ERROR_SUCCESS)", source)
         self.assertIn("close 0x%08X, flush 0x%08X", source)
 
+    def test_textured_canvas_quad_applies_filter_to_both_triangles(self):
+        renderer = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
+        quad = renderer.split("static void draw_textured_quad", 1)[1].split("static void draw_nine_patch", 1)[0]
+        self.assertEqual(quad.count("packed_modulate, tile, filter);"), 2)
+
     def test_fatx_path_helpers(self):
         helper = PORT / "fatx_path_helpers.h"
         self.assertTrue(helper.is_file())
