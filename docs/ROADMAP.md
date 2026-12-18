@@ -68,7 +68,8 @@ Status is based on the source currently in this branch. A checked item means the
 - [x] Inherit Godot's resource export pipeline to create a sidecar PCK beside the XEX template.
 - [ ] Finish the editor CI smoke test: correct the output binary path and verify both debug/release exports using mock XEX templates plus generated PCK files.
 - [ ] Verify preset persistence, include/exclude filters, script export modes and custom template selection in automated project fixtures.
-- [ ] Build debug and release XEX templates as separate CI artifacts with consistent names and version metadata.
+- [x] Parameterize the runtime build script and SCons packaging target for distinct debug/release XEX filenames; add CI steps to build and upload both named templates (the new workflow run must still pass before the artifacts are considered validated).
+- [ ] Validate both template artifacts and their title metadata in a successful CI run.
 - [ ] Add a no-`.tpz` custom editor bundle that includes/configures the matching templates; keep a `.tpz` as an optional convenience package only.
 - [ ] Wire export-preset title metadata into the XEX packaging step, with validated title ID/name/version fields.
 - [ ] Add CI artifact manifests, checksums and a release packaging script for the editor plus templates.
