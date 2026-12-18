@@ -103,9 +103,9 @@ The intended output is `godot-3.5.3/bin/godot_xbox360.xex`. The runtime uses res
 The XEX title metadata can be set for each build through environment variables. `XBOX360_TITLE_ID` defaults to `474F4432`, `XBOX360_TITLE_NAME` to `Godot Xbox 360`, and `XBOX360_TITLE_VERSION` to `0.1.0.0`. For example:
 
 ```bash
-XBOX360_TITLE_ID=474F4432 \\
-XBOX360_TITLE_NAME="My Game" \\
-XBOX360_TITLE_VERSION=1.0.0.0 \\
+XBOX360_TITLE_ID=474F4432 \
+XBOX360_TITLE_NAME="My Game" \
+XBOX360_TITLE_VERSION=1.0.0.0 \
 JOBS=4 bash scripts/build_godot_port.sh
 ```
 
@@ -116,9 +116,9 @@ Use a title ID that is appropriate for your own homebrew title; this metadata do
 First configure a normal Godot 3.5.3 export preset in the game's `export_presets.cfg`. The preset name passed below must match that file exactly. Then export just the project data and package it beside the already-built Xbox 360 runtime:
 
 ```bash
-GODOT_EDITOR=godot \\
-GODOT_XEX="$PWD/godot-port/godot_xbox360.xex" \\
-bash scripts/export_and_package.sh \\
+GODOT_EDITOR=godot \
+GODOT_XEX="$PWD/godot-port/godot_xbox360.xex" \
+bash scripts/export_and_package.sh \
   "/path/to/your-game" "Linux/X11" "$PWD/dist"
 ```
 
@@ -127,8 +127,8 @@ Replace `Linux/X11` with the exact name of a preset in your project. The helper 
 For a PCK that you exported manually, use the lower-level packager instead:
 
 ```bash
-GODOT_XEX="$PWD/godot-port/godot_xbox360.xex" \\
-GODOT_PCK="/path/to/your-game.pck" \\
+GODOT_XEX="$PWD/godot-port/godot_xbox360.xex" \
+GODOT_PCK="/path/to/your-game.pck" \
 bash scripts/package_game.sh "$PWD/dist"
 ```
 
