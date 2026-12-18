@@ -132,6 +132,7 @@ class PortTests(unittest.TestCase):
             )
             (source / "drivers/unix/net_socket_posix.cpp").write_text(
                 '#include <sys/ioctl.h>\n'
+                '#include <netinet/tcp.h>\n'
                 '#define SOCK_IOCTL ioctl\n'
                 'size_t NetSocketPosix::_set_addr_storage(struct sockaddr_storage *p_addr, const IP_Address &p_ip, uint16_t p_port, IP::Type p_ip_type) { return 0; }\n'
                 'void NetSocketPosix::_set_ip_port(struct sockaddr_storage *p_addr, IP_Address &r_ip, uint16_t &r_port) {}\n'
@@ -259,6 +260,7 @@ class PortTests(unittest.TestCase):
             self.assertIn("ip_type = IP::TYPE_IPV4;", net_socket)
             self.assertIn("return ERR_UNAVAILABLE;", net_socket)
             self.assertIn("xsdk does not expose FIONREAD/ioctl", net_socket)
+            self.assertIn("#define SO_REUSEPORT SO_REUSEADDR", net_socket)
             resolve_xbox = ip_unix.split("void IP_Unix::_resolve_hostname(", 1)[1].split("#else", 1)[0]
             self.assertIn("hints.ai_family = AF_INET;", resolve_xbox)
             self.assertNotIn("if_nametoindex", ip_unix)
