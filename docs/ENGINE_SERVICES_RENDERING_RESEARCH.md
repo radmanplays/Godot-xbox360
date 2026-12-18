@@ -59,11 +59,12 @@ Primary pinned source areas:
 
 **xsdk capability.** `xsdk_audio_*` consumes 256 samples per channel at 48 kHz, with up to six channels in front-left, front-right, center, LFE, back-left, back-right order. The API waits for a free frame slot and exposes queue/underrun statistics. XMA decoding and capture are not part of this PCM path.
 
-**Implementation direction.**
-- Verify the Godot speaker-mode contract against xsdk's six-channel ordering and test both stereo and 5.1 downmix/upmix behavior.
-- Make start/stop/re-init idempotent and ensure worker exit always precedes audio-device close and sample-buffer release.
-- Record queue starvation and timeout counts in logs, and test timeout/retry behavior without busy spinning.
-- Keep XMA decoding out of the first engine audio milestone: Godot's mixer already produces PCM and does not require the console's XMA voice path.
+**Implemented in the current branch.** Reinitialization first calls finish() so an existing feeder thread is joined and its device closed before new buffers are allocated. The feeder counts STATUS_IO_TIMEOUT separately from other errors without treating the expected close-time invalid-handle result as a fault. Shutdown snapshots xsdk's played/silent/fewest-queued/longest-wait statistics and logs them together with feeder timeout/error counters after the worker has joined and before the device closes.
+
+**Remaining direction.**
+- Verify the Godot speaker-mode contract against xsdk's six-channel ordering and test stereo and 5.1 mapping with host fixtures.
+- Add deterministic host tests for queue timeout/retry state and format/layout conversion.
+- Keep XMA decoding out of the PCM engine audio milestone: Godot's mixer already produces PCM and does not require the console's XMA voice path.
 
 ### 2.5 Time, threads and OS lifecycle
 

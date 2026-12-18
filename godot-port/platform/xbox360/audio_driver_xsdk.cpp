@@ -11,6 +11,7 @@
 #include "core/os/os.h"
 #include "audio_frame_converter.h"
 #include "xsdk/audio.h"
+#include "xsdk/log.h"
 
 #include <string.h>
 
@@ -27,10 +28,16 @@ AudioDriverXsdk::~AudioDriverXsdk() {
 }
 
 Error AudioDriverXsdk::init() {
+    /* AudioServer may stop and reinitialize a driver. Finish the previous
+     * queue/worker before resetting state, so a second init cannot leak the
+     * device handle or overwrite a live thread's sample buffer. */
+    finish();
     active.clear();
     exit_thread.clear();
     audio_opened = false;
     thread_started = false;
+    frame_timeout_count = 0;
+    frame_error_count = 0;
 
     const NTSTATUS status = xsdk_audio_open(XSDK_AUDIO_FRAMES_AHEAD_DEFAULT);
     if (!NT_SUCCESS(status)) {
@@ -77,8 +84,14 @@ void AudioDriverXsdk::thread_func(void *p_userdata) {
         float *frame = nullptr;
         const NTSTATUS status = xsdk_audio_next_frame(250, &frame);
         if (!NT_SUCCESS(status) || frame == nullptr) {
-            /* A transient device/queue error must not turn the mixer into a
-             * tight polling loop that starves the main thread. */
+            /* Timeouts are expected when the render queue has no freed slot.
+             * Other unexpected statuses are tracked separately; shutdown's
+             * INVALID_HANDLE result is not counted as a device error. */
+            if (status == STATUS_IO_TIMEOUT) {
+                ++driver->frame_timeout_count;
+            } else if (!driver->exit_thread.is_set()) {
+                ++driver->frame_error_count;
+            }
             OS::get_singleton()->delay_usec(1000);
             continue;
         }
@@ -96,7 +109,7 @@ void AudioDriverXsdk::thread_func(void *p_userdata) {
 }
 
 void AudioDriverXsdk::start() {
-    active.set();
+    if (audio_opened && thread_started) active.set();
 }
 
 int AudioDriverXsdk::get_mix_rate() const { return XSDK_AUDIO_RATE_HZ; }
@@ -113,6 +126,14 @@ void AudioDriverXsdk::finish() {
         thread_started = false;
     }
     if (audio_opened) {
+        XsdkAudioStats stats;
+        memset(&stats, 0, sizeof(stats));
+        xsdk_audio_stats(&stats);
+        xsdk_log_write(
+                "godot audio: played=%u silent=%u fewest_queued=%u longest_wait_us=%u timeouts=%u errors=%u",
+                (unsigned)stats.played, (unsigned)stats.silent,
+                (unsigned)stats.fewest_queued, (unsigned)stats.longest_wait_us,
+                (unsigned)frame_timeout_count, (unsigned)frame_error_count);
         xsdk_audio_close();
         audio_opened = false;
     }

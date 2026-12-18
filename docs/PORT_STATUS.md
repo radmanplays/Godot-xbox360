@@ -63,7 +63,7 @@ This is enough to attempt simple 2D and basic 3D scenes, not enough to claim bro
 - `godot_xbox360.cpp` and `sidecar_path.h`: Godot entry point and bounded derivation of the sidecar PCK path from XAM's loaded XEX image path.
 - `os_xbox360.*`: OS singleton layered on `OS_Unix` core services, XAM content-save lifecycle for `user://`, system/GPU tick bridging, XAM time-zone offset, four-controller event translation, XAM vibration output and main loop.
 - `timer_helpers.h`: overflow-safe conversion from the xsdk GPU clock's documented rate to microseconds and testable Windows/XAM time-zone bias conversion.
-- `audio_driver_xsdk.*`: asynchronous 48 kHz audio output using xsdk's audio queue.
+- `audio_driver_xsdk.*`: asynchronous 48 kHz audio output using xsdk's audio queue, with reinitialization cleanup and shutdown queue statistics.
 - `audio_frame_converter.h`: unit-testable Q31-to-planar-float and controller-axis conversion.
 - `software_canvas.h`, `software_3d.h`, `rasterizer_xbox360.*`: the CPU CanvasItem and basic mesh rasterizers, texture/material/light storage and xsdk display presenter.
 
@@ -89,7 +89,7 @@ The pinned host-editor CI build compiled `platform/xbox360/export/export.cpp` an
 2. Complete filesystem path/directory semantics against xsdk's POSIX/FATX capabilities.
 3. Re-enable the compatible Godot POSIX network sources, add required-symbol link probes and explicitly scope out IPv6/System Link gaps.
 4. Finalize stick dead-zone/trigger normalization policy and add host state-transition tests; four-controller polling, disconnect cleanup and XAM vibration mapping are now implemented in source.
-5. Complete audio channel mapping, queue/underrun accounting, restart behavior and deterministic worker shutdown.
+5. Extend audio channel fixtures and recovery policy; audio reinitialization cleanup, queue/underrun statistics and worker-before-device shutdown are now implemented in source.
 6. Add independent Viewport/render-target storage and ViewportTexture support, including resize and clear/update modes.
 7. Complete common CanvasItem command/material/filter/font behavior and add host reference-image fixtures.
 8. Expand 3D geometry/material/transparency support, then environment/shadow/probe effects; design the Xenos GPU backend and shader/resource lifecycle.

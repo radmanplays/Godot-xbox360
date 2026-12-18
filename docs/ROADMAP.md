@@ -27,7 +27,8 @@ Status is based on the source currently in this branch. A checked item means the
 - [ ] Complete filesystem semantics over xsdk's POSIX/FATX layer: path normalization, directory creation/removal, metadata, access errors, save-package lifetime and consistent `res://`, `user://` and `game:` behavior.
 - [x] Poll all four XAM controller slots, track connection state per device, release stale input on disconnect, and map Godot vibration strength/duration to XAM motor output (host motor conversion tests added).
 - [ ] Finalize stick dead-zone policy and trigger normalization, with host tests for state transitions and axis behavior.
-- [ ] Complete audio queue lifecycle, channel-layout conversion, underrun handling and deterministic shutdown.
+- [x] Make audio-driver initialization idempotently finish any previous worker/device state before reinitializing; collect xsdk played/silent/queue-wait statistics and count frame timeouts/errors at shutdown.
+- [ ] Complete channel-layout conversion edge cases, recovery policy and host audio-stream fixtures.
 - [ ] Implement an IPv4 Godot network adapter over xsdk or an Xbox-guarded POSIX adapter; account for `ioctl`/`fcntl` differences, `poll`/`select`, DNS and interface metadata, and explicitly reject unsupported IPv6/System Link behavior.
 - [ ] Audit every registered OS service, including system directories, process/dynamic-library/signal paths and Guide/XAM UI lifecycle; implement supported services or return explicit unsupported results.
 

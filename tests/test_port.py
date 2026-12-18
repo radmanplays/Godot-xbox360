@@ -370,6 +370,11 @@ class PortTests(unittest.TestCase):
         for token in ("xsdk_audio_open", "xsdk_audio_next_frame", "xsdk_audio_queue_frame", "xsdk_audio_close"):
             self.assertIn(token, source)
         self.assertIn("godot_interleaved_to_xsdk_planar", source)
+        init_body = source.split("Error AudioDriverXsdk::init()", 1)[1].split("const NTSTATUS status", 1)[0]
+        self.assertIn("finish();", init_body)
+        self.assertIn("xsdk_audio_stats(&stats)", source)
+        self.assertIn("frame_timeout_count", source)
+        self.assertIn("frame_error_count", source)
 
     def test_software_canvas_host_unit_test(self):
         with tempfile.TemporaryDirectory() as temp_dir:
