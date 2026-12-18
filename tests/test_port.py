@@ -40,6 +40,50 @@ class PortTests(unittest.TestCase):
                 'Import("env")\nenv.add_source_files(env.drivers_sources, "*.cpp")\n',
                 encoding="utf-8",
             )
+            (source / "drivers/unix/net_socket_posix.cpp").write_text(
+                '#include <sys/ioctl.h>\n'
+                '#define SOCK_IOCTL ioctl\n'
+                'size_t NetSocketPosix::_set_addr_storage(struct sockaddr_storage *p_addr, const IP_Address &p_ip, uint16_t p_port, IP::Type p_ip_type) { return 0; }\n'
+                'void NetSocketPosix::_set_ip_port(struct sockaddr_storage *p_addr, IP_Address &r_ip, uint16_t &r_port) {}\n'
+                'NetSocket *NetSocketPosix::_create_func() { return nullptr; }\n'
+                '_FORCE_INLINE_ Error NetSocketPosix::_change_multicast_group(IP_Address p_ip, String p_if_name, bool p_add) { return OK; }\n'
+                'void NetSocketPosix::_set_socket(SOCKET_TYPE p_sock, IP::Type p_ip_type, bool p_is_stream) {}\n'
+                'bool NetSocketPosix::_can_use_ip(const IP_Address &p_ip, const bool p_for_bind) const { return true; }\n'
+                'Error NetSocketPosix::open(Type p_sock_type, IP::Type &ip_type) { return OK; }\n'
+                'void NetSocketPosix::close() {}\n'
+                'Error NetSocketPosix::recvfrom(uint8_t *p_buffer, int p_len, int &r_read, IP_Address &r_ip, uint16_t &r_port, bool p_peek) { return OK; }\n'
+                'Error NetSocketPosix::send(const uint8_t *p_buffer, int p_len, int &r_sent) { return OK; }\n'
+                'void NetSocketPosix::set_ipv6_only_enabled(bool p_enabled) {}\n'
+                'void NetSocketPosix::set_tcp_no_delay_enabled(bool p_enabled) {}\n'
+                'int NetSocketPosix::get_available_bytes() const { return 0; }\n'
+                'Ref<NetSocket> NetSocketPosix::accept(IP_Address &r_ip, uint16_t &r_port) { return Ref<NetSocket>(); }\n',
+                encoding="utf-8",
+            )
+            (source / "drivers/unix/ip_unix.cpp").write_text(
+                'static IP_Address _sockaddr2ip(struct sockaddr *p_addr) {\n'
+                '\tIP_Address ip;\n'
+                '\tif (p_addr->sa_family == AF_INET) {\n'
+                '\t\tstruct sockaddr_in *addr = (struct sockaddr_in *)p_addr;\n'
+                '\t\tip.set_ipv4((uint8_t *)&(addr->sin_addr));\n'
+                '\t} else if (p_addr->sa_family == AF_INET6) {\n'
+                '\t\tstruct sockaddr_in6 *addr6 = (struct sockaddr_in6 *)p_addr;\n'
+                '\t\tip.set_ipv6(addr6->sin6_addr.s6_addr);\n'
+                '\t};\n'
+                '\treturn ip;\n'
+                '};\n'
+                'void IP_Unix::_resolve_hostname(List<IP_Address> &r_addresses, const String &p_hostname, Type p_type) const {\n'
+                '\tstruct addrinfo hints;\n'
+                '\treturn;\n'
+                '}\n'
+                '#if defined(WINDOWS_ENABLED)\n'
+                '#endif\n'
+                'void IP_Unix::get_local_interfaces(Map<String, Interface_Info> *r_interfaces) const {\n'
+                '\tfamily = ifa->ifa_addr->sa_family;\n'
+                '\tif (family != AF_INET && family != AF_INET6) { continue; }\n'
+                '\tinfo.index = String::num_uint64(if_nametoindex(ifa->ifa_name));\n'
+                '}\n',
+                encoding="utf-8",
+            )
             (source / "drivers/unix/os_unix.cpp").write_text(
                 '#include <dlfcn.h>\n'
                 'void OS_Unix::initialize_debugging() {\n'
@@ -96,8 +140,8 @@ class PortTests(unittest.TestCase):
             self.assertIn('if env["platform"] == "xbox360":', unix_scsub)
             self.assertIn('"thread_posix.cpp"', unix_scsub)
             self.assertIn('"file_access_unix.cpp"', unix_scsub)
-            self.assertNotIn('"net_socket_posix.cpp"', unix_scsub)
-            self.assertNotIn('"ip_unix.cpp"', unix_scsub)
+            self.assertIn('"net_socket_posix.cpp"', unix_scsub)
+            self.assertIn('"ip_unix.cpp"', unix_scsub)
             self.assertNotIn('"syslog_logger.cpp"', unix_scsub)
             self.assertNotIn('"*.cpp")', unix_scsub.split('if env["platform"] == "xbox360":', 1)[1].split("else:", 1)[0])
             self.assertIn("#ifndef XBOX360_ENABLED", os_unix)
@@ -120,8 +164,18 @@ class PortTests(unittest.TestCase):
             running_xbox = running_block.split("#ifdef XBOX360_ENABLED", 1)[1].split("#else", 1)[0]
             self.assertIn("return false;", running_xbox)
             self.assertNotIn("waitpid(", running_xbox)
+            net_socket = (source / "drivers/unix/net_socket_posix.cpp").read_text(encoding="utf-8")
+            ip_unix = (source / "drivers/unix/ip_unix.cpp").read_text(encoding="utf-8")
+            self.assertIn("ip_type = IP::TYPE_IPV4;", net_socket)
+            self.assertIn("return ERR_UNAVAILABLE;", net_socket)
+            self.assertIn("xsdk does not expose FIONREAD/ioctl", net_socket)
+            resolve_xbox = ip_unix.split("void IP_Unix::_resolve_hostname(", 1)[1].split("#else", 1)[0]
+            self.assertIn("hints.ai_family = AF_INET;", resolve_xbox)
+            self.assertNotIn("if_nametoindex", ip_unix)
             subprocess.check_call(["python3", str(patcher), str(source)])
             self.assertEqual(os_unix, (source / "drivers/unix/os_unix.cpp").read_text(encoding="utf-8"))
+            self.assertEqual(net_socket, (source / "drivers/unix/net_socket_posix.cpp").read_text(encoding="utf-8"))
+            self.assertEqual(ip_unix, (source / "drivers/unix/ip_unix.cpp").read_text(encoding="utf-8"))
 
     def test_detector_is_valid_and_checks_sdk(self):
         source = (PORT / "detect.py").read_text(encoding="utf-8")
