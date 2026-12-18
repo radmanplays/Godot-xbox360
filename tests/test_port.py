@@ -56,6 +56,26 @@ void IP_Unix::get_local_interfaces(Map<String, Interface_Info> *r_interfaces) co
 }
 """, encoding="utf-8")
 
+
+def write_mock_filesystem_sources(source):
+    (source / "drivers/unix/file_access_unix.cpp").write_text(
+        '#include "file_access_unix.h"\n'
+        'Error FileAccessUnix::_open(const String &p_path, int p_mode_flags) {\n'
+        '\tif (is_backup_save_enabled() && (p_mode_flags & WRITE) && !(p_mode_flags & READ)) {\n'
+        '\t\tsave_path = path;\n'
+        '\t\tpath = path + ".tmp";\n'
+        '\t}\n'
+        '}\n',
+        encoding="utf-8",
+    )
+    (source / "drivers/unix/dir_access_unix.cpp").write_text(
+        'Error DirAccessUnix::create_link(String p_source, String p_target) {\n'
+        '\treturn symlink(p_source.utf8().get_data(), p_target.utf8().get_data()) == 0 ? OK : FAILED;\n'
+        '}\n'
+        'uint64_t DirAccessUnix::get_space_left() { return 0; }\n',
+        encoding="utf-8",
+    )
+
 class PortTests(unittest.TestCase):
     def test_front_buffer_upload_swaps_argb_for_ppc_scanout(self):
         helper = (PORT / "software_canvas.h").read_text(encoding="utf-8")
@@ -176,23 +196,7 @@ class PortTests(unittest.TestCase):
                 'Error OS_Unix::set_cwd(const String &p_cwd) {\n',
                 encoding="utf-8",
             )
-            (source / "drivers/unix/file_access_unix.cpp").write_text(
-                '#include "file_access_unix.h"\\n'
-                'Error FileAccessUnix::_open(const String &p_path, int p_mode_flags) {\\n'
-                '\\tif (is_backup_save_enabled() && (p_mode_flags & WRITE) && !(p_mode_flags & READ)) {\\n'
-                '\\t\\tsave_path = path;\\n'
-                '\\t\\tpath = path + ".tmp";\\n'
-                '\\t}\\n'
-                '}\\n',
-                encoding="utf-8",
-            )
-            (source / "drivers/unix/dir_access_unix.cpp").write_text(
-                'Error DirAccessUnix::create_link(String p_source, String p_target) {\\n'
-                '\\treturn symlink(p_source.utf8().get_data(), p_target.utf8().get_data()) == 0 ? OK : FAILED;\\n'
-                '}\\n'
-                'uint64_t DirAccessUnix::get_space_left() { return 0; }\\n',
-                encoding="utf-8",
-            )
+            write_mock_filesystem_sources(source)
             subprocess.check_call(["python3", str(patcher), str(source)])
             drivers_scsub = (source / "drivers/SCsub").read_text(encoding="utf-8")
             unix_scsub = (source / "drivers/unix/SCsub").read_text(encoding="utf-8")
@@ -603,6 +607,7 @@ class PortTests(unittest.TestCase):
             (source / "drivers/unix/SCsub").write_text('Import("env")\nenv.add_source_files(env.drivers_sources, "*.cpp")\n', encoding="utf-8")
             (source / "drivers/unix/os_unix.cpp").write_text('#include <dlfcn.h>\nvoid OS_Unix::initialize_debugging() {\n\tsigaction(SIGINT, nullptr, nullptr);\n}\nint OS_Unix::unix_initialize_audio(int p_audio_driver) {\n\treturn 0;\n}\nvoid OS_Unix::finalize_core() {\n\tNetSocketPosix::cleanup();\n}\nError OS_Unix::execute(const String &p_path, const List<String> &p_arguments, bool p_blocking, ProcessID *r_child_id, String *r_pipe, int *r_exitcode, bool read_stderr, Mutex *p_pipe_mutex, bool p_open_console) {\n\tfork();\n\treturn OK;\n}\nError OS_Unix::kill(const ProcessID &p_pid) {\n\t::kill(p_pid, SIGKILL);\n\treturn OK;\n}\nint OS_Unix::get_process_id() const {\n\treturn getpid();\n}\nbool OS_Unix::is_process_running(const ProcessID &p_pid) const {\n\twaitpid(p_pid, nullptr, WNOHANG);\n\treturn true;\n}\nbool OS_Unix::has_environment(const String &p_var) const {\n\treturn true;\n}\nError OS_Unix::open_dynamic_library(const String p_path, void *&p_library_handle, bool p_also_set_library_path) {\n\tString path = p_path;\n\treturn OK;\n}\nError OS_Unix::close_dynamic_library(void *p_library_handle) {\n\treturn OK;\n}\nError OS_Unix::get_dynamic_library_symbol_handle(void *p_library_handle, const String p_name, void *&p_symbol_handle, bool p_optional) {\n\treturn OK;\n}\nError OS_Unix::set_cwd(const String &p_cwd) {\n', encoding="utf-8")
             write_mock_network_sources(source)
+            write_mock_filesystem_sources(source)
             (source / "SConstruct").write_text("# mock\n", encoding="utf-8")
             (source / "version.py").write_text("major = 3\nminor = 5\npatch = 3\n", encoding="utf-8")
             subprocess.check_call(["bash", str(ROOT / "scripts/install_godot_port.sh")], env={
