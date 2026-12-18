@@ -104,13 +104,22 @@ class PortTests(unittest.TestCase):
             self.assertIn("#ifdef XBOX360_ENABLED", os_unix)
             self.assertIn("#ifndef NO_NETWORK", os_unix)
             self.assertIn("p_library_handle = nullptr;", os_unix)
-            self.assertIn("// Xbox titles have no POSIX signal delivery.", os_unix)
-            xbox_branch = os_unix.split("#ifdef XBOX360_ENABLED", 1)[1].split("#else", 1)[0]
-            self.assertIn("return ERR_UNAVAILABLE;", xbox_branch)
-            self.assertIn("return false;", xbox_branch)
-            self.assertNotIn("fork();", xbox_branch)
-            self.assertNotIn("sigaction(SIGINT", xbox_branch)
-            self.assertNotIn("waitpid(", xbox_branch)
+            debug_block = os_unix.split("void OS_Unix::initialize_debugging()", 1)[1].split("int OS_Unix::unix_initialize_audio", 1)[0]
+            debug_xbox = debug_block.split("#ifdef XBOX360_ENABLED", 1)[1].split("#else", 1)[0]
+            self.assertIn("// Xbox titles have no POSIX signal delivery.", debug_xbox)
+            self.assertNotIn("sigaction(SIGINT", debug_xbox)
+            execute_block = os_unix.split("Error OS_Unix::execute(", 1)[1].split("Error OS_Unix::kill(", 1)[0]
+            execute_xbox = execute_block.split("#ifdef XBOX360_ENABLED", 1)[1].split("#else", 1)[0]
+            self.assertIn("return ERR_UNAVAILABLE;", execute_xbox)
+            self.assertNotIn("fork();", execute_xbox)
+            kill_block = os_unix.split("Error OS_Unix::kill(", 1)[1].split("int OS_Unix::get_process_id()", 1)[0]
+            kill_xbox = kill_block.split("#ifdef XBOX360_ENABLED", 1)[1].split("#else", 1)[0]
+            self.assertIn("return ERR_UNAVAILABLE;", kill_xbox)
+            self.assertNotIn("::kill(", kill_xbox)
+            running_block = os_unix.split("bool OS_Unix::is_process_running(", 1)[1].split("bool OS_Unix::has_environment(", 1)[0]
+            running_xbox = running_block.split("#ifdef XBOX360_ENABLED", 1)[1].split("#else", 1)[0]
+            self.assertIn("return false;", running_xbox)
+            self.assertNotIn("waitpid(", running_xbox)
             subprocess.check_call(["python3", str(patcher), str(source)])
             self.assertEqual(os_unix, (source / "drivers/unix/os_unix.cpp").read_text(encoding="utf-8"))
 
@@ -403,7 +412,7 @@ class PortTests(unittest.TestCase):
                 encoding="utf-8",
             )
             (source / "drivers/unix/SCsub").write_text('Import("env")\nenv.add_source_files(env.drivers_sources, "*.cpp")\n', encoding="utf-8")
-            (source / "drivers/unix/os_unix.cpp").write_text('#include <dlfcn.h>\nvoid OS_Unix::finalize_core() {\n\tNetSocketPosix::cleanup();\n}\nError OS_Unix::open_dynamic_library(const String p_path, void *&p_library_handle, bool p_also_set_library_path) {\n\tString path = p_path;\n\treturn OK;\n}\nError OS_Unix::close_dynamic_library(void *p_library_handle) {\n\treturn OK;\n}\nError OS_Unix::get_dynamic_library_symbol_handle(void *p_library_handle, const String p_name, void *&p_symbol_handle, bool p_optional) {\n\treturn OK;\n}\nError OS_Unix::set_cwd(const String &p_cwd) {\n', encoding="utf-8")
+            (source / "drivers/unix/os_unix.cpp").write_text('#include <dlfcn.h>\nvoid OS_Unix::initialize_debugging() {\n\tsigaction(SIGINT, nullptr, nullptr);\n}\nint OS_Unix::unix_initialize_audio(int p_audio_driver) {\n\treturn 0;\n}\nvoid OS_Unix::finalize_core() {\n\tNetSocketPosix::cleanup();\n}\nError OS_Unix::execute(const String &p_path, const List<String> &p_arguments, bool p_blocking, ProcessID *r_child_id, String *r_pipe, int *r_exitcode, bool read_stderr, Mutex *p_pipe_mutex, bool p_open_console) {\n\tfork();\n\treturn OK;\n}\nError OS_Unix::kill(const ProcessID &p_pid) {\n\t::kill(p_pid, SIGKILL);\n\treturn OK;\n}\nint OS_Unix::get_process_id() const {\n\treturn getpid();\n}\nbool OS_Unix::is_process_running(const ProcessID &p_pid) const {\n\twaitpid(p_pid, nullptr, WNOHANG);\n\treturn true;\n}\nbool OS_Unix::has_environment(const String &p_var) const {\n\treturn true;\n}\nError OS_Unix::open_dynamic_library(const String p_path, void *&p_library_handle, bool p_also_set_library_path) {\n\tString path = p_path;\n\treturn OK;\n}\nError OS_Unix::close_dynamic_library(void *p_library_handle) {\n\treturn OK;\n}\nError OS_Unix::get_dynamic_library_symbol_handle(void *p_library_handle, const String p_name, void *&p_symbol_handle, bool p_optional) {\n\treturn OK;\n}\nError OS_Unix::set_cwd(const String &p_cwd) {\n', encoding="utf-8")
             (source / "SConstruct").write_text("# mock\n", encoding="utf-8")
             (source / "version.py").write_text("major = 3\nminor = 5\npatch = 3\n", encoding="utf-8")
             subprocess.check_call(["bash", str(ROOT / "scripts/install_godot_port.sh")], env={
