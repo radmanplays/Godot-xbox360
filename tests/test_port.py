@@ -720,6 +720,18 @@ class PortTests(unittest.TestCase):
             subprocess.check_call([str(binary)])
 
 
+    def test_save_lifecycle_helpers(self):
+        helper = PORT / "save_lifecycle_helpers.h"
+        self.assertTrue(helper.is_file())
+        with tempfile.TemporaryDirectory() as temp_dir:
+            binary = Path(temp_dir) / "save_lifecycle_helpers_test"
+            subprocess.check_call([
+                "c++", "-std=c++11", "-Wall", "-Wextra", "-Werror",
+                "-I", str(PORT), str(ROOT / "tests/test_save_lifecycle_helpers.cpp"),
+                "-o", str(binary),
+            ])
+            subprocess.check_call([str(binary)])
+
     def test_fatx_path_helpers(self):
         helper = PORT / "fatx_path_helpers.h"
         self.assertTrue(helper.is_file())
