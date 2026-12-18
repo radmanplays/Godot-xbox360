@@ -496,6 +496,16 @@ class PortTests(unittest.TestCase):
         self.assertIn("export/export.cpp", "platform/xbox360/export/export.cpp")
 
 
+    def test_viewport_renderer_implements_independent_targets(self):
+        header = (PORT / "rasterizer_xbox360.h").read_text(encoding="utf-8")
+        source = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
+        self.assertIn("struct RenderTargetData", header)
+        self.assertIn("virtual RID render_target_create()", header)
+        self.assertIn("render_target_update_texture", source)
+        self.assertIn("configure_current_render_target", source)
+        self.assertIn("xbox360_argb_source_over", source)
+        self.assertNotIn("(void)p_render_target;\n}", source[source.index("void RasterizerXbox360::set_current_render_target"):source.index("void RasterizerXbox360::clear_render_target")])
+
     def test_viewport_helpers(self):
         helper = PORT / "viewport_helpers.h"
         self.assertTrue(helper.is_file())
