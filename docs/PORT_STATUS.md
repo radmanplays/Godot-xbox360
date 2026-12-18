@@ -71,7 +71,7 @@ The overlay includes `platform/xbox360/export/export.cpp`, a native `EditorExpor
 
 The runtime now derives the sidecar path from XAM's loaded image path, replacing the XEX extension with `.pck`. This matches Godot's standard exporter output even when the user chooses a project-specific XEX filename. The bounded path conversion is covered by C++ host tests.
 
-This is exporter implementation in the overlay, not yet a complete export-template distribution: a host Godot editor build must compile and register the class, the template files must be built and installed/configured, and an end-to-end editor export must verify that the generated XEX/PCK pair works in the title. `scripts/export_and_package.sh` remains as a legacy helper for users exporting a PCK from an existing desktop preset and manually pairing it with a runtime XEX.
+The pinned host-editor CI build compiled `platform/xbox360/export/export.cpp` and generated `register_exporters.gen.cpp` with the Xbox 360 registration call. Its first verification step used an incorrect expected binary filename (`godot.x11.tools.64`; SCons produced `godot.x11.opt.tools.64`), so the workflow failed after compilation. The corrected workflow now checks the actual binary and symbol, then runs `scripts/validate_editor_export.sh` with mock debug/release XEX templates and checks for matching sidecar PCK output. That end-to-end smoke test is added but still needs a green CI run. The separate debug/release target templates and a bundled custom-editor distribution are not yet produced by CI. `scripts/export_and_package.sh` remains as a legacy manual helper until the native exporter workflow is fully established.
 
 ## xsdk Unix compatibility patch
 
@@ -81,16 +81,17 @@ This is exporter implementation in the overlay, not yet a complete export-templa
 
 `.github/workflows/powerpc-build.yml` builds pinned xsdk commit `9e6de98f6b5d737bce0fecd2864edae94bdd2637` and Godot commit `6c814135b69d4e703956bacc2073b4b179ff5a00`. The 18 December 2026 run completed the PowerPC toolchain build, xsdk runtime build, Godot cross-build, ELF link, `elf2xex.py` packaging and artifact upload successfully. The generated `godot-xbox360-xex` artifact is 13,137,471 bytes (ZIP archive), artifact ID `17214008079`, and expires 25 December 2026. This proves reproducible target compilation and XEX packaging on the CI runner; it does not prove title startup or runtime feature correctness on console.
 
-## Remaining blockers
+## Remaining code and CI work
 
-1. Complete a clean Godot 3.5.3 cross-build with the real `powerpc-xsdk-elf` toolchain. The current CI run must complete the engine compile and XEX packaging successfully; then address any remaining compiler, libc, threading or linker errors reported by that run.
-2. Run the generated XEX on an Xbox 360 or compatible test environment and inspect the SDK log.
-3. Validate texture channel order, image format conversion, screen orientation, frame pacing, alpha blending and memory use on real hardware.
-4. Verify `game:` filesystem semantics and whether the default sidecar PCK path resolves correctly in the title's actual launch location.
-5. Implement independent viewport/render-target surfaces and resource texture updates; improve transparent sorting beyond average-depth triangles, then expand texture filtering/material features and optional Xenos acceleration.
-6. Mount per-user XAM save packages and map `user://` to persistent storage.
-7. Verify audio channel order/latency/underruns and controller reconnect/vibration.
-8. Add an `EditorExportPlatform` implementation and export-template packaging to make this a selectable editor export target.
+1. Complete the corrected host-editor exporter workflow and make the debug/release mock-template export smoke test pass.
+2. Add repeatable CI jobs that cross-build distinct debug and release XEX templates, retain their artifacts and verify their metadata/filenames.
+3. Produce a custom host-editor bundle with the Xbox 360 exporter built in and matching templates included/configured; keep template archive installation optional.
+4. Implement persistent per-title storage and map Godot `user://` to it; complete path normalization and directory/file semantics.
+5. Define the supported networking API surface and implement the selected Xbox services or disable unsupported APIs explicitly.
+6. Complete controller reconnection, vibration mapping, input normalization and audio queue lifecycle/format handling.
+7. Expand 2D and 3D rendering coverage: Viewports/render targets, CanvasItem commands, texture filtering, materials, shader handling, transparency, skeletons, particles, shadows and environment effects.
+8. Add automated compatibility fixtures for import, resource filtering, script export modes, preset persistence and representative 2D/3D projects.
+9. Add a feature-compatibility matrix, CI patch/idempotence checks, host performance/memory regression tests and release artifact manifests.
 
 ## Validation performed here
 
@@ -104,4 +105,4 @@ This is exporter implementation in the overlay, not yet a complete export-templa
 
 A separate host-only 1280×720 perspective-textured-quad microbenchmark is included at `tests/bench_software_3d.cpp`; on the host used for this package, the earlier 0.5.0 rasterizer measured about 30–31 FPS and the optimized 0.5.1 rasterizer about 48–55 FPS on that synthetic test (about 40% lower frame time). These figures are not a Godot frame rate and must not be interpreted as Xbox 360 performance.
 
-Not performed: emulator execution or physical-console testing. The CI workflow has completed the pinned PowerPC cross-build and XEX generation successfully; no console or emulator test is available in this environment.
+The pinned PowerPC cross-build and XEX packaging have completed successfully in GitHub Actions. The editor exporter source also compiles in the host-editor build; the corrected export smoke test is awaiting its CI result.
