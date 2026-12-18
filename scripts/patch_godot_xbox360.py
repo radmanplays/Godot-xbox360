@@ -130,6 +130,11 @@ else:
     )
     replace_once(
         net_socket,
+        "#include <netinet/tcp.h>",
+        "#include <netinet/tcp.h>\n#ifdef XBOX360_ENABLED\n#ifndef SO_REUSEPORT\n#define SO_REUSEPORT SO_REUSEADDR\n#endif\n#endif"
+    )
+    replace_once(
+        net_socket,
         "#define SOCK_IOCTL ioctl",
         "#ifndef XBOX360_ENABLED\n#define SOCK_IOCTL ioctl\n#else\n#define SOCK_IOCTL(...) (-1)\n#endif"
     )
