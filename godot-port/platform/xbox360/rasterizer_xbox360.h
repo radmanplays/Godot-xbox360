@@ -62,6 +62,7 @@ class RasterizerStorageXbox360 : public RasterizerStorageDummy {
     };
     struct TextureRevision {
         RID texture;
+        RID render_target;
         uint32_t revision;
         TextureRevision() : revision(1) {}
     };

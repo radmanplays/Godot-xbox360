@@ -8,6 +8,7 @@
 /**************************************************************************/
 
 #include "rasterizer_xbox360.h"
+#include "nine_patch_helpers.h"
 #include "viewport_helpers.h"
 
 #include "core/print_string.h"
@@ -205,6 +206,80 @@ static void draw_textured_quad(Xbox360SoftwareCanvas &canvas, const Transform2D 
     canvas.fill_textured_triangle(a, c, d, uv0, uv2, uv3, rgba, image_width, image_height,
             packed_modulate, tile);
 }
+
+static void draw_nine_patch(Xbox360SoftwareCanvas &canvas, const Transform2D &transform,
+        const Rect2 &rect, const Rect2 &requested_source, const float margins[4],
+        int axis_x, int axis_y, bool draw_center, const Color &modulate,
+        const uint8_t *rgba, int image_width, int image_height) {
+    if (!rgba || image_width <= 0 || image_height <= 0 ||
+            !(rect.size.x > 0.0f) || !(rect.size.y > 0.0f)) return;
+
+    Rect2 source = requested_source;
+    if (source.size.x == 0.0f && source.size.y == 0.0f) {
+        source = Rect2(0, 0, (float)image_width, (float)image_height);
+    }
+    if (!(source.size.x > 0.0f) || !(source.size.y > 0.0f)) return;
+
+    /* A 4096-pixel render target cannot need more than this many one-pixel
+     * center tiles on either axis. Reject pathological sub-pixel source spans
+     * instead of allowing an unbounded allocation or draw loop. */
+    const int max_segments = 4098;
+    Xbox360NinePatchAxisSegment *x_segments =
+            memnew_arr(Xbox360NinePatchAxisSegment, max_segments);
+    Xbox360NinePatchAxisSegment *y_segments =
+            memnew_arr(Xbox360NinePatchAxisSegment, max_segments);
+    if (!x_segments || !y_segments) {
+        if (x_segments) memdelete_arr(x_segments);
+        if (y_segments) memdelete_arr(y_segments);
+        return;
+    }
+
+    const int x_count = xbox360_nine_patch_build_axis(rect.size.x, source.size.x,
+            margins[0], margins[2], axis_x, x_segments, max_segments);
+    const int y_count = xbox360_nine_patch_build_axis(rect.size.y, source.size.y,
+            margins[1], margins[3], axis_y, y_segments, max_segments);
+    if (x_count <= 0 || y_count <= 0) {
+        memdelete_arr(x_segments);
+        memdelete_arr(y_segments);
+        return;
+    }
+
+    for (int y = 0; y < y_count; ++y) {
+        for (int x = 0; x < x_count; ++x) {
+            if (!draw_center &&
+                    x_segments[x].band == XBOX360_NINE_PATCH_CENTER &&
+                    y_segments[y].band == XBOX360_NINE_PATCH_CENTER) {
+                continue;
+            }
+
+            const float destination_width = x_segments[x].destination_end -
+                    x_segments[x].destination_begin;
+            const float destination_height = y_segments[y].destination_end -
+                    y_segments[y].destination_begin;
+            const float source_width = x_segments[x].source_end -
+                    x_segments[x].source_begin;
+            const float source_height = y_segments[y].source_end -
+                    y_segments[y].source_begin;
+            if (!(destination_width > 0.0f) || !(destination_height > 0.0f) ||
+                    !(source_width > 0.0f) || !(source_height > 0.0f)) continue;
+
+            const Rect2 destination(
+                    rect.position.x + x_segments[x].destination_begin,
+                    rect.position.y + y_segments[y].destination_begin,
+                    destination_width, destination_height);
+            const Rect2 source_patch(
+                    source.position.x + x_segments[x].source_begin,
+                    source.position.y + y_segments[y].source_begin,
+                    source_width, source_height);
+            draw_textured_quad(canvas, transform, destination, source_patch,
+                    RasterizerCanvas::CANVAS_RECT_REGION, modulate,
+                    rgba, image_width, image_height);
+        }
+    }
+
+    memdelete_arr(x_segments);
+    memdelete_arr(y_segments);
+}
 }
 
 RasterizerCanvasXbox360::TextureCacheEntry *RasterizerCanvasXbox360::get_texture_cache(RID texture) {
@@ -325,6 +400,20 @@ void RasterizerCanvasXbox360::canvas_render_items(Item *item, int p_z, const Col
                         }
                     } else {
                         draw_quad(canvas, item_transform, rect->rect, color_to_argb(modulate));
+                    }
+                } break;
+
+                case Command::TYPE_NINEPATCH: {
+                    Item::CommandNinePatch *patch = static_cast<Item::CommandNinePatch *>(base);
+                    TextureCacheEntry *texture = patch->texture.is_valid() ?
+                            get_texture_cache(patch->texture) : NULL;
+                    if (texture) {
+                        PoolVector<uint8_t>::Read pixels = texture->rgba.read();
+                        const Color modulate = item_modulate * patch->color;
+                        draw_nine_patch(canvas, item_transform, patch->rect, patch->source,
+                                patch->margin, (int)patch->axis_x, (int)patch->axis_y,
+                                patch->draw_center, modulate, pixels.ptr(),
+                                texture->width, texture->height);
                     }
                 } break;
 
@@ -599,7 +688,14 @@ RID RasterizerStorageXbox360::render_target_create() {
         return RID();
     }
     texture_allocate(target->texture, 1, 1, 1, Image::FORMAT_RGBA8);
-    return render_target_owner.make_rid(target);
+    const RID render_target = render_target_owner.make_rid(target);
+    for (int i = 0; i < texture_revisions.size(); ++i) {
+        if (texture_revisions[i].texture == target->texture) {
+            texture_revisions.write[i].render_target = render_target;
+            break;
+        }
+    }
+    return render_target;
 }
 
 void RasterizerStorageXbox360::render_target_set_position(RID p_render_target, int p_x, int p_y) {
@@ -762,7 +858,16 @@ void RasterizerStorageXbox360::bump_texture_revision(RID p_texture) {
 
 uint32_t RasterizerStorageXbox360::texture_get_revision(RID p_texture) const {
     for (int i = 0; i < texture_revisions.size(); ++i) {
-        if (texture_revisions[i].texture == p_texture) return texture_revisions[i].revision;
+        if (texture_revisions[i].texture != p_texture) continue;
+        /* VisualServerViewport uses this flag to decide whether an on-demand
+         * ViewportTexture needs a new frame. Mark the owning target whenever
+         * its backing texture is sampled by the canvas or scene cache. */
+        const RID render_target = texture_revisions[i].render_target;
+        if (render_target.is_valid()) {
+            RenderTargetData *target = render_target_owner.getornull(render_target);
+            if (target) target->used = true;
+        }
+        return texture_revisions[i].revision;
     }
     return 0;
 }

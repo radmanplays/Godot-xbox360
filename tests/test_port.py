@@ -607,6 +607,8 @@ class PortTests(unittest.TestCase):
         self.assertIn("render_target_update_texture", source)
         self.assertIn("configure_current_render_target", source)
         self.assertIn("xbox360_argb_source_over", source)
+        self.assertIn("texture_revisions[i].render_target", source)
+        self.assertIn("target->used = true;", source)
         self.assertNotIn("(void)p_render_target;\n}", source[source.index("void RasterizerXbox360::set_current_render_target"):source.index("void RasterizerXbox360::clear_render_target")])
 
     def test_viewport_helpers(self):
@@ -617,6 +619,25 @@ class PortTests(unittest.TestCase):
             subprocess.check_call([
                 "c++", "-std=c++11", "-Wall", "-Wextra", "-Werror",
                 "-I", str(PORT), str(ROOT / "tests/test_viewport_helpers.cpp"),
+                "-o", str(binary),
+            ])
+            subprocess.check_call([str(binary)])
+
+
+    def test_nine_patch_canvas_command_is_implemented(self):
+        renderer = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
+        self.assertIn("case Command::TYPE_NINEPATCH", renderer)
+        self.assertIn("draw_nine_patch(canvas", renderer)
+        self.assertIn("XBOX360_NINE_PATCH_TILE_FIT", (PORT / "nine_patch_helpers.h").read_text(encoding="utf-8"))
+
+    def test_nine_patch_helpers(self):
+        helper = PORT / "nine_patch_helpers.h"
+        self.assertTrue(helper.is_file())
+        with tempfile.TemporaryDirectory() as temp_dir:
+            binary = Path(temp_dir) / "nine_patch_helpers_test"
+            subprocess.check_call([
+                "c++", "-std=c++11", "-Wall", "-Wextra", "-Werror",
+                "-I", str(PORT), str(ROOT / "tests/test_nine_patch_helpers.cpp"),
                 "-o", str(binary),
             ])
             subprocess.check_call([str(binary)])

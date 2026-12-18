@@ -19,7 +19,7 @@ Implemented in source:
 - Lines and filled circles.
 - Godot-triangulated polygons and indexed or sequential triangle-array commands, plus triangle-strip polyline fills.
 - Per-vertex colour interpolation for supported triangle commands and gradient line segments.
-- Textured rectangles and textured primitive/polygon triangles using CPU nearest-neighbor sampling from Godot image data, including basic region, flip and tiled-rectangle flags.
+- Textured rectangles, nine-patches (stretch/tile/tile-fit per axis, optional center omission) and textured primitive/polygon triangles using CPU nearest-neighbor sampling from Godot image data, including basic region, flip and tiled-rectangle flags.
 - Image-backed public texture dimensions for 2D texture resources, despite reusing Godot's dummy storage implementation for the underlying CPU image retention.
 - Basic clip rectangles and straight-alpha source-over blending.
 - Unindexed triangle-array commands consume sequential vertex triples; Godot-triangulated polygons consume their index list.
@@ -47,9 +47,9 @@ Implemented in source:
 - Custom spatial shaders, shader uniforms, normal maps, specular/metallic/roughness workflows, emission, UV2/lightmaps, triplanar/detail textures, texture mipmaps or bilinear/anisotropic filtering.
 - Skeletal deformation, blend shapes, multimeshes, particles, immediate geometry, LOD and proper material-overlay/next-pass rendering.
 - Exact transparent-object sorting for intersecting/cyclic geometry, per-object sorting semantics, and alpha-scissor modes. The current back-to-front average-depth triangle sort is only an approximation.
-- Independent viewport/render-target surfaces and ViewportTexture support; all render calls still target the single main software framebuffer.
+- Advanced render-target behavior remains unsupported: external XR textures, depth texture export, MSAA/FXAA/debanding/sharpening and some update/flag semantics. Independent software color/depth targets, backing ViewportTextures, on-demand-use tracking and screen compositing are implemented in source.
 - High polygon throughput and hardware performance profiling; the CPU path is intended for simple scenes and bring-up only. Vertex transforms are cached per used vertex and converted textures are cached with a memory budget, but there are no Xbox 360 frame-time measurements.
-- CanvasItem material shaders, advanced blend modes, nine-patches, meshes, multimeshes, particles, screen-copy effects, all texture flags and all filter modes.
+- CanvasItem material shaders, advanced blend modes, mesh/multimesh/particle commands, screen-copy effects, all texture flags and all filter modes.
 - Arbitrary polygon triangulation inside this renderer, per-vertex colour interpolation on every CanvasItem command, and every texture sampling/wrap/filter mode.
 - Host-editor build and end-to-end validation of the new native Xbox 360 `EditorExportPlatform`; its source is now present and auto-discovered by Godot's SCons exporter scan.
 

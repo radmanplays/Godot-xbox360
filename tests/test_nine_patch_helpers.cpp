@@ -1,0 +1,60 @@
+#include "nine_patch_helpers.h"
+#include <assert.h>
+#include <math.h>
+
+int main() {
+    Xbox360NinePatchAxisSegment segments[16];
+
+    int count = xbox360_nine_patch_build_axis(
+            180.0f, 100.0f, 10.0f, 10.0f,
+            XBOX360_NINE_PATCH_STRETCH, segments, 16);
+    assert(count == 3);
+    assert(segments[0].band == XBOX360_NINE_PATCH_LEFT);
+    assert(segments[0].destination_begin == 0.0f && segments[0].destination_end == 10.0f);
+    assert(segments[0].source_begin == 0.0f && segments[0].source_end == 10.0f);
+    assert(segments[1].band == XBOX360_NINE_PATCH_CENTER);
+    assert(segments[1].destination_begin == 10.0f && segments[1].destination_end == 170.0f);
+    assert(segments[1].source_begin == 10.0f && segments[1].source_end == 90.0f);
+    assert(segments[2].band == XBOX360_NINE_PATCH_RIGHT);
+    assert(segments[2].destination_begin == 170.0f && segments[2].destination_end == 180.0f);
+    assert(segments[2].source_begin == 90.0f && segments[2].source_end == 100.0f);
+
+    count = xbox360_nine_patch_build_axis(
+            190.0f, 100.0f, 10.0f, 10.0f,
+            XBOX360_NINE_PATCH_TILE, segments, 16);
+    assert(count == 5);
+    assert(segments[1].destination_end - segments[1].destination_begin == 80.0f);
+    assert(segments[1].source_begin == 10.0f && segments[1].source_end == 90.0f);
+    assert(segments[3].destination_end - segments[3].destination_begin == 10.0f);
+    assert(segments[3].source_begin == 10.0f && segments[3].source_end == 20.0f);
+
+    count = xbox360_nine_patch_build_axis(
+            190.0f, 100.0f, 10.0f, 10.0f,
+            XBOX360_NINE_PATCH_TILE_FIT, segments, 16);
+    assert(count == 4);
+    assert(fabsf((segments[1].destination_end - segments[1].destination_begin) - 85.0f) < 0.001f);
+    assert(segments[1].source_begin == 10.0f && segments[1].source_end == 90.0f);
+    assert(fabsf((segments[2].destination_end - segments[2].destination_begin) - 85.0f) < 0.001f);
+
+    count = xbox360_nine_patch_build_axis(
+            12.0f, 100.0f, 10.0f, 10.0f,
+            XBOX360_NINE_PATCH_STRETCH, segments, 16);
+    assert(count == 2);
+    assert(segments[0].destination_end == 10.0f);
+    assert(segments[1].destination_begin == 10.0f && segments[1].destination_end == 12.0f);
+    assert(segments[1].source_begin == 98.0f && segments[1].source_end == 100.0f);
+
+    assert(xbox360_nine_patch_build_axis(
+            100.0f, 100.0f, 10.0f, 10.0f,
+            XBOX360_NINE_PATCH_TILE, segments, 2) == -1);
+    assert(xbox360_nine_patch_build_axis(
+            NAN, 100.0f, 10.0f, 10.0f,
+            XBOX360_NINE_PATCH_STRETCH, segments, 16) == -1);
+    assert(xbox360_nine_patch_build_axis(
+            100.0f, 100.0f, 10.0f, 10.0f,
+            XBOX360_NINE_PATCH_TILE, 0, 16) == -1);
+    assert(xbox360_nine_patch_build_axis(
+            100.0f, 100.0f, -10.0f, 10.0f,
+            XBOX360_NINE_PATCH_STRETCH, segments, 16) == 3);
+    return 0;
+}
