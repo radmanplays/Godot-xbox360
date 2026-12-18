@@ -301,6 +301,7 @@ class PortTests(unittest.TestCase):
     def test_os_unix_compile_paths_are_enabled(self):
         detector = (PORT / "detect.py").read_text(encoding="utf-8")
         self.assertIn('"UNIX_ENABLED"', detector)
+        self.assertIn('"PTHREAD_NO_RENAME"', detector)
         self.assertIn('class OS_Xbox360 : public OS_Unix', (PORT / "os_xbox360.h").read_text(encoding="utf-8"))
 
     def test_audio_worker_is_stopped_by_audio_server_before_os_finalize(self):
