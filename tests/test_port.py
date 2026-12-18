@@ -729,6 +729,18 @@ class PortTests(unittest.TestCase):
             subprocess.check_call([str(binary)])
 
 
+    def test_audio_queue_helpers(self):
+        helper = PORT / "audio_queue_helpers.h"
+        self.assertTrue(helper.is_file())
+        with tempfile.TemporaryDirectory() as temp_dir:
+            binary = Path(temp_dir) / "audio_queue_helpers_test"
+            subprocess.check_call([
+                "c++", "-std=c++11", "-Wall", "-Wextra", "-Werror",
+                "-I", str(PORT), str(ROOT / "tests/test_audio_queue_helpers.cpp"),
+                "-o", str(binary),
+            ])
+            subprocess.check_call([str(binary)])
+
     def test_save_lifecycle_helpers(self):
         helper = PORT / "save_lifecycle_helpers.h"
         self.assertTrue(helper.is_file())
