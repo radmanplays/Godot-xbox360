@@ -43,7 +43,7 @@ Textured rectangles are sampled from Godot image data using a CPU nearest-neighb
 - Validate the bridged timer on hardware. The platform uses `KeQuerySystemTime` before renderer startup and the documented xsdk GPU clock afterwards, preserving the elapsed-time epoch; the XSDK clock's rate and monotonic behaviour still need target verification.
 - Mount per-user XAM save packages and map `user://` to persistent storage.
 - Validate channel layout, audio underruns, audio teardown and controller reconnect/vibration.
-- Implement the editor `EditorExportPlatform` and one-click XEX/PCK export preset.
+- Build a host Godot editor with the new exporter and validate preset creation, template selection, resource export and XEX/PCK output end to end.
 
 ## Build and test
 
