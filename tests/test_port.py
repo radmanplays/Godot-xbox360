@@ -755,6 +755,11 @@ class PortTests(unittest.TestCase):
             ])
             subprocess.check_call([str(binary)])
 
+    def test_xex_template_title_id_override_is_explicit(self):
+        source = (PORT / "SCsub").read_text(encoding="utf-8")
+        self.assertIn('title_id = os.environ.get("XBOX360_TITLE_ID", "474F4432")', source)
+        self.assertIn('"--title-id", shlex.quote(title_id)', source)
+
     def test_user_data_root_is_explicit_with_and_without_xam_save(self):
         helper = PORT / "user_data_path.h"
         self.assertTrue(helper.is_file())
