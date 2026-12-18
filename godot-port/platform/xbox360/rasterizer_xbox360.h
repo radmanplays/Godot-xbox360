@@ -345,9 +345,10 @@ class RasterizerCanvasXbox360 : public RasterizerCanvasDummy {
         int width;
         int height;
         bool repeat;
+        bool filter;
         PoolVector<uint8_t> rgba;
         TextureCacheEntry() : revision(0), last_used_frame(0), byte_size(0),
-                width(0), height(0), repeat(false) {}
+                width(0), height(0), repeat(false), filter(false) {}
     };
 
     Xbox360SoftwareCanvas canvas;

@@ -154,7 +154,7 @@ static float transformed_line_width(const Transform2D &transform,
 
 static void draw_textured_quad(Xbox360SoftwareCanvas &canvas, const Transform2D &transform,
         const Rect2 &rect, const Rect2 &source, uint8_t flags, const Color &modulate,
-        const uint8_t *rgba, int image_width, int image_height) {
+        const uint8_t *rgba, int image_width, int image_height, bool filter = false) {
     if (!rgba || image_width <= 0 || image_height <= 0) return;
 
     const bool region = (flags & RasterizerCanvas::CANVAS_RECT_REGION) != 0;
@@ -217,7 +217,7 @@ static void draw_textured_quad(Xbox360SoftwareCanvas &canvas, const Transform2D 
     const Xbox360Point d = transform_point(transform, points[3]);
     const uint32_t packed_modulate = color_to_argb(modulate);
     canvas.fill_textured_triangle(a, b, c, uv0, uv1, uv2, rgba, image_width, image_height,
-            packed_modulate, tile);
+            packed_modulate, tile, filter);
     canvas.fill_textured_triangle(a, c, d, uv0, uv2, uv3, rgba, image_width, image_height,
             packed_modulate, tile);
 }
@@ -225,7 +225,7 @@ static void draw_textured_quad(Xbox360SoftwareCanvas &canvas, const Transform2D 
 static void draw_nine_patch(Xbox360SoftwareCanvas &canvas, const Transform2D &transform,
         const Rect2 &rect, const Rect2 &requested_source, const float margins[4],
         int axis_x, int axis_y, bool draw_center, const Color &modulate,
-        const uint8_t *rgba, int image_width, int image_height) {
+        const uint8_t *rgba, int image_width, int image_height, bool filter) {
     if (!rgba || image_width <= 0 || image_height <= 0 ||
             !(rect.size.x > 0.0f) || !(rect.size.y > 0.0f)) return;
 
@@ -288,7 +288,7 @@ static void draw_nine_patch(Xbox360SoftwareCanvas &canvas, const Transform2D &tr
                     source_width, source_height);
             draw_textured_quad(canvas, transform, destination, source_patch,
                     RasterizerCanvas::CANVAS_RECT_REGION, modulate,
-                    rgba, image_width, image_height);
+                    rgba, image_width, image_height, filter);
         }
     }
 
@@ -330,6 +330,7 @@ RasterizerCanvasXbox360::TextureCacheEntry *RasterizerCanvasXbox360::get_texture
     entry.width = image->get_width();
     entry.height = image->get_height();
     entry.repeat = (platform_storage->texture_get_flags(texture) & VS::TEXTURE_FLAG_REPEAT) != 0;
+    entry.filter = (platform_storage->texture_get_flags(texture) & VS::TEXTURE_FLAG_FILTER) != 0;
     if (entry.width <= 0 || entry.height <= 0) return NULL;
     if ((size_t)entry.width > SIZE_MAX / (size_t)entry.height / 4) return NULL;
     const size_t required_bytes = (size_t)entry.width * (size_t)entry.height * 4;
@@ -434,7 +435,7 @@ void RasterizerCanvasXbox360::draw_mesh(RID p_mesh, const Transform2D &p_transfo
                         Xbox360Point(uv_read[ib].x, uv_read[ib].y),
                         Xbox360Point(uv_read[ic].x, uv_read[ic].y),
                         texture_pixels.ptr(), texture->width, texture->height,
-                        color_a, color_b, color_c, texture->repeat);
+                        color_a, color_b, color_c, texture->repeat, texture->filter);
             } else {
                 canvas.fill_colored_triangle(a, b, c, color_a, color_b, color_c);
             }
@@ -501,7 +502,7 @@ void RasterizerCanvasXbox360::canvas_render_items(Item *item, int p_z, const Col
                         if (texture) {
                             PoolVector<uint8_t>::Read pixels = texture->rgba.read();
                             draw_textured_quad(canvas, item_transform, rect->rect, rect->source, rect->flags,
-                                    modulate, pixels.ptr(), texture->width, texture->height);
+                                    modulate, pixels.ptr(), texture->width, texture->height, texture->filter);
                         }
                     } else {
                         draw_quad(canvas, item_transform, rect->rect, color_to_argb(modulate));
@@ -518,7 +519,7 @@ void RasterizerCanvasXbox360::canvas_render_items(Item *item, int p_z, const Col
                         draw_nine_patch(canvas, item_transform, patch->rect, patch->source,
                                 patch->margin, (int)patch->axis_x, (int)patch->axis_y,
                                 patch->draw_center, modulate, pixels.ptr(),
-                                texture->width, texture->height);
+                                texture->width, texture->height, texture->filter);
                     }
                 } break;
 
@@ -614,7 +615,7 @@ void RasterizerCanvasXbox360::canvas_render_items(Item *item, int p_z, const Col
                                     Xbox360Point(primitive->uvs[i].x, primitive->uvs[i].y),
                                     Xbox360Point(primitive->uvs[i + 1].x, primitive->uvs[i + 1].y),
                                     texture_pixels.ptr(), texture->width, texture->height,
-                                    color_a, color_b, color_c);
+                                    color_a, color_b, color_c, texture->repeat, texture->filter);
                         } else {
                             canvas.fill_colored_triangle(first, b, c, color_a, color_b, color_c);
                         }
@@ -654,7 +655,7 @@ void RasterizerCanvasXbox360::canvas_render_items(Item *item, int p_z, const Col
                                     Xbox360Point(polygon->uvs[b].x, polygon->uvs[b].y),
                                     Xbox360Point(polygon->uvs[c].x, polygon->uvs[c].y),
                                     texture_pixels.ptr(), texture->width, texture->height,
-                                    color_a, color_b, color_c);
+                                    color_a, color_b, color_c, texture->repeat, texture->filter);
                         } else {
                             canvas.fill_colored_triangle(pa, pb, pc, color_a, color_b, color_c);
                         }
