@@ -19,7 +19,7 @@ Implemented in source:
 - Lines and filled circles.
 - Godot-triangulated polygons and indexed or sequential triangle-array commands, plus triangle-strip polyline fills.
 - Per-vertex colour interpolation for supported triangle commands and gradient line segments.
-- Textured rectangles (including `CANVAS_RECT_CLIP_UV` source-region clamping), nine-patches (stretch/tile/tile-fit per axis, optional center omission) and textured primitive/polygon triangles using CPU nearest-neighbor sampling from Godot image data, including basic region, flip and tiled-rectangle flags.
+- Textured rectangles (including `CANVAS_RECT_CLIP_UV` source-region clamping), nine-patches (stretch/tile/tile-fit per axis, optional center omission) and textured primitive/polygon triangles using CPU nearest or bilinear sampling according to `TEXTURE_FLAG_FILTER`, including basic region, flip and tiled-rectangle flags.
 - Image-backed public texture dimensions for 2D texture resources, despite reusing Godot's dummy storage implementation for the underlying CPU image retention.
 - Basic clip rectangles and straight-alpha source-over blending.
 - Unindexed triangle-array commands consume sequential vertex triples; Godot-triangulated polygons consume their index list.
@@ -31,7 +31,7 @@ Implemented in source:
 - `MeshInstance` surfaces using indexed or unindexed triangles, triangle strips and triangle fans.
 - Godot 3.5 surface arrays for positions, normals, vertex colours, UV0 and indices; compressed mesh arrays are expanded by `VisualServer::mesh_surface_get_arrays` before rasterization.
 - Model/view transforms, inverse-transpose normal transforms, perspective/orthographic projection, near/far clipping, viewport clipping and a per-pixel z-buffer.
-- Perspective-correct interpolation for depth, vertex colour and UV; basic RGBA8 albedo sampling using nearest-neighbour CPU reads with repeat/clamp selection.
+- Perspective-correct interpolation for depth, vertex colour and UV; RGBA8 albedo sampling with nearest or bilinear CPU filtering according to `TEXTURE_FLAG_FILTER`, plus repeat/clamp selection for 3D material textures.
 - `SpatialMaterial` albedo colour and albedo texture parameters. Material resolution respects instance override, per-instance surface material and mesh-surface material precedence; converted RGBA8 images are cached across frames with texture-revision invalidation, 120-frame inactivity pruning and a 16 MiB LRU target per renderer; one active texture larger than the target may temporarily exceed it. Conversion operates on an image copy so the retained resource is not mutated.
 - Lazy per-surface caching of model/view positions, inverse-transpose normals and lit vertex colours for reused mesh indices, avoiding repeated per-triangle transform and lighting calculations.
 - Approximate transparent triangle sorting back-to-front after opaque geometry. Blended fragments retain depth testing against opaque geometry but do not write depth; sorting by average triangle depth is not sufficient for intersecting or cyclically overlapping transparent surfaces.
@@ -44,7 +44,7 @@ Implemented in source:
 
 - Xenos GPU-accelerated draws, shader translation or GLES; the 3D renderer is CPU-only.
 - Shadow maps, shadow receiving, reflection probes, GI probes, sky rendering, fog/post-processing, SSAO/SSR/DOF/glow and physical material response/PBR.
-- Custom spatial shaders, shader uniforms, normal maps, specular/metallic/roughness workflows, emission, UV2/lightmaps, triplanar/detail textures, texture mipmaps or bilinear/anisotropic filtering.
+- Custom spatial shaders, shader uniforms, normal maps, specular/metallic/roughness workflows, emission, UV2/lightmaps, triplanar/detail textures, texture mipmaps, anisotropic filtering and mirrored-repeat modes.
 - Skeletal deformation, blend shapes, particles, immediate geometry, LOD and proper material-overlay/next-pass rendering. MultiMesh storage and the 2D CanvasItem instancing path are present; physics interpolation and 3D CanvasItem MultiMesh drawing are not.
 - Exact transparent-object sorting for intersecting/cyclic geometry, per-object sorting semantics, and alpha-scissor modes. The current back-to-front average-depth triangle sort is only an approximation.
 - Advanced render-target behavior remains unsupported: external XR textures, depth texture export, MSAA/FXAA/debanding/sharpening and some update/flag semantics. Independent software color/depth targets, backing ViewportTextures, on-demand-use tracking and screen compositing are implemented in source.
