@@ -38,7 +38,7 @@ jobs:
             libx11-dev libxcursor-dev libxinerama-dev libxrandr-dev \
             libxrender-dev libxi-dev libxfixes-dev libxext-dev \
             libgl1-mesa-dev libglu1-mesa-dev libasound2-dev \
-            libpulse-dev libudev-dev
+            libpulse-dev libudev-dev xvfb
 
       - name: Fetch pinned Godot 3.5.3 source
         run: |
@@ -57,6 +57,14 @@ jobs:
           scons platform=x11 tools=yes target=release_debug -j"$JOBS"
 
       - name: Verify Xbox 360 exporter is linked into the editor
+        env:
+          GODOT_EDITOR: /tmp/godot-3.5.3/bin/godot.x11.opt.tools.64
         run: |
-          test -x "$GODOT_SOURCE/bin/godot.x11.tools.64"
-          "$GODOT_SOURCE/bin/godot.x11.tools.64" --version
+          test -x "$GODOT_EDITOR"
+          "$GODOT_EDITOR" --version
+          nm -C "$GODOT_EDITOR" | grep -F "register_xbox360_exporter()"
+
+      - name: Export a project through the Xbox 360 preset
+        env:
+          GODOT_EDITOR: /tmp/godot-3.5.3/bin/godot.x11.opt.tools.64
+        run: bash scripts/validate_editor_export.sh
