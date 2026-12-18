@@ -87,23 +87,29 @@ Primary references for this audit: pinned Godot `drivers/unix/file_access_unix.c
 
 ### 3.1 Godot's rendering pipeline
 
-Godot's VisualServer performs scene/viewport orchestration and builds render lists. The platform rasterizer consumes those lists. The current Xbox implementation has a single 1280×720 CPU framebuffer shared by CanvasItem and 3D rendering, with a CPU depth buffer for 3D. It is a useful reference implementation, but it does not yet satisfy the full storage/viewport contracts.
+Godot's VisualServer performs scene/viewport orchestration and builds render lists. The Xbox rasterizer consumes those lists. The renderer has a 1280×720 display framebuffer plus independent CPU color/depth allocations for software render targets; CanvasItem and 3D scene rendering are configured against the selected target. The screen and each Viewport target remain CPU-rendered and are published through xsdk texture upload/presentation, not through Xenos draws.
 
-The first structural rendering milestone is therefore **resource and target correctness**, not adding isolated drawing primitives:
-1. Complete storage resource ownership/versioning for textures, meshes, materials and render targets.
-2. Add independent viewport color/depth surfaces and route each viewport pass to its own target.
-3. Implement the common 2D and 3D command/material semantics against those resources.
-4. Only then add advanced effects or replace the CPU execution path with a hardware backend.
+The remaining structural work is resource parity and target-flag semantics rather than basic target creation:
+1. Extend texture, mesh and material resource behavior beyond the current dummy-storage-backed CPU subset.
+2. Complete depth texture export, external XR surfaces and all render-target flags.
+3. Cover update/clear modes and resize/lifetime edge cases with deterministic host images.
+4. Implement common 2D/3D semantics against those resources, then evaluate the Xenos backend for performance and feature coverage.
 
 ### 3.2 Viewports and render targets
 
-Godot 3.5 Viewports can own separate 2D/3D worlds, act as render targets, expose a ViewportTexture, control clear/update behavior and be composited by a ViewportContainer. The current renderer's single framebuffer cannot represent those semantics.
+Godot 3.5 Viewports can own separate 2D/3D worlds, act as render targets, expose a ViewportTexture, control clear/update behavior and be composited by a ViewportContainer. The Xbox rasterizer has independent software color/depth buffers per target and explicit target switching. It flushes the old target's color into its backing texture before switching, publishes a 3D scene pass before subsequent CanvasItem sampling, and composites target textures to the display framebuffer.
 
-**Implementation direction.**
-- Trace `VisualServerViewport` calls into `Rasterizer::begin_frame`, `set_current_render_target`, `clear_render_target`, `render_scene`, `render_canvas` and `blit_render_target_to_screen` in the pinned source.
-- Add per-render-target color/depth buffers and dimensions to Xbox storage; make target switching explicit and validate lifetime/reallocation.
-- Expose render-target textures through the storage API so `ViewportTexture` samples the correct target.
-- Cover clear modes (always, next frame, never), vertical flip, transparent background and target resize with host image tests.
+**Implemented target contract.**
+- Each software render target owns a color buffer and depth buffer, supports allocation/resize (bounded to 4096 per side and a 16 MiB combined color/depth limit), and publishes RGBA8 backing texture data.
+- `RENDER_TARGET_NO_SAMPLING` returns an invalid texture RID; merely selecting/rendering a target does not mark it as sampled.
+- `texture_get_revision()` marks the target used when the texture cache consumes the backing texture, allowing on-demand update tracking to follow sampling rather than viewport selection.
+- Target switching flushes the previous target; restore publishes a 3D pass before later canvas draws.
+- Transparent and vertical-flip target flags, clear behavior, on-demand-use tracking and screen compositing are implemented in source.
+
+**Remaining target gaps.**
+- Depth texture export is currently unavailable (returns 0); external XR surfaces are recorded but not rendered.
+- MSAA, FXAA, debanding and sharpen settings are no-ops.
+- Full render-target format/flag behavior and lifetime edge cases still need image-fixture coverage.
 
 ### 3.3 CanvasItem / 2D
 
