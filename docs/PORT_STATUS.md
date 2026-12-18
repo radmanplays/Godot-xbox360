@@ -7,6 +7,8 @@ The package has two related deliverables:
 1. `bootstrap/`: an xsdk-only title for checking GPU/display ownership, controller polling and frame presentation independently of Godot.
 2. `godot-port/platform/xbox360/`: a Godot 3.5.3 SCons platform overlay with the OS singleton, controller adapter, audio driver, restricted software 2D canvas renderer, a first CPU 3D scene renderer and ELF-to-XEX packaging hook.
 
+The OS layer now also mounts an XAM per-title content package as `save:` during `initialize_core()`, exposes `save:/` through `OS::get_user_data_dir()` so Godot's `user://` paths resolve into persistent storage, and flushes/unmounts the package during `finalize_core()`. It uses the no-profile XAM save identity when no user is signed in. If the mount fails, it logs the XAM status and retains the base OS user-data fallback; persistence is therefore conditional on a successful mount. This integration is in source and awaits the current PowerPC CI compile/link result.
+
 The Godot renderer is no longer a pure headless dummy path. `RasterizerXbox360` derives from `RasterizerDummy` for portions of storage and canvas plumbing, but replaces both the CanvasItem renderer and the scene renderer. `RasterizerCanvasXbox360` draws a subset of 2D commands; `RasterizerSceneXbox360` draws a subset of 3D mesh instances into the same 1280×720 CPU framebuffer with a CPU depth buffer. The framebuffer is converted to the PowerPC/Xenos front-buffer byte order, uploaded through xsdk and presented. This is not a Xenos-accelerated renderer.
 
 ## Renderer feature slice
@@ -59,7 +61,7 @@ This is enough to attempt simple 2D and basic 3D scenes, not enough to claim bro
 - `detect.py`: enables the graphical platform when xsdk and the PowerPC toolchain exist; configures the cross-compiler, enables Godot 3D code and avoids Godot's dedicated-server build define.
 - `SCsub`: builds the engine executable and packages an XEX using xsdk's `elf2xex.py`.
 - `godot_xbox360.cpp` and `sidecar_path.h`: Godot entry point and bounded derivation of the sidecar PCK path from XAM's loaded XEX image path.
-- `os_xbox360.*`: OS singleton layered on `OS_Unix` core services, system/GPU tick bridging, XAM time-zone offset, controller event translation and main loop.
+- `os_xbox360.*`: OS singleton layered on `OS_Unix` core services, XAM content-save lifecycle for `user://`, system/GPU tick bridging, XAM time-zone offset, controller event translation and main loop.
 - `timer_helpers.h`: overflow-safe conversion from the xsdk GPU clock's documented rate to microseconds and testable Windows/XAM time-zone bias conversion.
 - `audio_driver_xsdk.*`: asynchronous 48 kHz audio output using xsdk's audio queue.
 - `audio_frame_converter.h`: unit-testable Q31-to-planar-float and controller-axis conversion.
@@ -81,17 +83,22 @@ The pinned host-editor CI build compiled `platform/xbox360/export/export.cpp` an
 
 `.github/workflows/powerpc-build.yml` builds pinned xsdk commit `9e6de98f6b5d737bce0fecd2864edae94bdd2637` and Godot commit `6c814135b69d4e703956bacc2073b4b179ff5a00`. The 18 December 2026 run completed the PowerPC toolchain build, xsdk runtime build, Godot cross-build, ELF link, `elf2xex.py` packaging and artifact upload successfully. The generated `godot-xbox360-xex` artifact is 13,137,471 bytes (ZIP archive), artifact ID `17214008079`, and expires 25 December 2026. This proves reproducible target compilation and XEX packaging on the CI runner; it does not prove title startup or runtime feature correctness on console.
 
-## Remaining code and CI work
+## Remaining code and CI work — engine services and rendering first
 
-1. Complete the corrected host-editor exporter workflow and make the debug/release mock-template export smoke test pass.
-2. Add repeatable CI jobs that cross-build distinct debug and release XEX templates, retain their artifacts and verify their metadata/filenames.
-3. Produce a custom host-editor bundle with the Xbox 360 exporter built in and matching templates included/configured; keep template archive installation optional.
-4. Implement persistent per-title storage and map Godot `user://` to it; complete path normalization and directory/file semantics.
-5. Define the supported networking API surface and implement the selected Xbox services or disable unsupported APIs explicitly.
-6. Complete controller reconnection, vibration mapping, input normalization and audio queue lifecycle/format handling.
-7. Expand 2D and 3D rendering coverage: Viewports/render targets, CanvasItem commands, texture filtering, materials, shader handling, transparency, skeletons, particles, shadows and environment effects.
-8. Add automated compatibility fixtures for import, resource filtering, script export modes, preset persistence and representative 2D/3D projects.
-9. Add a feature-compatibility matrix, CI patch/idempotence checks, host performance/memory regression tests and release artifact manifests.
+1. Validate the new XAM `save:` mount, `user://` mapping and flush/unmount path in the pinned PowerPC build; add host-side lifecycle/path checks.
+2. Complete filesystem path/directory semantics against xsdk's POSIX/FATX capabilities.
+3. Re-enable the compatible Godot POSIX network sources, add required-symbol link probes and explicitly scope out IPv6/System Link gaps.
+4. Complete four-controller state/reconnect handling, vibration mapping, dead zones and input normalization.
+5. Complete audio channel mapping, queue/underrun accounting, restart behavior and deterministic worker shutdown.
+6. Add independent Viewport/render-target storage and ViewportTexture support, including resize and clear/update modes.
+7. Complete common CanvasItem command/material/filter/font behavior and add host reference-image fixtures.
+8. Expand 3D geometry/material/transparency support, then environment/shadow/probe effects; design the Xenos GPU backend and shader/resource lifecycle.
+9. Add a feature matrix, import/render fixtures, patch/idempotence checks and host memory/performance benchmarks.
+
+### Deferred until engine services and rendering are stable
+
+- Complete the host-editor export smoke test, debug/release template artifacts, editor bundle, title metadata and release packaging.
+- Verify preset persistence, filters, script export modes and custom template selection with export fixtures.
 
 ## Validation performed here
 
