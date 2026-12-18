@@ -2,6 +2,7 @@
 #define GODOT_XBOX360_SOFTWARE_CANVAS_H
 
 #include <stdint.h>
+#include <string.h>
 #include <stddef.h>
 #include <float.h>
 #include <math.h>
