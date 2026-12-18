@@ -4,12 +4,12 @@
 
 The platform overlay includes a Godot entry point, `OS_Xbox360`, Xbox controller input, xsdk audio output, a CPU software 2D CanvasItem renderer, a first CPU 3D mesh renderer, and SCons-to-XEX packaging. The 3D path supports indexed and unindexed triangles/strips/fans, a depth buffer, near/far clipping, perspective-correct interpolation, vertex colours/normals, basic albedo colours/textures and directional/omni/spot diffuse lights. The software renderer uploads its CPU framebuffer to xsdk's 720p display surface.
 
-This is a restricted compatibility slice, not a full Godot renderer. It does not provide GLES, Xenos-accelerated drawing, shader compilation, PBR materials, shadows, skeletal animation, multimeshes, particles, reflection/GI probes, independent viewport render targets, or all CanvasItem features. Transparency sorting and advanced texture filtering are limited. The pinned PowerPC toolchain build, Godot engine link and XEX packaging pass in GitHub Actions; the XEX has not yet been run on a console/emulator. An editor Export Platform/preset is also not included yet; this is not a complete graphical export template.
+This is a restricted compatibility slice, not a full Godot renderer. It does not provide GLES, Xenos-accelerated drawing, shader compilation, PBR materials, shadows, skeletal animation, multimeshes, particles, reflection/GI probes, independent viewport render targets, or all CanvasItem features. Transparency sorting and advanced texture filtering are limited. The pinned PowerPC toolchain build, Godot engine link and XEX packaging pass in GitHub Actions; the XEX has not yet been run on a console/emulator. A native Godot 3.5.3 editor Export Platform and Xbox 360 preset are now included in the overlay. It uses standard Godot export-template selection and emits an XEX plus a sidecar PCK; the editor-side exporter still needs a host-editor build and end-to-end export test.
 
 ## Contents
 
 - `bootstrap/`: standalone xsdk display/controller smoke-test title.
-- `godot-port/platform/xbox360/`: Godot 3.5 platform source overlay.
+- `godot-port/platform/xbox360/`: Godot 3.5 platform source overlay, including a native editor Export Platform.
 - `godot-demo/`: desktop reference project with 2D input and a rotating basic 3D scene.
 - `scripts/get_godot_source.sh`: clones the pinned Godot 3.5.3 source revision.
 - `scripts/run_host_tests.sh`: runs the host-side unit and structural test suite.
@@ -98,7 +98,7 @@ export XSDK_TOOLCHAIN="$HOME/xsdk-gcc"
 JOBS=4 bash scripts/build_godot_port.sh
 ```
 
-The output is `godot-3.5.3/bin/godot_xbox360.xex`. The pinned PowerPC build has completed successfully in GitHub Actions, including engine linking and `elf2xex.py` packaging. This verifies compilation/packaging, not startup, rendering, sound, input or filesystem behavior on hardware.
+The output is `godot-3.5.3/bin/godot_xbox360.xex`. The pinned PowerPC build has completed successfully in GitHub Actions, including engine linking and `elf2xex.py` packaging. The overlay also includes a native editor exporter that is automatically discovered by Godot 3.5.3's SCons exporter registration when building an editor. This verifies compilation/packaging, not startup, rendering, sound, input or filesystem behavior on hardware.
 
 The XEX title metadata can be set for each build through environment variables. `XBOX360_TITLE_ID` defaults to `474F4432`, `XBOX360_TITLE_NAME` to `Godot Xbox 360`, and `XBOX360_TITLE_VERSION` to `0.1.0.0`. For example:
 
@@ -132,7 +132,7 @@ GODOT_PCK="/path/to/your-game.pck" \
 bash scripts/package_game.sh "$PWD/dist"
 ```
 
-This workflow reuses a standard desktop preset to produce project data. It does **not** add an Xbox 360 `EditorExportPlatform`, create an Xbox export preset, or prove that the `game:` sidecar path resolves on a console. Resource discovery must still be checked in a real title run.
+The installed Godot editor discovers an **Xbox 360** export platform and preset from `platform/xbox360/export/export.cpp`. Configure the preset's custom debug/release XEX template paths with XEX files built by this port; export then creates the XEX and a sidecar PCK through Godot's normal resource export pipeline. The platform is fixed to 32-bit PowerPC and hides desktop GPU block-compression options. The editor-side exporter has structural host tests but still needs a host editor build and an end-to-end GUI/CLI export test. The `game:` sidecar path and resource discovery must still be checked in a real title run.
 
 ## 3D reference scene
 
