@@ -1,4 +1,5 @@
 #include "audio_frame_converter.h"
+#include "controller_input_helpers.h"
 #include "timer_helpers.h"
 #include <assert.h>
 #include <math.h>
