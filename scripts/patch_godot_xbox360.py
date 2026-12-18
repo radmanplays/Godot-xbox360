@@ -63,6 +63,32 @@ def main():
 else:
 \tenv.add_source_files(env.drivers_sources, "*.cpp")'''
     )
+    wrap_function(
+        os_unix,
+        "void OS_Unix::initialize_debugging()",
+        "int OS_Unix::unix_initialize_audio(",
+        "\t// Xbox titles have no POSIX signal delivery.\n\t(void)0;"
+    )
+    wrap_function(
+        os_unix,
+        "Error OS_Unix::execute(",
+        "Error OS_Unix::kill(",
+        "\t(void)p_path;\n\t(void)p_arguments;\n\t(void)p_blocking;\n\t(void)r_child_id;\n"
+        "\t(void)r_pipe;\n\t(void)r_exitcode;\n\t(void)read_stderr;\n"
+        "\t(void)p_pipe_mutex;\n\t(void)p_open_console;\n\treturn ERR_UNAVAILABLE;"
+    )
+    wrap_function(
+        os_unix,
+        "Error OS_Unix::kill(",
+        "int OS_Unix::get_process_id() const",
+        "\t(void)p_pid;\n\treturn ERR_UNAVAILABLE;"
+    )
+    wrap_function(
+        os_unix,
+        "bool OS_Unix::is_process_running(",
+        "bool OS_Unix::has_environment(",
+        "\t(void)p_pid;\n\treturn false;"
+    )
     replace_once(os_unix, "#include <dlfcn.h>", "#ifndef XBOX360_ENABLED\n#include <dlfcn.h>\n#endif")
     replace_once(
         os_unix,
