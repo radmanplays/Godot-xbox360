@@ -111,28 +111,19 @@ JOBS=4 bash scripts/build_godot_port.sh
 
 Use a title ID that is appropriate for your own homebrew title; this metadata does not sign, package, or grant console compatibility to the XEX.
 
-## 7. Export and package a game PCK
+## 7. Export a game from the Godot editor
 
-First configure a normal Godot 3.5.3 export preset in the game's `export_presets.cfg`. The preset name passed below must match that file exactly. Then export just the project data and package it beside the already-built Xbox 360 runtime:
+The overlay includes a native **Xbox 360** export platform for Godot 3.5.3. After installing the overlay and building a host editor with `tools=yes`, Godot's SCons exporter discovery registers the Xbox 360 preset automatically.
 
-```bash
-GODOT_EDITOR=godot \
-GODOT_XEX="$PWD/godot-port/godot_xbox360.xex" \
-bash scripts/export_and_package.sh \
-  "/path/to/your-game" "Linux/X11" "$PWD/dist"
-```
+Build the Xbox 360 runtime as separate debug and release XEX templates and either install them under Godot's export-template directory with the names `xbox360_debug.xex` and `xbox360_release.xex`, or select the files in the preset's **Custom Template / Debug** and **Custom Template / Release** fields. The exporter fixes the target architecture to 32-bit PowerPC and hides desktop GPU block-compression options.
 
-Replace `Linux/X11` with the exact name of a preset in your project. The helper uses Godot's `--export-pack` command, checks that a non-empty PCK was produced, and writes `dist/godot_xbox360.xex` plus `dist/godot_xbox360.pck`. Copy **both files into the same Xbox 360 title directory**. The runtime currently defaults to `game:\\\\godot_xbox360.pck`.
+Export the project to a filename such as `MyGame.xex`. Godot creates `MyGame.pck` beside it using the standard resource export pipeline. The runtime reads the XAM loaded-image path and changes its extension to `.pck`, so the pair must keep the same basename and reside in the same title directory.
 
-For a PCK that you exported manually, use the lower-level packager instead:
+The editor exporter source and host structural tests are present, but a host editor build and end-to-end export test remain outstanding. The PowerPC runtime build workflow does not compile editor tools or produce/install the debug/release template pair.
 
-```bash
-GODOT_XEX="$PWD/godot-port/godot_xbox360.xex" \
-GODOT_PCK="/path/to/your-game.pck" \
-bash scripts/package_game.sh "$PWD/dist"
-```
+### Legacy manual PCK workflow
 
-The installed Godot editor discovers an **Xbox 360** export platform and preset from `platform/xbox360/export/export.cpp`. Configure the preset's custom debug/release XEX template paths with XEX files built by this port; export then creates the XEX and a sidecar PCK through Godot's normal resource export pipeline. The platform is fixed to 32-bit PowerPC and hides desktop GPU block-compression options. The editor-side exporter has structural host tests but still needs a host editor build and an end-to-end GUI/CLI export test. The `game:` sidecar path and resource discovery must still be checked in a real title run.
+For an already-built runtime XEX, `scripts/export_and_package.sh` remains available to export a PCK with an existing desktop preset and manually copy the runtime/PCK pair. This is a fallback helper, not the native Xbox export preset.
 
 ## 3D reference scene
 
