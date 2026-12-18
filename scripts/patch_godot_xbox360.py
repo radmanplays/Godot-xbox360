@@ -130,7 +130,7 @@ else:
         dir_access,
         "Error DirAccessUnix::create_link(",
         "uint64_t DirAccessUnix::get_space_left(",
-        "\\t(void)p_source;\\n\\t(void)p_target;\\n\\treturn ERR_UNAVAILABLE;"
+        "\t(void)p_source;\n\t(void)p_target;\n\treturn ERR_UNAVAILABLE;"
     )
 
     # FATX names are limited to 42 characters. Godot's optional backup-save
@@ -138,7 +138,7 @@ else:
     replace_once(
         file_access,
         '#include "file_access_unix.h"',
-        '#include "file_access_unix.h"\\n#ifdef XBOX360_ENABLED\\n#include "platform/xbox360/fatx_path_helpers.h"\\n#endif'
+        '#include "file_access_unix.h"\n#ifdef XBOX360_ENABLED\n#include "platform/xbox360/fatx_path_helpers.h"\n#endif'
     )
     replace_once(
         file_access,

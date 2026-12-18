@@ -244,6 +244,10 @@ class PortTests(unittest.TestCase):
             link_xbox = dir_access.split("Error DirAccessUnix::create_link(", 1)[1].split("#else", 1)[0]
             self.assertIn("return ERR_UNAVAILABLE;", link_xbox)
             self.assertNotIn("symlink(", link_xbox)
+            self.assertTrue(link_xbox.startswith("\\n\\t(void)p_source;"))
+            self.assertNotIn("\\\\t(void)p_source;", link_xbox)
+            self.assertIn('#include "file_access_unix.h"\\n#ifdef XBOX360_ENABLED', file_access)
+            self.assertNotIn('\\\\n#ifdef XBOX360_ENABLED', file_access)
             subprocess.check_call(["python3", str(patcher), str(source)])
             self.assertEqual(os_unix, (source / "drivers/unix/os_unix.cpp").read_text(encoding="utf-8"))
             self.assertEqual(net_socket, (source / "drivers/unix/net_socket_posix.cpp").read_text(encoding="utf-8"))
