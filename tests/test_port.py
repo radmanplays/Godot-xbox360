@@ -435,7 +435,9 @@ class PortTests(unittest.TestCase):
     def test_runtime_defaults_to_sidecar_pack(self):
         entry = (PORT / "godot_xbox360.cpp").read_text(encoding="utf-8")
         self.assertIn("--main-pack", entry)
-        self.assertIn("godot_xbox360.pck", entry)
+        self.assertIn("default_pack_path", entry)
+        self.assertIn("strrchr(default_pack_path", entry)
+        self.assertIn('strcpy(extension, ".pck")', entry)
         self.assertIn("XamInputGetState", (PORT / "os_xbox360.cpp").read_text(encoding="utf-8"))
 
     def test_package_script_places_xex_and_pck_together(self):
