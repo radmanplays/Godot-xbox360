@@ -40,10 +40,20 @@ Primary references for this audit: pinned Godot `drivers/unix/file_access_unix.c
 
 ### 2.2 Networking
 
-**xsdk capability.** The pinned xsdk POSIX layer documents TCP/UDP sockets, `poll`, `select`, non-blocking mode, socket timeouts, DNS through `getaddrinfo`, interface enumeration and TLS 1.2 through its mbedTLS port. Its `getifaddrs()` implementation currently exposes one `eth0` interface; until XAM has assigned an IPv4 address it still lists the interface with `ifa_addr == NULL`. Godot 3.5.3's Unix adapter checks that pointer before reading `sa_family`, which is important to preserve. xsdk provides no netmask for that interface. It documents no IPv6, no System Link secure transport, and some limits in socket error reporting and `select` for high-numbered descriptors.
+**xsdk capability.** The pinned xsdk POSIX layer documents TCP/UDP sockets, `poll`, `select`, non-blocking mode, socket timeouts, DNS through `getaddrinfo`, interface enumeration and TLS 1.2 through its mbedTLS port.
+
+Its weak `xsdk_network_limits` defaults to zero, which delegates to XAM's defaults: 32 stream sockets, 8 datagram sockets, and 16 KiB receive/send buffers. The XAM layer supports higher per-title maxima, but the port does not override the defaults.
+
+xsdk's `getaddrinfo()` accepts `AF_INET` and `AF_UNSPEC` (the latter still returns IPv4 addresses); this is compatible with Godot's TLS socket wrapper. `getifaddrs()` exposes one `eth0` interface; until XAM assigns an IPv4 address, it lists the interface with `ifa_addr == NULL`. Godot 3.5.3's Unix adapter checks that pointer before reading `sa_family`. xsdk provides no netmask. It documents no IPv6, no System Link secure transport, and some limits in socket error reporting and `select` for high-numbered descriptors.
 
 **Current implementation.** The installer patch includes Godot 3.5.3's `net_socket_posix.cpp` and `ip_unix.cpp` behind Xbox-specific compatibility edits. The socket adapter creates IPv4-only sockets, uses xsdk's BSD TCP/UDP calls, retains the POSIX nonblocking/poll path, restricts DNS resolution to AF_INET, and filters interface enumeration to IPv4. Multicast join/leave is rejected with `ERR_UNAVAILABLE`; the `FIONREAD`/ioctl-based available-byte query returns -1 because xsdk does not expose that ioctl. `SO_REUSEPORT` is mapped to `SO_REUSEADDR`. The patcher tests assert source registration, unsupported-family behavior and idempotence.
 
+
+**Godot TLS integration under development.** The Xbox detector now enables Godot 3.5.3's built-in mbedTLS module. Its generic Unix entropy poll reads `/dev/urandom`, which xsdk does not provide; the installer patches that function to call xsdk's `getentropy()` instead.
+
+xsdk follows the POSIX 256-byte maximum per `getentropy()` call, so a host-tested helper splits larger Mbed TLS entropy requests into bounded chunks and fails immediately if any chunk fails. The installer also adds `XBOX360_ENABLED` to the upstream platform guards in `entropy_poll.c` and `net_sockets.c` so this POSIX-compatible PowerPC target does not depend on GCC Unix macro aliases. The module is enabled in source, but the current host run has exposed defects in its installer patch and helper test; a successful PowerPC build is still required before describing the enabled TLS module as target-compiled. No TLS handshake/runtime behavior is claimed validated.
+
+Primary networking references: pinned xsdk `include/xsdk/net.h`, `src/netdb.c`, `src/socket.c`, `src/entropy.c`, `docs/GUIDE.md` (“Sockets” / “Porting: the C and POSIX calls”), and pinned Godot `drivers/unix/net_socket_posix.cpp`, `drivers/unix/ip_unix.cpp`, `thirdparty/mbedtls/library/entropy_poll.c`, `thirdparty/mbedtls/library/net_sockets.c` and `modules/mbedtls/SCsub`.
 **Remaining constraints and validation.**
 - IPv6, IPv6-only sockets, multicast groups and Xbox Live/System Link-specific services remain unsupported.
 - The interface-index fallback is a single xsdk interface index; do not assume desktop interface enumeration semantics.
