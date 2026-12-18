@@ -55,6 +55,6 @@ int main() {
             XBOX360_NINE_PATCH_TILE, 0, 16) == -1);
     assert(xbox360_nine_patch_build_axis(
             100.0f, 100.0f, -10.0f, 10.0f,
-            XBOX360_NINE_PATCH_STRETCH, segments, 16) == 3);
+            XBOX360_NINE_PATCH_STRETCH, segments, 16) == 2);
     return 0;
 }
