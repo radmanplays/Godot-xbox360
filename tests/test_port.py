@@ -55,6 +55,52 @@ void IP_Unix::get_local_interfaces(Map<String, Interface_Info> *r_interfaces) co
 }
 """, encoding="utf-8")
 
+def write_mock_network_sources(source):
+    (source / "drivers/unix/net_socket_posix.cpp").write_text("""#include <sys/ioctl.h>
+#define SOCK_IOCTL ioctl
+size_t NetSocketPosix::_set_addr_storage(struct sockaddr_storage *p_addr, const IP_Address &p_ip, uint16_t p_port, IP::Type p_ip_type) { return 0; }
+void NetSocketPosix::_set_ip_port(struct sockaddr_storage *p_addr, IP_Address &r_ip, uint16_t &r_port) {}
+NetSocket *NetSocketPosix::_create_func() { return nullptr; }
+bool NetSocketPosix::_can_use_ip(const IP_Address &p_ip, const bool p_for_bind) const { return true; }
+_FORCE_INLINE_ Error NetSocketPosix::_change_multicast_group(IP_Address p_ip, String p_if_name, bool p_add) { return OK; }
+void NetSocketPosix::_set_socket(SOCKET_TYPE p_sock, IP::Type p_ip_type, bool p_is_stream) {}
+Error NetSocketPosix::open(Type p_sock_type, IP::Type &ip_type) { return OK; }
+void NetSocketPosix::close() {}
+Error NetSocketPosix::recvfrom(uint8_t *p_buffer, int p_len, int &r_read, IP_Address &r_ip, uint16_t &r_port, bool p_peek) { return OK; }
+Error NetSocketPosix::send(const uint8_t *p_buffer, int p_len, int &r_sent) { return OK; }
+void NetSocketPosix::set_ipv6_only_enabled(bool p_enabled) {}
+void NetSocketPosix::set_tcp_no_delay_enabled(bool p_enabled) {}
+int NetSocketPosix::get_available_bytes() const { return 0; }
+Ref<NetSocket> NetSocketPosix::accept(IP_Address &r_ip, uint16_t &r_port) { return Ref<NetSocket>(); }
+""", encoding="utf-8")
+    (source / "drivers/unix/ip_unix.cpp").write_text("""static IP_Address _sockaddr2ip(struct sockaddr *p_addr) {
+	IP_Address ip;
+
+	if (p_addr->sa_family == AF_INET) {
+		struct sockaddr_in *addr = (struct sockaddr_in *)p_addr;
+		ip.set_ipv4((uint8_t *)&(addr->sin_addr));
+	} else if (p_addr->sa_family == AF_INET6) {
+		struct sockaddr_in6 *addr6 = (struct sockaddr_in6 *)p_addr;
+		ip.set_ipv6(addr6->sin6_addr.s6_addr);
+	};
+
+	return ip;
+};
+void IP_Unix::_resolve_hostname(List<IP_Address> &r_addresses, const String &p_hostname, Type p_type) const {
+	struct addrinfo hints;
+	return;
+}
+#if defined(WINDOWS_ENABLED)
+#endif
+void IP_Unix::get_local_interfaces(Map<String, Interface_Info> *r_interfaces) const {
+	family = ifa->ifa_addr->sa_family;
+	if (family != AF_INET && family != AF_INET6) { continue; }
+	info.index = String::num_uint64(if_nametoindex(ifa->ifa_name));
+}
+""", encoding="utf-8")
+
+
+
 class PortTests(unittest.TestCase):
     def test_front_buffer_upload_swaps_argb_for_ppc_scanout(self):
         helper = (PORT / "software_canvas.h").read_text(encoding="utf-8")
@@ -90,9 +136,9 @@ class PortTests(unittest.TestCase):
                 'size_t NetSocketPosix::_set_addr_storage(struct sockaddr_storage *p_addr, const IP_Address &p_ip, uint16_t p_port, IP::Type p_ip_type) { return 0; }\n'
                 'void NetSocketPosix::_set_ip_port(struct sockaddr_storage *p_addr, IP_Address &r_ip, uint16_t &r_port) {}\n'
                 'NetSocket *NetSocketPosix::_create_func() { return nullptr; }\n'
+                'bool NetSocketPosix::_can_use_ip(const IP_Address &p_ip, const bool p_for_bind) const { return true; }\n'
                 '_FORCE_INLINE_ Error NetSocketPosix::_change_multicast_group(IP_Address p_ip, String p_if_name, bool p_add) { return OK; }\n'
                 'void NetSocketPosix::_set_socket(SOCKET_TYPE p_sock, IP::Type p_ip_type, bool p_is_stream) {}\n'
-                'bool NetSocketPosix::_can_use_ip(const IP_Address &p_ip, const bool p_for_bind) const { return true; }\n'
                 'Error NetSocketPosix::open(Type p_sock_type, IP::Type &ip_type) { return OK; }\n'
                 'void NetSocketPosix::close() {}\n'
                 'Error NetSocketPosix::recvfrom(uint8_t *p_buffer, int p_len, int &r_read, IP_Address &r_ip, uint16_t &r_port, bool p_peek) { return OK; }\n'
@@ -520,6 +566,7 @@ class PortTests(unittest.TestCase):
             )
             (source / "drivers/unix/SCsub").write_text('Import("env")\nenv.add_source_files(env.drivers_sources, "*.cpp")\n', encoding="utf-8")
             (source / "drivers/unix/os_unix.cpp").write_text('#include <dlfcn.h>\nvoid OS_Unix::initialize_debugging() {\n\tsigaction(SIGINT, nullptr, nullptr);\n}\nint OS_Unix::unix_initialize_audio(int p_audio_driver) {\n\treturn 0;\n}\nvoid OS_Unix::finalize_core() {\n\tNetSocketPosix::cleanup();\n}\nError OS_Unix::execute(const String &p_path, const List<String> &p_arguments, bool p_blocking, ProcessID *r_child_id, String *r_pipe, int *r_exitcode, bool read_stderr, Mutex *p_pipe_mutex, bool p_open_console) {\n\tfork();\n\treturn OK;\n}\nError OS_Unix::kill(const ProcessID &p_pid) {\n\t::kill(p_pid, SIGKILL);\n\treturn OK;\n}\nint OS_Unix::get_process_id() const {\n\treturn getpid();\n}\nbool OS_Unix::is_process_running(const ProcessID &p_pid) const {\n\twaitpid(p_pid, nullptr, WNOHANG);\n\treturn true;\n}\nbool OS_Unix::has_environment(const String &p_var) const {\n\treturn true;\n}\nError OS_Unix::open_dynamic_library(const String p_path, void *&p_library_handle, bool p_also_set_library_path) {\n\tString path = p_path;\n\treturn OK;\n}\nError OS_Unix::close_dynamic_library(void *p_library_handle) {\n\treturn OK;\n}\nError OS_Unix::get_dynamic_library_symbol_handle(void *p_library_handle, const String p_name, void *&p_symbol_handle, bool p_optional) {\n\treturn OK;\n}\nError OS_Unix::set_cwd(const String &p_cwd) {\n', encoding="utf-8")
+            write_mock_network_sources(source)
             write_mock_network_sources(source)
             (source / "SConstruct").write_text("# mock\n", encoding="utf-8")
             (source / "version.py").write_text("major = 3\nminor = 5\npatch = 3\n", encoding="utf-8")
