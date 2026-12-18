@@ -13,6 +13,7 @@
 #include "core/os/mutex.h"
 #include "main/input_default.h"
 #include "servers/visual_server.h"
+#include "xsdk/xam.h"
 
 #include <stdint.h>
 
@@ -21,6 +22,8 @@ class OS_Xbox360 : public OS_Unix {
     VideoMode video_mode;
     MainLoop *main_loop;
     InputDefault *input;
+    XsdkSave user_data_save;
+    bool user_data_mounted;
 
     bool force_quit;
     bool controller_connected;
@@ -33,6 +36,8 @@ class OS_Xbox360 : public OS_Unix {
     mutable uint64_t gpu_ticks_offset_usec;
     mutable uint64_t gpu_ticks_last_usec;
 
+    bool mount_user_data();
+    void unmount_user_data();
     void poll_controller();
     void send_button(int p_button, bool p_pressed);
     void send_axis(int p_axis, float p_value);
@@ -75,6 +80,7 @@ public:
     virtual bool set_environment(const String &p_var, const String &p_value) const;
 
     virtual String get_name() const;
+    virtual String get_user_data_dir() const;
     virtual MainLoop *get_main_loop() const;
     virtual Date get_date(bool p_utc = false) const;
     virtual Time get_time(bool p_utc = false) const;
