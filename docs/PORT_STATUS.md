@@ -1,4 +1,4 @@
-# Port status — 17 December 2026
+# Port status — 18 December 2026
 
 ## What the repository contains
 
@@ -71,11 +71,11 @@ This is enough to attempt simple 2D and basic 3D scenes, not enough to claim bro
 
 ## xsdk Unix compatibility patch
 
-`scripts/patch_godot_xbox360.py` is run by the installer against the pinned Godot 3.5.3 checkout. It changes `drivers/unix/SCsub` to omit `ip_unix.cpp` and `net_socket_posix.cpp` for the Xbox target while retaining Unix file, directory, clock and thread services. It also guards `NetSocketPosix::cleanup()` with `NO_NETWORK` and compiles the Unix dynamic-library entry points as explicit `ERR_UNAVAILABLE` stubs under `XBOX360_ENABLED`. The patch checks expected source fragments, fails rather than silently patching an unknown Godot revision, and is idempotent. This is a platform capability restriction, not a claim that the console implements POSIX sockets or `dlopen`.
+`scripts/patch_godot_xbox360.py` is run by the installer against the pinned Godot 3.5.3 checkout. It changes the top-level `drivers/SCsub` to omit GLES2/GLES3 and GL-context sources for this CPU-renderer target, and changes `drivers/unix/SCsub` to compile only the required Unix filesystem/directory/OS/thread files (omitting POSIX networking and the syslog logger). It disables optional pthread thread naming (`PTHREAD_NO_RENAME`), guards socket cleanup with `NO_NETWORK`, and supplies Xbox-only unavailable stubs for inherited desktop process creation/termination/waiting, POSIX signal registration and dynamic-library loading. The Xbox OS layer provides its own process overrides; the base Unix stubs keep the inherited vtable linkable without pretending those desktop services exist. `platform_config.h` avoids xsdk newlib's `<malloc.h>` because its vector allocation declarations conflict with later C++ standard-library C linkage. The patch checks expected source fragments, fails rather than silently patching an unknown Godot revision, and is idempotent.
 
 ## PowerPC build automation
 
-`.github/workflows/powerpc-build.yml` now defines a reproducible build attempt using xsdk commit `9e6de98f6b5d737bce0fecd2864edae94bdd2637` and Godot commit `6c814135b69d4e703956bacc2073b4b179ff5a00`. It follows xsdk's documented sequence: build its patched PowerPC GCC/binutils/newlib toolchain, build `libxsdk.a`, install this platform overlay into the exact Godot source revision, then run the SCons engine build. If successful, the XEX is uploaded as a short-lived CI artifact. This is build automation, not yet a passing cross-build: the job must complete successfully and the produced XEX still needs a console run.
+`.github/workflows/powerpc-build.yml` builds pinned xsdk commit `9e6de98f6b5d737bce0fecd2864edae94bdd2637` and Godot commit `6c814135b69d4e703956bacc2073b4b179ff5a00`. The 18 December 2026 run completed the PowerPC toolchain build, xsdk runtime build, Godot cross-build, ELF link, `elf2xex.py` packaging and artifact upload successfully. The generated `godot-xbox360-xex` artifact is 13,137,471 bytes (ZIP archive), artifact ID `17214008079`, and expires 25 December 2026. This proves reproducible target compilation and XEX packaging on the CI runner; it does not prove title startup or runtime feature correctness on console.
 
 ## Remaining blockers
 
@@ -100,4 +100,4 @@ This is enough to attempt simple 2D and basic 3D scenes, not enough to claim bro
 
 A separate host-only 1280×720 perspective-textured-quad microbenchmark is included at `tests/bench_software_3d.cpp`; on the host used for this package, the earlier 0.5.0 rasterizer measured about 30–31 FPS and the optimized 0.5.1 rasterizer about 48–55 FPS on that synthetic test (about 40% lower frame time). These figures are not a Godot frame rate and must not be interpreted as Xbox 360 performance.
 
-Not performed locally: the Godot PowerPC cross-build, XEX generation from the engine, emulator execution or physical-console testing. The new CI workflow is intended to perform the first two steps in a reproducible runner; until that workflow passes, neither should be described as verified. No console or emulator test is available in this environment.
+Not performed: emulator execution or physical-console testing. The CI workflow has completed the pinned PowerPC cross-build and XEX generation successfully; no console or emulator test is available in this environment.
