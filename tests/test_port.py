@@ -644,6 +644,7 @@ class PortTests(unittest.TestCase):
         source = (PORT / "os_xbox360.cpp").read_text(encoding="utf-8")
         self.assertIn("get_system_dir(SystemDir p_dir", header)
         self.assertIn("dialog_show(String p_title", header)
+        self.assertIn("virtual Error dialog_input_text(String p_title", header)
         self.assertIn("dialog_input_text(String p_title", header)
         self.assertIn("String OS_Xbox360::get_system_dir", source)
         system_dir = source.split("String OS_Xbox360::get_system_dir", 1)[1].split(

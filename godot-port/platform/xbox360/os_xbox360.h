@@ -59,6 +59,10 @@ protected:
 
 public:
     virtual void alert(const String &p_alert, const String &p_title = "ALERT!");
+    virtual Error dialog_show(String p_title, String p_description, Vector<String> p_buttons,
+            Object *p_obj, String p_callback);
+    virtual Error dialog_input_text(String p_title, String p_description, String p_partial,
+            Object *p_obj, String p_callback);
     virtual String get_stdin_string(bool p_block = true);
 
     virtual Point2 get_mouse_position() const;
