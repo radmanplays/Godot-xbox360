@@ -144,6 +144,7 @@ class PortTests(unittest.TestCase):
                 '#if defined(WINDOWS_ENABLED)\n'
                 '#endif\n'
                 'void IP_Unix::get_local_interfaces(Map<String, Interface_Info> *r_interfaces) const {\n'
+                '\tif (!ifa->ifa_addr) { continue; }\n'
                 '\tfamily = ifa->ifa_addr->sa_family;\n'
                 '\tif (family != AF_INET && family != AF_INET6) { continue; }\n'
                 '\tinfo.index = String::num_uint64(if_nametoindex(ifa->ifa_name));\n'
@@ -240,6 +241,11 @@ class PortTests(unittest.TestCase):
             resolve_xbox = ip_unix.split("void IP_Unix::_resolve_hostname(", 1)[1].split("#else", 1)[0]
             self.assertIn("hints.ai_family = AF_INET;", resolve_xbox)
             self.assertNotIn("if_nametoindex", ip_unix)
+            interface_scan = ip_unix.split("void IP_Unix::get_local_interfaces", 1)[1]
+            self.assertIn("if (!ifa->ifa_addr)", interface_scan)
+            self.assertLess(interface_scan.index("if (!ifa->ifa_addr)"),
+                    interface_scan.index("family = ifa->ifa_addr->sa_family"))
+            self.assertIn("info.index = String::num_uint64(1)", interface_scan)
             file_access = (source / "drivers/unix/file_access_unix.cpp").read_text(encoding="utf-8")
             self.assertIn('#include "platform/xbox360/fatx_path_helpers.h"', file_access)
             self.assertIn("xbox360_fatx_backup_path_fits(path.utf8().get_data())", file_access)
