@@ -663,7 +663,7 @@ void RasterizerCanvasXbox360::canvas_render_items(Item *item, int p_z, const Col
 
                 case Command::TYPE_TRANSFORM: {
                     Item::CommandTransform *transform = static_cast<Item::CommandTransform *>(base);
-                    item_transform = ci->final_transform * transform->xform;
+                    item_transform = item_transform * transform->xform;
                 } break;
 
                 case Command::TYPE_CLIP_IGNORE: {
@@ -674,8 +674,7 @@ void RasterizerCanvasXbox360::canvas_render_items(Item *item, int p_z, const Col
                     }
                 } break;
 
-                // Nine-patches, meshes, multimeshes, particles and material shaders are
-                // outside this first software-renderer subset.
+                // CanvasItem particles and material shaders are unsupported by the CPU renderer.
                 default: break;
             }
         }
@@ -1400,6 +1399,14 @@ void RasterizerStorageXbox360::_multimesh_allocate(RID rid, int count,
         } else if (cf == VS::MULTIMESH_COLOR_FLOAT) {
             p[c] = p[c + 1] = p[c + 2] = p[c + 3] = 1.0f;
         }
+        const int custom_offset = c + layout.color_floats;
+        if (df == VS::MULTIMESH_CUSTOM_DATA_8BIT) {
+            uint8_t *b = (uint8_t *)(p + custom_offset);
+            b[0] = b[1] = b[2] = b[3] = 0;
+        } else if (df == VS::MULTIMESH_CUSTOM_DATA_FLOAT) {
+            p[custom_offset] = p[custom_offset + 1] =
+                    p[custom_offset + 2] = p[custom_offset + 3] = 0.0f;
+        }
     }
 }
 
@@ -1537,8 +1544,8 @@ AABB RasterizerStorageXbox360::_multimesh_get_aabb(RID rid) const {
         const float *p = read.ptr() + i * m->stride_floats;
         Transform t;
         if (m->transform_format == VS::MULTIMESH_TRANSFORM_2D) {
-            t.basis.elements[0][0]=p[0]; t.basis.elements[0][1]=p[4];
-            t.basis.elements[1][0]=p[1]; t.basis.elements[1][1]=p[5];
+            t.basis.elements[0][0]=p[0]; t.basis.elements[0][1]=p[1];
+            t.basis.elements[1][0]=p[4]; t.basis.elements[1][1]=p[5];
             t.origin=Vector3(p[3],p[7],0.0f);
         } else {
             t.basis.elements[0][0]=p[0]; t.basis.elements[0][1]=p[1]; t.basis.elements[0][2]=p[2]; t.origin.x=p[3];
