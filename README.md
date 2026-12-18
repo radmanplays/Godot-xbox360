@@ -98,7 +98,7 @@ export XSDK_TOOLCHAIN="$HOME/xsdk-gcc"
 JOBS=4 bash scripts/build_godot_port.sh
 ```
 
-The output is `godot-3.5.3/bin/godot_xbox360.xex`. The pinned PowerPC build has completed successfully in GitHub Actions, including engine linking and `elf2xex.py` packaging. The overlay also includes a native editor exporter that is automatically discovered by Godot 3.5.3's SCons exporter registration when building an editor. This verifies compilation/packaging, not startup, rendering, sound, input or filesystem behavior on hardware.
+The output is `godot-3.5.3/bin/godot_xbox360.xex`. The pinned PowerPC build has completed successfully in GitHub Actions, including engine linking and `elf2xex.py` packaging. The overlay also includes a native editor exporter that Godot 3.5.3's SCons editor build automatically discovers and registers. The host editor build has compiled both `platform/xbox360/export/export.cpp` and the generated exporter registration source. The corrected CI workflow verifies the editor binary and runs an end-to-end export smoke test using mock XEX templates; a successful CI result is still required before treating the editor export workflow as complete.
 
 The XEX title metadata can be set for each build through environment variables. `XBOX360_TITLE_ID` defaults to `474F4432`, `XBOX360_TITLE_NAME` to `Godot Xbox 360`, and `XBOX360_TITLE_VERSION` to `0.1.0.0`. For example:
 
