@@ -115,11 +115,18 @@ Use a title ID that is appropriate for your own homebrew title; this metadata do
 
 The overlay includes a native **Xbox 360** export platform for Godot 3.5.3. After installing the overlay and building a host editor with `tools=yes`, Godot's SCons exporter discovery registers the Xbox 360 preset automatically.
 
-Build the Xbox 360 runtime as separate debug and release XEX templates and either install them under Godot's export-template directory with the names `xbox360_debug.xex` and `xbox360_release.xex`, or select the files in the preset's **Custom Template / Debug** and **Custom Template / Release** fields. The exporter fixes the target architecture to 32-bit PowerPC and hides desktop GPU block-compression options.
+Build the debug and release templates from the pinned Godot source with the xsdk toolchain:
+
+```bash
+GODOT_BUILD_TARGET=debug XBOX360_XEX_NAME=xbox360_debug.xex bash scripts/build_godot_port.sh
+GODOT_BUILD_TARGET=release XBOX360_XEX_NAME=xbox360_release.xex bash scripts/build_godot_port.sh
+```
+
+The PowerPC CI workflow now runs both builds and uploads the two files as the `godot-xbox360-export-templates` artifact. The custom editor can use these binaries through the preset's **Custom Template / Debug** and **Custom Template / Release** fields, or from the standard versioned export-template directory. No `.tpz` is required when the custom editor is distributed with the matching templates already installed/configured.
 
 Export the project to a filename such as `MyGame.xex`. Godot creates `MyGame.pck` beside it using the standard resource export pipeline. The runtime reads the XAM loaded-image path and changes its extension to `.pck`, so the pair must keep the same basename and reside in the same title directory.
 
-The editor exporter source and host structural tests are present, but a host editor build and end-to-end export test remain outstanding. The PowerPC runtime build workflow does not compile editor tools or produce/install the debug/release template pair.
+The host editor build has compiled the exporter and generated registration source. CI now verifies the editor binary and runs `scripts/validate_editor_export.sh` to exercise debug/release export with mock XEX templates and confirm sidecar PCK output. A green run of that smoke test and the newly added separate-template CI builds is still pending.
 
 ### Legacy manual PCK workflow
 
