@@ -42,8 +42,33 @@ class PortTests(unittest.TestCase):
             )
             (source / "drivers/unix/os_unix.cpp").write_text(
                 '#include <dlfcn.h>\n'
+                'void OS_Unix::initialize_debugging() {\n'
+                '\\tstruct sigaction action;\n'
+                '\\tsigaction(SIGINT, &action, nullptr);\n'
+                '}\n'
+                'int OS_Unix::unix_initialize_audio(int p_audio_driver) {\n'
+                '\\treturn 0;\n'
+                '}\n'
                 'void OS_Unix::finalize_core() {\n'
                 '\tNetSocketPosix::cleanup();\n'
+                '}\n'
+                'Error OS_Unix::execute(const String &p_path, const List<String> &p_arguments, bool p_blocking, ProcessID *r_child_id, String *r_pipe, int *r_exitcode, bool read_stderr, Mutex *p_pipe_mutex, bool p_open_console) {\n'
+                '\\tfork();\n'
+                '\\treturn OK;\n'
+                '}\n'
+                'Error OS_Unix::kill(const ProcessID &p_pid) {\n'
+                '\\t::kill(p_pid, SIGKILL);\n'
+                '\\treturn OK;\n'
+                '}\n'
+                'int OS_Unix::get_process_id() const {\n'
+                '\\treturn getpid();\n'
+                '}\n'
+                'bool OS_Unix::is_process_running(const ProcessID &p_pid) const {\n'
+                '\\twaitpid(p_pid, nullptr, WNOHANG);\n'
+                '\\treturn true;\n'
+                '}\n'
+                'bool OS_Unix::has_environment(const String &p_var) const {\n'
+                '\\treturn true;\n'
                 '}\n'
                 'Error OS_Unix::open_dynamic_library(const String p_path, void *&p_library_handle, bool p_also_set_library_path) {\n'
                 '\tString path = p_path;\n'
@@ -79,6 +104,13 @@ class PortTests(unittest.TestCase):
             self.assertIn("#ifdef XBOX360_ENABLED", os_unix)
             self.assertIn("#ifndef NO_NETWORK", os_unix)
             self.assertIn("p_library_handle = nullptr;", os_unix)
+            self.assertIn("// Xbox titles have no POSIX signal delivery.", os_unix)
+            xbox_branch = os_unix.split("#ifdef XBOX360_ENABLED", 1)[1].split("#else", 1)[0]
+            self.assertIn("return ERR_UNAVAILABLE;", xbox_branch)
+            self.assertIn("return false;", xbox_branch)
+            self.assertNotIn("fork();", xbox_branch)
+            self.assertNotIn("sigaction(SIGINT", xbox_branch)
+            self.assertNotIn("waitpid(", xbox_branch)
             subprocess.check_call(["python3", str(patcher), str(source)])
             self.assertEqual(os_unix, (source / "drivers/unix/os_unix.cpp").read_text(encoding="utf-8"))
 
