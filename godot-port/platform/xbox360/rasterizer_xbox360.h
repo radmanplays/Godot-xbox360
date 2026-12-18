@@ -82,12 +82,32 @@ class RasterizerStorageXbox360 : public RasterizerStorageDummy {
                 position_x(0), position_y(0), flags(0), used(false),
                 external_texture(0), external_depth(0) {}
     };
+    struct MultiMeshData : public RID_Data {
+        RID mesh;
+        int instance_count;
+        int visible_instances;
+        VS::MultimeshTransformFormat transform_format;
+        VS::MultimeshColorFormat color_format;
+        VS::MultimeshCustomDataFormat custom_data_format;
+        int transform_floats;
+        int color_floats;
+        int custom_floats;
+        int stride_floats;
+        PoolVector<float> data;
+        MultiMeshData() : instance_count(0), visible_instances(-1),
+                transform_format(VS::MULTIMESH_TRANSFORM_3D),
+                color_format(VS::MULTIMESH_COLOR_NONE),
+                custom_data_format(VS::MULTIMESH_CUSTOM_DATA_NONE),
+                transform_floats(12), color_floats(0), custom_floats(0),
+                stride_floats(12) {}
+    };
 
     Vector<TextureRevision> texture_revisions;
     void bump_texture_revision(RID p_texture);
     mutable RID_Owner<LightData> light_owner;
     mutable RID_Owner<MaterialData> material_owner;
     mutable RID_Owner<RenderTargetData> render_target_owner;
+    mutable RID_Owner<MultiMeshData> multimesh_owner;
     Vector<SurfaceMaterialLink> surface_materials;
     Vector<MeshCustomAabb> custom_aabbs;
 
@@ -155,6 +175,31 @@ public:
     virtual AABB mesh_get_custom_aabb(RID p_mesh) const;
     virtual AABB mesh_get_aabb(RID p_mesh, RID p_skeleton) const;
     virtual VS::InstanceType get_base_type(RID p_rid) const;
+
+    /* CPU-backed MultiMesh storage. CanvasItem rendering currently consumes
+     * only 2D transforms; 3D transforms remain available to the storage API. */
+    virtual RID _multimesh_create();
+    virtual void _multimesh_allocate(RID p_multimesh, int p_instances,
+            VS::MultimeshTransformFormat p_transform_format,
+            VS::MultimeshColorFormat p_color_format,
+            VS::MultimeshCustomDataFormat p_data = VS::MULTIMESH_CUSTOM_DATA_NONE);
+    virtual int _multimesh_get_instance_count(RID p_multimesh) const;
+    virtual void _multimesh_set_mesh(RID p_multimesh, RID p_mesh);
+    virtual void _multimesh_instance_set_transform(RID p_multimesh, int p_index, const Transform &p_transform);
+    virtual void _multimesh_instance_set_transform_2d(RID p_multimesh, int p_index, const Transform2D &p_transform);
+    virtual void _multimesh_instance_set_color(RID p_multimesh, int p_index, const Color &p_color);
+    virtual void _multimesh_instance_set_custom_data(RID p_multimesh, int p_index, const Color &p_color);
+    virtual RID _multimesh_get_mesh(RID p_multimesh) const;
+    virtual Transform _multimesh_instance_get_transform(RID p_multimesh, int p_index) const;
+    virtual Transform2D _multimesh_instance_get_transform_2d(RID p_multimesh, int p_index) const;
+    virtual Color _multimesh_instance_get_color(RID p_multimesh, int p_index) const;
+    virtual Color _multimesh_instance_get_custom_data(RID p_multimesh, int p_index) const;
+    virtual void _multimesh_set_as_bulk_array(RID p_multimesh, const PoolVector<float> &p_array);
+    virtual void _multimesh_set_visible_instances(RID p_multimesh, int p_visible);
+    virtual int _multimesh_get_visible_instances(RID p_multimesh) const;
+    virtual AABB _multimesh_get_aabb(RID p_multimesh) const;
+    virtual RasterizerStorage::MMInterpolator *_multimesh_get_interpolator(RID p_multimesh) const;
+    bool multimesh_uses_2d_transform(RID p_multimesh) const;
 
     virtual RID light_create(VS::LightType p_type);
     virtual void light_set_color(RID p_light, const Color &p_color);
@@ -311,6 +356,7 @@ class RasterizerCanvasXbox360 : public RasterizerCanvasDummy {
     void prune_texture_cache();
     TextureCacheEntry *get_texture_cache(RID texture);
     void draw_mesh(RID mesh, const Transform2D &transform, const Color &modulate, RID texture);
+    void draw_multimesh(RID multimesh, const Transform2D &transform, const Color &modulate, RID texture);
 
 public:
     void configure(uint32_t *pixels, int width, int height);
