@@ -92,13 +92,24 @@ jobs:
       - name: Install Xbox 360 platform overlay
         run: bash scripts/install_godot_port.sh
 
-      - name: Cross-build Godot and package XEX
+      - name: Build debug Xbox 360 export template
+        env:
+          GODOT_BUILD_TARGET: debug
+          XBOX360_XEX_NAME: xbox360_debug.xex
         run: bash scripts/build_godot_port.sh
 
-      - name: Upload generated XEX
+      - name: Build release Xbox 360 export template
+        env:
+          GODOT_BUILD_TARGET: release
+          XBOX360_XEX_NAME: xbox360_release.xex
+        run: bash scripts/build_godot_port.sh
+
+      - name: Upload debug and release export templates
         uses: actions/upload-artifact@v4
         with:
-          name: godot-xbox360-xex
-          path: godot-port/godot_xbox360.xex
+          name: godot-xbox360-export-templates
+          path: |
+            godot-port/xbox360_debug.xex
+            godot-port/xbox360_release.xex
           if-no-files-found: error
           retention-days: 7
