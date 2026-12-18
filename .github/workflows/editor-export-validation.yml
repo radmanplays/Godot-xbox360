@@ -1,0 +1,62 @@
+name: Xbox 360 editor exporter validation
+
+on:
+  pull_request:
+    paths:
+      - "godot-port/platform/xbox360/**"
+      - "scripts/install_godot_port.sh"
+      - "scripts/patch_godot_xbox360.py"
+      - ".github/workflows/editor-export-validation.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: editor-export-validation-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  editor-exporter:
+    name: Build Godot editor with Xbox 360 exporter
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      GODOT_COMMIT: 6c814135b69d4e703956bacc2073b4b179ff5a00
+      GODOT_SOURCE: /tmp/godot-3.5.3
+      JOBS: "2"
+
+    steps:
+      - name: Check out port repository
+        uses: actions/checkout@v4
+
+      - name: Install Godot X11 editor dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes \
+            build-essential pkg-config python3 scons git \
+            libx11-dev libxcursor-dev libxinerama-dev libxrandr-dev \
+            libxrender-dev libxi-dev libxfixes-dev libxext-dev \
+            libgl1-mesa-dev libglu1-mesa-dev libasound2-dev \
+            libpulse-dev libudev-dev
+
+      - name: Fetch pinned Godot 3.5.3 source
+        run: |
+          git clone --filter=blob:none https://github.com/godotengine/godot.git "$GODOT_SOURCE"
+          git -C "$GODOT_SOURCE" checkout --detach "$GODOT_COMMIT"
+          test "$(git -C "$GODOT_SOURCE" rev-parse HEAD)" = "$GODOT_COMMIT"
+
+      - name: Install Xbox 360 platform and editor exporter
+        env:
+          GODOT_SOURCE: /tmp/godot-3.5.3
+        run: bash scripts/install_godot_port.sh
+
+      - name: Build host editor with all discovered export platforms
+        working-directory: /tmp/godot-3.5.3
+        run: |
+          scons platform=x11 tools=yes target=release_debug -j"$JOBS"
+
+      - name: Verify Xbox 360 exporter is linked into the editor
+        run: |
+          test -x "$GODOT_SOURCE/bin/godot.x11.tools.64"
+          "$GODOT_SOURCE/bin/godot.x11.tools.64" --version
