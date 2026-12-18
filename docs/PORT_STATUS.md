@@ -17,6 +17,12 @@ The pinned xsdk path resolver accepts slash and backslash separators, drive-qual
 
 The XAM content package name is constant (`godot_user_data`) and its isolation key is the XEX title ID. The current SCons template default ID is shared (`0x474F4432`); builds can set `XBOX360_TITLE_ID`, but the editor exporter does not yet provide per-project title-ID generation. Multiple exported projects using the same title ID may share save data.
 
+## Audio service status
+
+The driver feeds xsdk's fixed 48 kHz, 256-sample PCM frames in stereo or 5.1. The source converts Godot's interleaved Q31 mix into xsdk's planar six-channel order. The worker now classifies frame-ready, no-free-slot timeout, unexpected error, device-closed and shutdown outcomes; it never runs the mixer or queues a frame when no valid frame pointer was returned, and it terminates on an unexpectedly closed queue rather than spinning. Timeout/error diagnostics exclude shutdown. The worker is joined before the xsdk client is closed or its sample buffer is released, so the frame storage remains valid for the duration of a feed operation.
+
+Host tests cover Q31/channel mapping and wait-state classification. They do not execute the xsdk render callback or prove runtime underrun/restart behavior; a complete host-side AudioServer lifecycle fixture remains open.
+
 ## Renderer feature slice
 
 Implemented in source:
