@@ -1,4 +1,5 @@
 #include "software_canvas.h"
+#include "multimesh_helpers.h"
 #include <assert.h>
 #include <stdint.h>
 #include <string.h>
@@ -20,6 +21,29 @@ int main() {
     const Xbox360Point clipped_uv = xbox360_clamp_uv(
             Xbox360Point(-0.5f, 1.5f), 0.2f, 0.8f, 0.3f, 0.7f);
     assert(clipped_uv.x == 0.2f && clipped_uv.y == 0.7f);
+
+    Xbox360MultiMeshLayout layout;
+    assert(xbox360_multimesh_compute_layout(XBOX360_MULTIMESH_TRANSFORM_2D,
+            XBOX360_MULTIMESH_COLOR_NONE, XBOX360_MULTIMESH_CUSTOM_NONE, layout));
+    assert(layout.transform_floats == 8 && layout.color_floats == 0 &&
+            layout.custom_floats == 0 && layout.stride_floats == 8);
+    assert(xbox360_multimesh_compute_layout(XBOX360_MULTIMESH_TRANSFORM_3D,
+            XBOX360_MULTIMESH_COLOR_8BIT, XBOX360_MULTIMESH_CUSTOM_FLOAT, layout));
+    assert(layout.transform_floats == 12 && layout.color_floats == 1 &&
+            layout.custom_floats == 4 && layout.stride_floats == 17);
+    assert(!xbox360_multimesh_compute_layout(99, 0, 0, layout));
+    assert(!xbox360_multimesh_compute_layout(0, 99, 0, layout));
+    assert(!xbox360_multimesh_compute_layout(0, 0, 99, layout));
+    assert(xbox360_multimesh_visible_count(12, -1) == 12);
+    assert(xbox360_multimesh_visible_count(12, 4) == 4);
+    assert(xbox360_multimesh_visible_count(12, 99) == 12);
+    assert(xbox360_multimesh_visible_count(12, 0) == 0);
+    assert(xbox360_multimesh_visible_count(0, -1) == 0);
+    assert(xbox360_multimesh_component_to_u8(0.0f) == 0);
+    assert(xbox360_multimesh_component_to_u8(0.5f) == 128);
+    assert(xbox360_multimesh_component_to_u8(1.0f) == 255);
+    assert(xbox360_multimesh_component_to_u8(-1.0f) == 0);
+    assert(xbox360_multimesh_component_to_u8(NAN) == 0);
 
     uint32_t pixels[8 * 8];
     memset(pixels, 0, sizeof(pixels));
