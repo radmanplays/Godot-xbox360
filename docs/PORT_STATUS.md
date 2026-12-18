@@ -25,7 +25,7 @@ Implemented in source:
 - Lines and filled circles.
 - Godot-triangulated polygons and indexed or sequential triangle-array commands, plus triangle-strip polyline fills.
 - Per-vertex colour interpolation for supported triangle commands and gradient line segments.
-- Textured rectangles (including `CANVAS_RECT_CLIP_UV` source-region clamping), nine-patches (stretch/tile/tile-fit per axis, optional center omission) and textured primitive/polygon triangles using CPU nearest or bilinear sampling according to `TEXTURE_FLAG_FILTER`, including basic region, flip and tiled-rectangle flags.
+- Textured rectangles (including `CANVAS_RECT_CLIP_UV` source-region clamping), nine-patches (stretch/tile/tile-fit per axis, optional center omission) and textured primitive/polygon triangles using CPU nearest or bilinear sampling according to `TEXTURE_FLAG_FILTER`, including basic region, flip and tiled-rectangle flags. Both triangles of a textured CanvasItem quad now receive the same sampler filter setting.
 - Image-backed public texture dimensions for 2D texture resources, despite reusing Godot's dummy storage implementation for the underlying CPU image retention.
 - Basic clip rectangles and straight-alpha source-over blending.
 - Unindexed triangle-array commands consume sequential vertex triples; Godot-triangulated polygons consume their index list.
