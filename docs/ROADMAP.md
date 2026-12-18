@@ -42,7 +42,7 @@ Status is based on the source currently in this branch. A checked item means the
 - [x] Return empty paths for unsupported desktop system directories and map xsdk's console language to Godot locale tags with host tests.
 - [x] Implement nonblocking XAM message-box and text-input APIs with persistent UTF-16 buffers, zero-timeout overlapped polling in the rendered frame loop and deferred ObjectID-based callbacks; add host conversion and source-wiring regression tests.
 - [x] Keep the frame pump and XAM-owned buffers alive until an outstanding dialog completes before honoring Godot/OS exit requests.
-- [ ] Validate actual XAM UI cancellation/Guide interaction and callback results on target; host tests cannot emulate the XAM notification path.
+- [ ] Add host-side XAM overlapped-operation lifecycle fixtures for pending, completed, cancelled/error and shutdown states; use injected wait/result callbacks rather than kernel/XAM execution.
 - [ ] Audit every remaining registered OS service, including process/dynamic-library/signal paths and other unreviewed Godot virtual services; implement supported services or return explicit unsupported results.
 
 ## Stage 2 — 2D rendering
