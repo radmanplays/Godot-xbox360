@@ -26,9 +26,12 @@ class OS_Xbox360 : public OS_Unix {
     bool user_data_mounted;
 
     bool force_quit;
-    bool controller_connected;
-    uint16_t last_buttons;
-    float last_axes[6];
+    bool controller_connected[4];
+    uint16_t last_buttons[4];
+    float last_axes[4][6];
+    uint64_t last_vibration_timestamp[4];
+    uint16_t last_vibration_left[4];
+    uint16_t last_vibration_right[4];
     uint64_t ticks_start_100ns;
     mutable Mutex ticks_mutex;
     mutable bool gpu_ticks_active;
@@ -39,9 +42,10 @@ class OS_Xbox360 : public OS_Unix {
     bool mount_user_data();
     void unmount_user_data();
     void poll_controller();
-    void send_button(int p_button, bool p_pressed);
-    void send_axis(int p_axis, float p_value);
-    void release_controller_state();
+    void send_button(int p_device, int p_button, bool p_pressed);
+    void send_axis(int p_device, int p_axis, float p_value);
+    void release_controller_state(int p_device);
+    void update_controller_vibration(int p_device);
 
 protected:
     virtual void initialize_core();
