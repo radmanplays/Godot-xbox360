@@ -24,6 +24,17 @@ class PortTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             source = Path(temp_dir)
             (source / "drivers/unix").mkdir(parents=True)
+            (source / "drivers/SCsub").write_text(
+                'Import("env")\n'
+                'if env["platform"] != "server":\n'
+                '    SConscript("gles3/SCsub")\n'
+                '    SConscript("gles2/SCsub")\n'
+                '    SConscript("gles_common/SCsub")\n'
+                '    SConscript("gl_context/SCsub")\n'
+                'else:\n'
+                '    SConscript("dummy/SCsub")\n',
+                encoding="utf-8",
+            )
             (source / "SConstruct").write_text("# mock Godot source\n", encoding="utf-8")
             (source / "drivers/unix/SCsub").write_text(
                 'Import("env")\nenv.add_source_files(env.drivers_sources, "*.cpp")\n',
@@ -51,8 +62,12 @@ class PortTests(unittest.TestCase):
                 encoding="utf-8",
             )
             subprocess.check_call(["python3", str(patcher), str(source)])
+            drivers_scsub = (source / "drivers/SCsub").read_text(encoding="utf-8")
             unix_scsub = (source / "drivers/unix/SCsub").read_text(encoding="utf-8")
             os_unix = (source / "drivers/unix/os_unix.cpp").read_text(encoding="utf-8")
+            self.assertIn('if env["platform"] not in ["server", "xbox360"]:', drivers_scsub)
+            self.assertIn('SConscript("dummy/SCsub")', drivers_scsub)
+            self.assertNotIn('SConscript("gles3/SCsub")', drivers_scsub.split('else:', 1)[1])
             self.assertIn('if env["platform"] == "xbox360":', unix_scsub)
             self.assertIn('"thread_posix.cpp"', unix_scsub)
             self.assertIn('"file_access_unix.cpp"', unix_scsub)
