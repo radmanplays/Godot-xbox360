@@ -29,8 +29,12 @@
 /**************************************************************************/
 
 #include <alloca.h>
-#include <malloc.h>
 #include <sys/stat.h>
+
+// Do not include <malloc.h> here. The xsdk newlib machine/malloc.h declares
+// Xbox vector-allocation hooks without C linkage; including it before
+// <stdlib.h> makes later C++ translation units see conflicting declarations.
+// Standard allocation APIs are already declared by <stdlib.h> / <cstdlib>.
 
 // FATX does not provide POSIX symbolic links. Godot's Unix directory driver
 // uses lstat() to detect them, so stat() is an equivalent fallback here.
