@@ -167,6 +167,12 @@ int main() {
             stripe_texture, 2, 1, 0xFFFFFFFFu, false);
     assert(pixel_at(pixels, 8, 1, 1) == 0xFF0000FFu);
 
+    /* TEXTURE_FLAG_FILTER uses bilinear sampling at the half-texel midpoint. */
+    canvas.clear(0xFF000000u);
+    canvas.fill_textured_triangle(Xbox360Point(0, 0), Xbox360Point(7, 0), Xbox360Point(0, 7),
+            Xbox360Point(0.5f, 0.5f), Xbox360Point(0.5f, 0.5f), Xbox360Point(0.5f, 0.5f),
+            stripe_texture, 2, 1, 0xFFFFFFFFu, false, true);
+    assert(pixel_at(pixels, 8, 1, 1) == 0xFF800080u);
     /* Vertex colours interpolate across untextured and textured triangles. */
     canvas.clear(0xFF000000u);
     canvas.fill_colored_triangle(Xbox360Point(1, 1), Xbox360Point(6, 1), Xbox360Point(1, 6),
