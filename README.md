@@ -36,6 +36,10 @@ When XAM successfully mounts the per-title content package, Godot's `user://` ro
 
 The pinned xsdk path layer accepts slash/backslash and drive-qualified paths, but FATX limits filename components to 42 characters and has no symbolic links. Godot's optional `.tmp` backup-save suffix is skipped when it would exceed the FATX limit; those longer valid filenames are written directly and do not get the temp-file atomicity guarantee. Open-file rename/removal may fail with `EBUSY`, permission bits are not full POSIX permissions, and file times have two-second granularity. The XAM save package is keyed by the XEX title ID; the template's current default is `0x474F4432`, so projects need distinct title IDs for isolated save data. Set `XBOX360_TITLE_ID` when building a project-specific template; the native exporter does not yet assign project-specific IDs.
 
+## XAM dialogs
+
+Godot message boxes and text input are bridged to xsdk's asynchronous XAM UI APIs. The OS keeps the overlapped state and UTF-16 buffers alive while the frame loop continues rendering, then dispatches the result to the original callback object using Godot's deferred-call mechanism. Exit requests are deferred while an XAM dialog is active, preventing the OS from releasing buffers still owned by XAM. Host tests cover UTF-16 conversion and source wiring; actual XAM UI behavior, cancellation and Guide interaction are not runtime-validated.
+
 ## Networking and TLS
 
 The port includes Godot's POSIX TCP/UDP/DNS adapter with IPv4-only addressing. xsdk's zero-valued network-limit configuration selects XAM defaults (32 stream sockets, 8 datagram sockets, and 16 KiB send/receive buffers). The Godot mbedTLS module is enabled in the platform detector and its entropy source is adapted to xsdk's cryptographic `getentropy()` API, which accepts up to 256 bytes per call. The entropy helper chunks larger requests. The change is under host/PowerPC CI validation; it is not yet a claim that the TLS module target-compiles or that TLS handshakes have been runtime-verified. IPv6, multicast groups and System Link remain unsupported.
