@@ -495,5 +495,18 @@ class PortTests(unittest.TestCase):
         self.assertTrue((PORT / "export/export.cpp").is_file())
         self.assertIn("export/export.cpp", "platform/xbox360/export/export.cpp")
 
+
+    def test_viewport_helpers(self):
+        helper = PORT / "viewport_helpers.h"
+        self.assertTrue(helper.is_file())
+        with tempfile.TemporaryDirectory() as temp_dir:
+            binary = Path(temp_dir) / "viewport_helpers_test"
+            subprocess.check_call([
+                "c++", "-std=c++11", "-Wall", "-Wextra", "-Werror",
+                "-I", str(PORT), str(ROOT / "tests/test_viewport_helpers.cpp"),
+                "-o", str(binary),
+            ])
+            subprocess.check_call([str(binary)])
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
