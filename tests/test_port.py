@@ -110,7 +110,8 @@ class PortTests(unittest.TestCase):
     def test_platform_config_provides_libc_headers_without_gles(self):
         config = (PORT / "platform_config.h").read_text(encoding="utf-8")
         self.assertIn("#include <alloca.h>", config)
-        self.assertIn("#include <malloc.h>", config)
+        self.assertNotIn("#include <malloc.h>", config)
+        self.assertIn("Do not include <malloc.h> here", config)
         self.assertIn("#include <sys/stat.h>", config)
         self.assertIn("#define lstat stat", config)
         self.assertNotIn("#define GLES2_INCLUDE_H", config)
