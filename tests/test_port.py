@@ -555,6 +555,18 @@ class PortTests(unittest.TestCase):
         self.assertIn("get_stdin_string(bool p_block)", source)
         self.assertIn("return String();", source.split("String OS_Xbox360::get_stdin_string", 1)[1].split("Point2 OS_Xbox360::get_mouse_position", 1)[0])
 
+    def test_mbedtls_entropy_helper_chunks_to_xsdk_getentropy_limit(self):
+        helper = PORT / "mbedtls_entropy_helpers.h"
+        self.assertTrue(helper.is_file())
+        with tempfile.TemporaryDirectory() as temp_dir:
+            binary = Path(temp_dir) / "mbedtls_entropy_helpers_test"
+            subprocess.check_call([
+                "c++", "-std=c++11", "-Wall", "-Wextra", "-Werror",
+                "-I", str(PORT), str(ROOT / "tests/test_mbedtls_entropy_helpers.cpp"),
+                "-o", str(binary),
+            ])
+            subprocess.check_call([str(binary)])
+
     def test_console_locale_helper(self):
         helper = PORT / "locale_helpers.h"
         self.assertTrue(helper.is_file())
