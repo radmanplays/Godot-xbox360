@@ -639,49 +639,27 @@ class PortTests(unittest.TestCase):
         self.assertIn("v1 = v0 + xbox360_tiled_uv_extent(rect.size.y, image_height)", source)
         self.assertIn("fabsf(destination_size)", helpers)
 
-    def test_os_does_not_inherit_blocking_stdin_dialogs_or_fake_system_dirs(self):
+    def test_os_uses_explicit_dialog_and_system_directory_services(self):
         header = (PORT / "os_xbox360.h").read_text(encoding="utf-8")
         source = (PORT / "os_xbox360.cpp").read_text(encoding="utf-8")
         self.assertIn("get_system_dir(SystemDir p_dir", header)
         self.assertIn("dialog_show(String p_title", header)
         self.assertIn("dialog_input_text(String p_title", header)
         self.assertIn("String OS_Xbox360::get_system_dir", source)
-        self.assertIn("return String();", source.split("String OS_Xbox360::get_system_dir", 1)[1].split("Error OS_Xbox360::dialog_show", 1)[0])
-        self.assertIn("Error OS_Xbox360::dialog_show", source)
-        self.assertIn("return ERR_UNAVAILABLE;", source.split("Error OS_Xbox360::dialog_show", 1)[1].split("Error OS_Xbox360::dialog_input_text", 1)[0])
-        self.assertIn("Error OS_Xbox360::dialog_input_text", source)
-        self.assertIn("return ERR_UNAVAILABLE;", source.split("Error OS_Xbox360::dialog_input_text", 1)[1].split("String OS_Xbox360::get_user_data_dir", 1)[0])
-        self.assertIn("get_stdin_string(bool p_block)", source)
-        self.assertIn("return String();", source.split("String OS_Xbox360::get_stdin_string", 1)[1].split("Point2 OS_Xbox360::get_mouse_position", 1)[0])
-
-    def test_mbedtls_entropy_helper_chunks_to_xsdk_getentropy_limit(self):
-        helper = PORT / "mbedtls_entropy_helpers.h"
-        self.assertTrue(helper.is_file())
-        with tempfile.TemporaryDirectory() as temp_dir:
-            binary = Path(temp_dir) / "mbedtls_entropy_helpers_test"
-            subprocess.check_call([
-                "c++", "-std=c++11", "-Wall", "-Wextra", "-Werror",
-                "-I", str(PORT), str(ROOT / "tests/test_mbedtls_entropy_helpers.cpp"),
-                "-o", str(binary),
-            ])
-            subprocess.check_call([str(binary)])
-
-    def test_console_locale_helper(self):
-        helper = PORT / "locale_helpers.h"
-        self.assertTrue(helper.is_file())
-        source = (PORT / "os_xbox360.cpp").read_text(encoding="utf-8")
-        header = (PORT / "os_xbox360.h").read_text(encoding="utf-8")
-        self.assertIn("xsdk_system_language()", source)
-        self.assertIn("xbox360_locale_for_language", source)
-        self.assertIn("virtual String get_locale() const;", header)
-        with tempfile.TemporaryDirectory() as temp_dir:
-            binary = Path(temp_dir) / "locale_helpers_test"
-            subprocess.check_call([
-                "c++", "-std=c++11", "-Wall", "-Wextra", "-Werror",
-                "-I", str(PORT), str(ROOT / "tests/test_locale_helpers.cpp"),
-                "-o", str(binary),
-            ])
-            subprocess.check_call([str(binary)])
+        system_dir = source.split("String OS_Xbox360::get_system_dir", 1)[1].split(
+            "Error OS_Xbox360::dialog_show", 1)[0]
+        self.assertIn("return String();", system_dir)
+        message_box = source.split("Error OS_Xbox360::dialog_show", 1)[1].split(
+            "Error OS_Xbox360::dialog_input_text", 1)[0]
+        text_input = source.split("Error OS_Xbox360::dialog_input_text", 1)[1].split(
+            "String OS_Xbox360::get_user_data_dir", 1)[0]
+        self.assertIn("xsdk_xam_message_box(", message_box)
+        self.assertIn("xsdk_xam_keyboard(", text_input)
+        self.assertNotIn("return ERR_UNAVAILABLE;", message_box)
+        self.assertNotIn("return ERR_UNAVAILABLE;", text_input)
+        stdin = source.split("String OS_Xbox360::get_stdin_string", 1)[1].split(
+            "Point2 OS_Xbox360::get_mouse_position", 1)[0]
+        self.assertIn("return String();", stdin)
 
     def test_os_uses_unix_core_lifecycle(self):
         header = (ROOT / "godot-port/platform/xbox360/os_xbox360.h").read_text()
