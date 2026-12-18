@@ -76,6 +76,58 @@ def write_mock_filesystem_sources(source):
         encoding="utf-8",
     )
 
+
+def write_mock_mbedtls_sources(source):
+    entropy = source / "thirdparty/mbedtls/library/entropy_poll.c"
+    entropy.parent.mkdir(parents=True, exist_ok=True)
+    entropy.write_text("""#include "common.h"
+int mbedtls_platform_entropy_poll(void *data,
+                                  unsigned char *output, size_t len, size_t *olen)
+{
+    FILE *file;
+    size_t read_len;
+    int ret = MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;
+    ((void) data);
+
+#if defined(HAVE_GETRANDOM)
+    ret = getrandom_wrapper(output, len, 0);
+    if (ret >= 0) {
+        *olen = ret;
+        return 0;
+    } else if (errno != ENOSYS) {
+        return MBEDTLS_ERR_ENTROPY_SOURCE_FAILED;
+    }
+    /* Fall through if the system call isn't known. */
+#else
+    ((void) ret);
+#endif /* HAVE_GETRANDOM */
+
+#if defined(HAVE_SYSCTL_ARND)
+    ((void) file);
+    ((void) read_len);
+    if (sysctl_arnd_wrapper(output, len) == -1) {
+        return MBEDTLS_ERR_ENTROPY_SOURCE_FAILED;
+    }
+    *olen = len;
+    return 0;
+#else
+    *olen = 0;
+    file = fopen("/dev/urandom", "rb");
+    if (file == NULL) {
+        return MBEDTLS_ERR_ENTROPY_SOURCE_FAILED;
+    }
+    read_len = fread(output, 1, len, file);
+    if (read_len != len) {
+        fclose(file);
+        return MBEDTLS_ERR_ENTROPY_SOURCE_FAILED;
+    }
+    fclose(file);
+    *olen = len;
+    return 0;
+#endif /* HAVE_SYSCTL_ARND */
+}
+""", encoding="utf-8")
+
 class PortTests(unittest.TestCase):
     def test_front_buffer_upload_swaps_argb_for_ppc_scanout(self):
         helper = (PORT / "software_canvas.h").read_text(encoding="utf-8")
@@ -198,6 +250,7 @@ class PortTests(unittest.TestCase):
                 encoding="utf-8",
             )
             write_mock_filesystem_sources(source)
+            write_mock_mbedtls_sources(source)
             subprocess.check_call(["python3", str(patcher), str(source)])
             drivers_scsub = (source / "drivers/SCsub").read_text(encoding="utf-8")
             unix_scsub = (source / "drivers/unix/SCsub").read_text(encoding="utf-8")
@@ -246,6 +299,11 @@ class PortTests(unittest.TestCase):
             self.assertLess(interface_scan.index("if (!ifa->ifa_addr)"),
                     interface_scan.index("family = ifa->ifa_addr->sa_family"))
             self.assertIn("info.index = String::num_uint64(1)", interface_scan)
+            entropy = (source / "thirdparty/mbedtls/library/entropy_poll.c").read_text(encoding="utf-8")
+            self.assertIn('#include "platform/xbox360/mbedtls_entropy_helpers.h"', entropy)
+            xbox_entropy = entropy.split("#if defined(XBOX360_ENABLED)", 1)[1].split("#else", 1)[0]
+            self.assertIn("xbox360_mbedtls_entropy_fill(output, len, getentropy)", xbox_entropy)
+            self.assertNotIn("/dev/urandom", xbox_entropy)
             file_access = (source / "drivers/unix/file_access_unix.cpp").read_text(encoding="utf-8")
             self.assertIn('#include "platform/xbox360/fatx_path_helpers.h"', file_access)
             self.assertIn("xbox360_fatx_backup_path_fits(path.utf8().get_data())", file_access)
@@ -264,6 +322,12 @@ class PortTests(unittest.TestCase):
             self.assertEqual(ip_unix, (source / "drivers/unix/ip_unix.cpp").read_text(encoding="utf-8"))
             self.assertEqual(file_access, (source / "drivers/unix/file_access_unix.cpp").read_text(encoding="utf-8"))
             self.assertEqual(dir_access, (source / "drivers/unix/dir_access_unix.cpp").read_text(encoding="utf-8"))
+
+
+    def test_detector_enables_mbedtls_module(self):
+        source = (PORT / "detect.py").read_text(encoding="utf-8")
+        self.assertIn('("builtin_mbedtls", True)', source)
+        self.assertIn('("module_mbedtls_enabled", True)', source)
 
     def test_detector_is_valid_and_checks_sdk(self):
         source = (PORT / "detect.py").read_text(encoding="utf-8")
@@ -658,6 +722,7 @@ class PortTests(unittest.TestCase):
             (source / "drivers/unix/os_unix.cpp").write_text('#include <dlfcn.h>\nvoid OS_Unix::initialize_debugging() {\n\tsigaction(SIGINT, nullptr, nullptr);\n}\nint OS_Unix::unix_initialize_audio(int p_audio_driver) {\n\treturn 0;\n}\nvoid OS_Unix::finalize_core() {\n\tNetSocketPosix::cleanup();\n}\nError OS_Unix::execute(const String &p_path, const List<String> &p_arguments, bool p_blocking, ProcessID *r_child_id, String *r_pipe, int *r_exitcode, bool read_stderr, Mutex *p_pipe_mutex, bool p_open_console) {\n\tfork();\n\treturn OK;\n}\nError OS_Unix::kill(const ProcessID &p_pid) {\n\t::kill(p_pid, SIGKILL);\n\treturn OK;\n}\nint OS_Unix::get_process_id() const {\n\treturn getpid();\n}\nbool OS_Unix::is_process_running(const ProcessID &p_pid) const {\n\twaitpid(p_pid, nullptr, WNOHANG);\n\treturn true;\n}\nbool OS_Unix::has_environment(const String &p_var) const {\n\treturn true;\n}\nError OS_Unix::open_dynamic_library(const String p_path, void *&p_library_handle, bool p_also_set_library_path) {\n\tString path = p_path;\n\treturn OK;\n}\nError OS_Unix::close_dynamic_library(void *p_library_handle) {\n\treturn OK;\n}\nError OS_Unix::get_dynamic_library_symbol_handle(void *p_library_handle, const String p_name, void *&p_symbol_handle, bool p_optional) {\n\treturn OK;\n}\nError OS_Unix::set_cwd(const String &p_cwd) {\n', encoding="utf-8")
             write_mock_network_sources(source)
             write_mock_filesystem_sources(source)
+            write_mock_mbedtls_sources(source)
             (source / "SConstruct").write_text("# mock\n", encoding="utf-8")
             (source / "version.py").write_text("major = 3\nminor = 5\npatch = 3\n", encoding="utf-8")
             subprocess.check_call(["bash", str(ROOT / "scripts/install_godot_port.sh")], env={
