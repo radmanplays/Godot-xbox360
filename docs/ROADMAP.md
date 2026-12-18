@@ -26,10 +26,11 @@ Status is based on the source currently in this branch. A checked item means the
 - [x] Add an XAM per-title content-save mount and map `user://` to `save:/` when mounted; flush and unmount during OS core finalization (PowerPC CI validation pending).
 - [ ] Complete filesystem semantics over xsdk's POSIX/FATX layer: path normalization, directory creation/removal, metadata, access errors, save-package lifetime and consistent `res://`, `user://` and `game:` behavior.
 - [x] Poll all four XAM controller slots, track connection state per device, release stale input on disconnect, and map Godot vibration strength/duration to XAM motor output (host motor conversion tests added).
-- [ ] Finalize stick dead-zone policy and trigger normalization, with host tests for state transitions and axis behavior.
+- [x] Keep sticks as raw normalized axes and triggers as linear [-1,1] axes; Godot InputMap owns action deadzones. Add host tests for button press/release edges, axis noise thresholds and endpoint/trigger normalization.
 - [x] Make audio-driver initialization idempotently finish any previous worker/device state before reinitializing; collect xsdk played/silent/queue-wait statistics and count frame timeouts/errors at shutdown.
-- [ ] Complete channel-layout conversion edge cases, recovery policy and host audio-stream fixtures.
-- [ ] Implement an IPv4 Godot network adapter over xsdk or an Xbox-guarded POSIX adapter; account for `ioctl`/`fcntl` differences, `poll`/`select`, DNS and interface metadata, and explicitly reject unsupported IPv6/System Link behavior.
+- [x] Test stereo and six-channel interleaved-to-planar mapping against xsdk's FL/FR/C/LFE/BL/BR order.
+- [ ] Complete audio queue recovery policy and host audio-stream lifecycle fixtures.
+- [x] Integrate Godot's POSIX TCP/UDP and IP/DNS sources behind Xbox-specific guards, with IPv4-only addressing, unsupported multicast rejection and an explicit no-`ioctl` byte-count fallback. IPv6/System Link remain unsupported; PowerPC CI validates the current source head.
 - [ ] Audit every registered OS service, including system directories, process/dynamic-library/signal paths and Guide/XAM UI lifecycle; implement supported services or return explicit unsupported results.
 
 ## Stage 2 — 2D rendering
@@ -44,7 +45,8 @@ Status is based on the source currently in this branch. A checked item means the
 - [x] Honor `TEXTURE_FLAG_FILTER` with bilinear CPU sampling in both 2D CanvasItem draws and 3D material albedo textures (including sorted transparent triangles).
 - [ ] Add MultiMesh physics interpolation and remaining CanvasItem commands, plus blend modes, mipmapping, anisotropic filtering and mirrored-repeat semantics.
 - [ ] Add CanvasItem material/shader handling or clearly reject unsupported shader materials; cover modulation, blend modes, nine-patches, mesh/multimesh and particle commands.
-- [ ] Add independent Viewport/render-target storage and ViewportTexture support.
+- [x] Add independent software Viewport color/depth storage, target switching, resize, clear/update support, backing ViewportTextures, transparent/vertical-flip flags, screen compositing and sampled-use tracking.
+- [ ] Complete external XR surfaces, depth texture export, full render-target flag behavior and MSAA/FXAA.
 - [ ] Expand font, text, clipping and transform behavior to cover the common Godot 3.5 UI/control use cases.
 - [ ] Add deterministic host image tests for representative 2D scenes and rendering edge cases.
 - [ ] Evaluate and implement a Xenos-accelerated 2D path if the CPU renderer cannot meet the documented performance budget.

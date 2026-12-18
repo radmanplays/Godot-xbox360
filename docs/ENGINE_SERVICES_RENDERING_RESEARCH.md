@@ -34,13 +34,12 @@ Primary pinned source areas:
 
 **xsdk capability.** The pinned xsdk POSIX layer documents TCP/UDP sockets, `poll`, `select`, non-blocking mode, socket timeouts, DNS through `getaddrinfo`, interface enumeration and TLS 1.2 through its mbedTLS port. It documents no IPv6, no System Link secure transport, and some limits in socket error reporting and `select` for high-numbered descriptors.
 
-**Current port gap.** The Godot Unix SCons integration deliberately excludes `net_socket_posix.cpp` and `ip_unix.cpp`; consequently Godot's network classes are not wired up. Re-enabling those files verbatim is not yet safe: `NetSocketPosix` references `ioctl`, close-on-exec/nonblocking `fcntl` paths, IPv6 address and multicast structures, while the xsdk parity list does not promise `ioctl` or IPv6. `IP_Unix` also expects interface-index/netmask details that xsdk's documented `getifaddrs` implementation does not fully provide.
+**Current implementation.** The installer patch includes Godot 3.5.3's `net_socket_posix.cpp` and `ip_unix.cpp` behind Xbox-specific compatibility edits. The socket adapter creates IPv4-only sockets, uses xsdk's BSD TCP/UDP calls, retains the POSIX nonblocking/poll path, restricts DNS resolution to AF_INET, and filters interface enumeration to IPv4. Multicast join/leave is rejected with `ERR_UNAVAILABLE`; the `FIONREAD`/ioctl-based available-byte query returns -1 because xsdk does not expose that ioctl. `SO_REUSEPORT` is mapped to `SO_REUSEADDR`. The patcher tests assert source registration, unsupported-family behavior and idempotence.
 
-**Implementation direction.**
-- Implement a deliberately IPv4-only Godot socket/IP adapter over xsdk's BSD socket and DNS calls, or patch the POSIX adapter behind Xbox-specific feature guards; do not simply re-enable the files and assume ABI parity.
-- Audit nonblocking mode, descriptor flags, `poll`/`select`, socket options, DNS and interface enumeration one syscall at a time.
-- Add compile/link probes for every required symbol and host tests for address conversion, timeout/error mapping and unsupported-family rejection.
-- Explicitly scope out IPv6 and Xbox Live/System Link-specific APIs until their contracts exist.
+**Remaining constraints and validation.**
+- IPv6, IPv6-only sockets, multicast groups and Xbox Live/System Link-specific services remain unsupported.
+- The interface-index fallback is a single xsdk interface index; do not assume desktop interface enumeration semantics.
+- Confirm nonblocking, timeout and error-code mapping in the PowerPC build, and add host fixtures for address conversion and error translation. Runtime socket behavior is not claimed validated by a cross-build alone.
 
 ### 2.3 Controller input
 
