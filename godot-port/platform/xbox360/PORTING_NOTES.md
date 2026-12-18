@@ -10,7 +10,8 @@ This folder adds an experimental Godot 3.5.3 platform target for xsdk. It includ
 - Correct signed trigger-axis range: -1 released and +1 fully pressed.
 - xsdk 48 kHz audio output driver with stereo/surround selection, planar float conversion and guarded teardown.
 - SCons compiler configuration for `powerpc-xsdk-elf`, static linking against `libxsdk.a`, and XEX packaging through xsdk's `elf2xex.py`.
-- Default sidecar PCK boot path (`game:\godot_xbox360.pck`) and a packaging script placing the runtime XEX and exported PCK together.
+- Bounded sidecar PCK path derivation from XAM's loaded XEX image name; the `.xex` suffix is replaced by `.pck`, matching Godot's standard PC exporter output basename.
+- Native Godot 3.5.3 `EditorExportPlatformPC`-based Xbox 360 preset, auto-discovered by SCons; it fixes the architecture to 32-bit PowerPC, disables desktop block-compression options and exports an XEX template plus sidecar PCK.
 - `RasterizerXbox360`, a restricted `RasterizerDummy`-derived platform rasterizer that initializes xsdk GPU/display ownership, renders into a 1280×720 CPU framebuffer and presents via `xsdk_texture_upload_rows` / `xsdk_present_*`.
 - `RasterizerCanvasXbox360`, which handles rectangles, lines, circles, Godot-triangulated polygons, indexed or sequential triangle arrays, triangle-strip polylines and basic textured rectangles (nearest-neighbour sampling, basic flips/regions/tiled rectangles, and per-vertex colour interpolation for supported triangle/line commands).
 - `RasterizerSceneXbox360`, wired through `Rasterizer::get_scene()`, which handles mesh instances with triangle, triangle-strip and triangle-fan surfaces; vertex positions, normals, colours and UV0; indexed and unindexed arrays; camera/model transforms; near/far clipping; perspective-correct interpolation; z-buffering; and basic solid-colour world backgrounds.
