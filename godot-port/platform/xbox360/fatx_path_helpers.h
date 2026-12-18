@@ -1,0 +1,29 @@
+#ifndef GODOT_XBOX360_FATX_PATH_HELPERS_H
+#define GODOT_XBOX360_FATX_PATH_HELPERS_H
+#include <stdbool.h>
+#include <stddef.h>
+
+/* FATX accepts filename components up to 42 characters. xsdk passes ANSI
+ * path bytes to the kernel, so this is a conservative byte-count check. */
+enum {
+    XBOX360_FATX_MAX_COMPONENT_BYTES = 42,
+    XBOX360_FATX_BACKUP_SUFFIX_BYTES = 4
+};
+static inline size_t xbox360_fatx_component_length(const char *p_path) {
+    if (!p_path) return 0;
+    const char *component = p_path;
+    const char *cursor = p_path;
+    for (; *cursor; ++cursor) {
+        if (*cursor == '/' || *cursor == '\\') component = cursor + 1;
+    }
+    return (size_t)(cursor - component);
+}
+static inline bool xbox360_fatx_component_fits(const char *p_path) {
+    const size_t length = xbox360_fatx_component_length(p_path);
+    return length > 0 && length <= XBOX360_FATX_MAX_COMPONENT_BYTES;
+}
+static inline bool xbox360_fatx_backup_path_fits(const char *p_path) {
+    const size_t length = xbox360_fatx_component_length(p_path);
+    return length > 0 && length + XBOX360_FATX_BACKUP_SUFFIX_BYTES <= XBOX360_FATX_MAX_COMPONENT_BYTES;
+}
+#endif
