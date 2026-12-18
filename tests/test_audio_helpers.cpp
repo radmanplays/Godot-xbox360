@@ -8,6 +8,26 @@ int main() {
     const int32_t stereo[] = { INT32_MIN, INT32_MAX, 0, 1073741824 };
     float frame[12] = {};
     godot_interleaved_to_xsdk_planar(stereo, 2, frame, 2);
+    /* Verify 5.1 source interleaving is re-laid out into xsdk's
+     * planar FL, FR, C, LFE, BL, BR order without channel swapping. */
+    const int32_t surround[] = {
+        INT32_MIN, 0, INT32_MAX, 1073741824, -1073741824, INT32_MAX,
+        INT32_MAX, INT32_MIN, 0, INT32_MIN, 0, -1073741824
+    };
+    float surround_frame[12] = {};
+    godot_interleaved_to_xsdk_planar(surround, 6, surround_frame, 2);
+    assert(surround_frame[0] == -1.0f);
+    assert(surround_frame[1] > 0.999f);
+    assert(surround_frame[2] == 0.0f);
+    assert(surround_frame[3] == -1.0f);
+    assert(surround_frame[4] > 0.999f && surround_frame[4] <= 1.0f);
+    assert(surround_frame[5] == 0.0f);
+    assert(surround_frame[6] > 0.49f && surround_frame[6] < 0.51f);
+    assert(surround_frame[7] == -1.0f);
+    assert(surround_frame[8] < -0.49f && surround_frame[8] > -0.51f);
+    assert(surround_frame[9] == 0.0f);
+    assert(surround_frame[10] > 0.999f && surround_frame[10] <= 1.0f);
+    assert(surround_frame[11] < -0.49f && surround_frame[11] > -0.51f);
     assert(frame[0] == -1.0f);
     assert(frame[1] == 0.0f);
     assert(frame[2] > 0.999f && frame[2] <= 1.0f);
