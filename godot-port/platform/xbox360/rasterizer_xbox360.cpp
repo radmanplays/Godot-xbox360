@@ -863,16 +863,14 @@ void RasterizerStorageXbox360::render_target_set_size(RID p_render_target, int p
     target->width = p_width;
     target->height = p_height;
     texture_allocate(target->texture, p_width, p_height, 1, Image::FORMAT_RGBA8);
-    target->used = true;
 }
 
 RID RasterizerStorageXbox360::render_target_get_texture(RID p_render_target) const {
-    /* A ViewportTexture consumer makes an on-demand viewport eligible to
-     * update. This mirrors the usage tracking performed when a backend binds
-     * its render-target texture for sampling. */
-    RenderTargetData *target = const_cast<RenderTargetData *>(render_target_get_data(p_render_target));
-    if (!target) return RID();
-    target->used = true;
+    /* Requesting the ViewportTexture RID is resource lookup, not proof that a
+     * visible draw sampled it. texture_get_revision() marks the target when a
+     * CanvasItem or 3D texture cache actually consumes the backing texture. */
+    const RenderTargetData *target = render_target_get_data(p_render_target);
+    if (!target || (target->flags & (1u << RENDER_TARGET_NO_SAMPLING))) return RID();
     return target->texture;
 }
 
@@ -2348,7 +2346,6 @@ void RasterizerXbox360::clear_render_target(const Color &p_color) {
                 storage_xbox360.render_target_get_data(current_render_target);
         if (target) {
             for (size_t i = 0; i < count; ++i) target->depth[i] = FLT_MAX;
-            target->used = true;
         }
     } else if (current_depthbuffer) {
         for (size_t i = 0; i < count; ++i) current_depthbuffer[i] = FLT_MAX;
