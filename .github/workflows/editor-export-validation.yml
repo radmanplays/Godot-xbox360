@@ -42,9 +42,22 @@ jobs:
 
       - name: Fetch pinned Godot 3.5.3 source
         run: |
-          git clone --filter=blob:none https://github.com/godotengine/godot.git "$GODOT_SOURCE"
-          git -C "$GODOT_SOURCE" checkout --detach "$GODOT_COMMIT"
-          test "$(git -C "$GODOT_SOURCE" rev-parse HEAD)" = "$GODOT_COMMIT"
+          # GitHub occasionally resets large filtered clones. Retry the complete
+          # clone-and-checkout transaction so a partial promisor clone is discarded.
+          for attempt in 1 2 3 4 5; do
+            rm -rf "$GODOT_SOURCE"
+            if git clone --filter=blob:none https://github.com/godotengine/godot.git "$GODOT_SOURCE" &&
+                git -C "$GODOT_SOURCE" checkout --detach "$GODOT_COMMIT" &&
+                test "$(git -C "$GODOT_SOURCE" rev-parse HEAD)" = "$GODOT_COMMIT"; then
+              break
+            fi
+            if [ "$attempt" -eq 5 ]; then
+              echo "Failed to fetch pinned Godot source after $attempt attempts." >&2
+              exit 1
+            fi
+            echo "Pinned Godot fetch failed; retrying in $((attempt * 10)) seconds." >&2
+            sleep "$((attempt * 10))"
+          done
 
       - name: Install Xbox 360 platform and editor exporter
         env:
