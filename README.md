@@ -19,6 +19,7 @@ This is a restricted compatibility slice, not a full Godot renderer. It does not
 - `scripts/export_and_package.sh`: exports a PCK with an existing Godot editor preset, then bundles it beside the Xbox 360 runtime.
 - `.github/workflows/powerpc-build.yml`: pinned CI build of xsdk's PowerPC toolchain, xsdk runtime library and the Godot 3.5.3 Xbox 360 XEX.
 - `tests/`: host-side checks, including C++ unit tests for audio conversion and software 2D/3D raster primitives, plus a host-only 720p software 3D microbenchmark.
+- `docs/PORT_STATUS.md`: implementation status, supported features and remaining target-validation blockers.
 
 Run the 720p host microbenchmark with:
 
@@ -28,7 +29,6 @@ c++ -std=c++11 -O3 -DNDEBUG -march=native -I godot-port/platform/xbox360 tests/b
 ```
 
 This measures only the standalone CPU triangle rasterizer; it does not exercise Godot scene traversal, the PowerPC compiler, Xenos upload/presentation or console hardware.
-- `docs/PORT_STATUS.md`: implementation status and blockers.
 
 ## Supported source baseline
 
@@ -85,7 +85,11 @@ bash scripts/install_godot_port.sh
 
 This adds `platform/xbox360` to that Godot checkout. It refuses to overwrite an existing folder.
 
-## 5. Install-time xsdk compatibility patch\n\nThe installer runs `scripts/patch_godot_xbox360.py` against the pinned Godot 3.5.3 tree. Because the Xbox title runs without POSIX networking or dynamic-library loading, this patch excludes the Unix IP/socket source files, guards the Unix socket cleanup call under `NO_NETWORK`, and returns `ERR_UNAVAILABLE` from the Unix dynamic-library methods on Xbox 360. It does not add fake POSIX headers or change the upstream source outside the checked-out Godot tree. Re-running the patch is safe.\n\n## 6. Attempt the Godot XEX build
+## 5. Install-time xsdk compatibility patch
+
+The installer runs `scripts/patch_godot_xbox360.py` against the pinned Godot 3.5.3 tree. Because the Xbox title runs without POSIX networking or dynamic-library loading, this patch excludes the Unix IP/socket source files, guards the Unix socket cleanup call under `NO_NETWORK`, and returns `ERR_UNAVAILABLE` from the Unix dynamic-library methods on Xbox 360. It does not add fake POSIX headers or change the upstream source outside the checked-out Godot tree. Re-running the patch is safe.
+
+## 6. Attempt the Godot XEX build
 
 ```bash
 export GODOT_SOURCE="$PWD/godot-3.5.3"
@@ -96,15 +100,39 @@ JOBS=4 bash scripts/build_godot_port.sh
 
 The intended output is `godot-3.5.3/bin/godot_xbox360.xex`. The runtime uses restricted CPU 2D and basic CPU 3D rendering; successful linkage and visible output still need validation with the actual xsdk toolchain and hardware. The platform build may expose unsupported compiler/library assumptions.
 
-## 7. Package an exported project PCK
-
-Export your project from the desktop Godot 3.5.3 editor as a `.pck` (do not use an executable export). Then package that PCK beside the runtime XEX:
+The XEX title metadata can be set for each build through environment variables. `XBOX360_TITLE_ID` defaults to `474F4432`, `XBOX360_TITLE_NAME` to `Godot Xbox 360`, and `XBOX360_TITLE_VERSION` to `0.1.0.0`. For example:
 
 ```bash
-GODOT_PCK="/path/to/your-game.pck" ./scripts/package_game.sh
+XBOX360_TITLE_ID=474F4432 \\
+XBOX360_TITLE_NAME="My Game" \\
+XBOX360_TITLE_VERSION=1.0.0.0 \\
+JOBS=4 bash scripts/build_godot_port.sh
 ```
 
-This creates `dist/godot_xbox360.xex` and `dist/godot_xbox360.pck`. Copy **both files into the same Xbox 360 title directory**. The runtime defaults to loading `game:\\godot_xbox360.pck`. This is a basic sidecar pack workflow, not an Editor export preset, and resource discovery must still be validated on the target.
+Use a title ID that is appropriate for your own homebrew title; this metadata does not sign, package, or grant console compatibility to the XEX.
+
+## 7. Export and package a game PCK
+
+First configure a normal Godot 3.5.3 export preset in the game's `export_presets.cfg`. The preset name passed below must match that file exactly. Then export just the project data and package it beside the already-built Xbox 360 runtime:
+
+```bash
+GODOT_EDITOR=godot \\
+GODOT_XEX="$PWD/godot-port/godot_xbox360.xex" \\
+bash scripts/export_and_package.sh \\
+  "/path/to/your-game" "Linux/X11" "$PWD/dist"
+```
+
+Replace `Linux/X11` with the exact name of a preset in your project. The helper uses Godot's `--export-pack` command, checks that a non-empty PCK was produced, and writes `dist/godot_xbox360.xex` plus `dist/godot_xbox360.pck`. Copy **both files into the same Xbox 360 title directory**. The runtime currently defaults to `game:\\\\godot_xbox360.pck`.
+
+For a PCK that you exported manually, use the lower-level packager instead:
+
+```bash
+GODOT_XEX="$PWD/godot-port/godot_xbox360.xex" \\
+GODOT_PCK="/path/to/your-game.pck" \\
+bash scripts/package_game.sh "$PWD/dist"
+```
+
+This workflow reuses a standard desktop preset to produce project data. It does **not** add an Xbox 360 `EditorExportPlatform`, create an Xbox export preset, or prove that the `game:` sidecar path resolves on a console. Resource discovery must still be checked in a real title run.
 
 ## 3D reference scene
 
