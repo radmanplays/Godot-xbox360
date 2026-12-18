@@ -14,6 +14,7 @@
 #include "main/input_default.h"
 #include "servers/visual_server.h"
 #include "xsdk/xam.h"
+#include "core/os/os.h"
 
 #include <stdint.h>
 
@@ -84,6 +85,7 @@ public:
     virtual bool set_environment(const String &p_var, const String &p_value) const;
 
     virtual String get_name() const;
+    virtual String get_locale() const;
     virtual String get_system_dir(SystemDir p_dir, bool p_shared_storage = false) const;
     virtual Error dialog_show(String p_title, String p_description, Vector<String> p_buttons, Object *p_obj, String p_callback);
     virtual Error dialog_input_text(String p_title, String p_description, String p_partial, Object *p_obj, String p_callback);

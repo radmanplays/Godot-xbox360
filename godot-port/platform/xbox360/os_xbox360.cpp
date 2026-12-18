@@ -17,6 +17,7 @@
 #include "xsdk/xam.h"
 #include "xsdk/gpu.h"
 #include "xsdk/log.h"
+#include "xsdk/system.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -28,6 +29,7 @@
 #include "user_data_path.h"
 #include "save_lifecycle_helpers.h"
 #include "timer_helpers.h"
+#include "locale_helpers.h"
 #include "core/os/input_event.h"
 
 static const uint64_t WINDOWS_TO_UNIX_EPOCH_100NS = 116444736000000000ULL;
@@ -434,6 +436,10 @@ bool OS_Xbox360::set_environment(const String &p_var, const String &p_value) con
 }
 
 String OS_Xbox360::get_name() const { return "Xbox 360 (xsdk)"; }
+
+String OS_Xbox360::get_locale() const {
+    return String(xbox360_locale_for_language(xsdk_system_language()));
+}
 
 String OS_Xbox360::get_system_dir(SystemDir p_dir, bool p_shared_storage) const {
     (void)p_dir;

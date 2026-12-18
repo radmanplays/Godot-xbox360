@@ -555,6 +555,23 @@ class PortTests(unittest.TestCase):
         self.assertIn("get_stdin_string(bool p_block)", source)
         self.assertIn("return String();", source.split("String OS_Xbox360::get_stdin_string", 1)[1].split("Point2 OS_Xbox360::get_mouse_position", 1)[0])
 
+    def test_console_locale_helper(self):
+        helper = PORT / "locale_helpers.h"
+        self.assertTrue(helper.is_file())
+        source = (PORT / "os_xbox360.cpp").read_text(encoding="utf-8")
+        header = (PORT / "os_xbox360.h").read_text(encoding="utf-8")
+        self.assertIn("xsdk_system_language()", source)
+        self.assertIn("xbox360_locale_for_language", source)
+        self.assertIn("virtual String get_locale() const;", header)
+        with tempfile.TemporaryDirectory() as temp_dir:
+            binary = Path(temp_dir) / "locale_helpers_test"
+            subprocess.check_call([
+                "c++", "-std=c++11", "-Wall", "-Wextra", "-Werror",
+                "-I", str(PORT), str(ROOT / "tests/test_locale_helpers.cpp"),
+                "-o", str(binary),
+            ])
+            subprocess.check_call([str(binary)])
+
     def test_os_uses_unix_core_lifecycle(self):
         header = (ROOT / "godot-port/platform/xbox360/os_xbox360.h").read_text()
         source = (ROOT / "godot-port/platform/xbox360/os_xbox360.cpp").read_text()
