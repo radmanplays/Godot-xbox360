@@ -39,7 +39,9 @@ def main():
     drivers_scsub = root / "drivers/SCsub"
     unix_scsub = root / "drivers/unix/SCsub"
     os_unix = root / "drivers/unix/os_unix.cpp"
-    if not (root / "SConstruct").is_file() or not drivers_scsub.is_file() or not unix_scsub.is_file() or not os_unix.is_file():
+    net_socket = root / "drivers/unix/net_socket_posix.cpp"
+    ip_unix = root / "drivers/unix/ip_unix.cpp"
+    if not (root / "SConstruct").is_file() or not drivers_scsub.is_file() or not unix_scsub.is_file() or not os_unix.is_file() or not net_socket.is_file() or not ip_unix.is_file():
         print("Not a compatible Godot source tree.", file=sys.stderr)
         return 2
 
@@ -57,6 +59,8 @@ def main():
 \tenv.add_source_files(env.drivers_sources, [
 \t\t"dir_access_unix.cpp",
 \t\t"file_access_unix.cpp",
+\t\t"ip_unix.cpp",
+\t\t"net_socket_posix.cpp",
 \t\t"os_unix.cpp",
 \t\t"thread_posix.cpp",
 \t])
@@ -113,6 +117,165 @@ else:
         "Error OS_Unix::set_cwd(",
         "\t(void)p_library_handle;\n\t(void)p_name;\n\t(void)p_optional;\n\tp_symbol_handle = nullptr;\n\treturn ERR_UNAVAILABLE;"
     )
+
+    # xsdk's BSD socket API is IPv4-only. Reuse Godot's POSIX socket facade,
+    # but compile out its IPv6 and ioctl dependencies instead of advertising
+    # unsupported address families or unresolved libc symbols.
+    replace_once(
+        net_socket,
+        "#include <sys/ioctl.h>",
+        "#ifndef XBOX360_ENABLED\n#include <sys/ioctl.h>\n#endif"
+    )
+    replace_once(
+        net_socket,
+        "#define SOCK_IOCTL ioctl",
+        "#ifndef XBOX360_ENABLED\n#define SOCK_IOCTL ioctl\n#else\n#define SOCK_IOCTL(...) (-1)\n#endif"
+    )
+    wrap_function(
+        net_socket,
+        "size_t NetSocketPosix::_set_addr_storage(",
+        "void NetSocketPosix::_set_ip_port(",
+        "\tmemset(p_addr, 0, sizeof(struct sockaddr_storage));\n"
+        "\tif (p_ip_type != IP::TYPE_IPV4 && p_ip_type != IP::TYPE_ANY) return 0;\n"
+        "\tif (!p_ip.is_wildcard() && !p_ip.is_ipv4()) return 0;\n"
+        "\tstruct sockaddr_in *addr4 = (struct sockaddr_in *)p_addr;\n"
+        "\taddr4->sin_family = AF_INET;\n"
+        "\taddr4->sin_port = htons(p_port);\n"
+        "\tif (p_ip.is_valid()) memcpy(&addr4->sin_addr.s_addr, p_ip.get_ipv4(), 4);\n"
+        "\telse addr4->sin_addr.s_addr = INADDR_ANY;\n"
+        "\treturn sizeof(sockaddr_in);"
+    )
+    wrap_function(
+        net_socket,
+        "void NetSocketPosix::_set_ip_port(",
+        "NetSocket *NetSocketPosix::_create_func(",
+        "\tif (p_addr->ss_family != AF_INET) {\n"
+        "\t\tERR_PRINT(\"Xbox 360 socket returned a non-IPv4 address.\");\n"
+        "\t\tr_ip = IP_Address();\n"
+        "\t\tr_port = 0;\n"
+        "\t\treturn;\n"
+        "\t}\n"
+        "\tstruct sockaddr_in *addr4 = (struct sockaddr_in *)p_addr;\n"
+        "\tr_ip.set_ipv4((uint8_t *)&addr4->sin_addr.s_addr);\n"
+        "\tr_port = ntohs(addr4->sin_port);"
+    )
+    wrap_function(
+        net_socket,
+        "_FORCE_INLINE_ Error NetSocketPosix::_change_multicast_group(",
+        "void NetSocketPosix::_set_socket(",
+        "\t(void)p_ip;\n\t(void)p_if_name;\n\t(void)p_add;\n\treturn ERR_UNAVAILABLE;"
+    )
+    wrap_function(
+        net_socket,
+        "bool NetSocketPosix::_can_use_ip(",
+        "_FORCE_INLINE_ Error NetSocketPosix::_change_multicast_group(",
+        "\tif (p_for_bind && !(p_ip.is_valid() || p_ip.is_wildcard())) return false;\n"
+        "\tif (!p_for_bind && !p_ip.is_valid()) return false;\n"
+        "\treturn p_ip.is_ipv4() || p_ip.is_wildcard();"
+    )
+    wrap_function(
+        net_socket,
+        "Error NetSocketPosix::open(",
+        "void NetSocketPosix::close(",
+        "\tERR_FAIL_COND_V(is_open(), ERR_ALREADY_IN_USE);\n"
+        "\tERR_FAIL_COND_V(ip_type > IP::TYPE_ANY || ip_type < IP::TYPE_NONE, ERR_INVALID_PARAMETER);\n"
+        "\tERR_FAIL_COND_V(ip_type == IP::TYPE_IPV6 || ip_type == IP::TYPE_NONE, ERR_UNAVAILABLE);\n"
+        "\t// XSDK only exposes IPv4 sockets; TYPE_ANY is therefore IPv4-only.\n"
+        "\tip_type = IP::TYPE_IPV4;\n"
+        "\tconst int protocol = p_sock_type == TYPE_TCP ? IPPROTO_TCP : IPPROTO_UDP;\n"
+        "\tconst int type = p_sock_type == TYPE_TCP ? SOCK_STREAM : SOCK_DGRAM;\n"
+        "\t_sock = socket(AF_INET, type, protocol);\n"
+        "\tERR_FAIL_COND_V(_sock == SOCK_EMPTY, FAILED);\n"
+        "\t_ip_type = IP::TYPE_IPV4;\n"
+        "\tif (protocol == IPPROTO_UDP) set_broadcasting_enabled(false);\n"
+        "\t_is_stream = p_sock_type == TYPE_TCP;\n"
+        "\t_set_close_exec_enabled(true);\n"
+        "\treturn OK;"
+    )
+    wrap_function(
+        net_socket,
+        "Error NetSocketPosix::recvfrom(",
+        "Error NetSocketPosix::send(",
+        "\tERR_FAIL_COND_V(!is_open(), ERR_UNCONFIGURED);\n"
+        "\tstruct sockaddr_in from;\n\tmemset(&from, 0, sizeof(from));\n"
+        "\tsocklen_t len = sizeof(from);\n"
+        "\tr_read = ::recvfrom(_sock, SOCK_BUF(p_buffer), p_len, p_peek ? MSG_PEEK : 0, (struct sockaddr *)&from, &len);\n"
+        "\tif (r_read < 0) {\n"
+        "\t\tNetError err = _get_socket_error();\n"
+        "\t\tif (err == ERR_NET_WOULD_BLOCK) return ERR_BUSY;\n"
+        "\t\tif (err == ERR_NET_BUFFER_TOO_SMALL) return ERR_OUT_OF_MEMORY;\n"
+        "\t\treturn FAILED;\n\t}\n"
+        "\tif (from.sin_family != AF_INET) return FAILED;\n"
+        "\tr_ip.set_ipv4((uint8_t *)&from.sin_addr);\n"
+        "\tr_port = ntohs(from.sin_port);\n"
+        "\treturn OK;"
+    )
+    wrap_function(
+        net_socket,
+        "void NetSocketPosix::set_ipv6_only_enabled(",
+        "void NetSocketPosix::set_tcp_no_delay_enabled(",
+        "\t(void)p_enabled;\n"
+        "\tWARN_PRINT_ONCE(\"IPv6 socket options are unavailable on Xbox 360.\");"
+    )
+    wrap_function(
+        net_socket,
+        "int NetSocketPosix::get_available_bytes() const",
+        "Ref<NetSocket> NetSocketPosix::accept(",
+        "\tERR_FAIL_COND_V(!is_open(), -1);\n"
+        "\t// xsdk does not expose FIONREAD/ioctl; callers must use recv/poll.\n"
+        "\treturn -1;"
+    )
+
+    replace_once(
+        ip_unix,
+        """static IP_Address _sockaddr2ip(struct sockaddr *p_addr) {
+\tIP_Address ip;
+
+\tif (p_addr->sa_family == AF_INET) {
+\t\tstruct sockaddr_in *addr = (struct sockaddr_in *)p_addr;
+\t\tip.set_ipv4((uint8_t *)&(addr->sin_addr));
+\t} else if (p_addr->sa_family == AF_INET6) {
+\t\tstruct sockaddr_in6 *addr6 = (struct sockaddr_in6 *)p_addr;
+\t\tip.set_ipv6(addr6->sin6_addr.s6_addr);
+\t};
+
+\treturn ip;
+};""",
+        """static IP_Address _sockaddr2ip(struct sockaddr *p_addr) {
+\tIP_Address ip;
+\tif (p_addr && p_addr->sa_family == AF_INET) {
+\t\tstruct sockaddr_in *addr = (struct sockaddr_in *)p_addr;
+\t\tip.set_ipv4((uint8_t *)&addr->sin_addr);
+\t}
+\treturn ip;
+};"""
+    )
+    wrap_function(
+        ip_unix,
+        "void IP_Unix::_resolve_hostname(",
+        "#if defined(WINDOWS_ENABLED)",
+        "\tif (p_type == TYPE_IPV6) return; // xsdk DNS resolves IPv4 only.\n"
+        "\tstruct addrinfo hints;\n\tstruct addrinfo *result = nullptr;\n"
+        "\tmemset(&hints, 0, sizeof(hints));\n\thints.ai_family = AF_INET;\n"
+        "\tconst int error = getaddrinfo(p_hostname.utf8().get_data(), nullptr, &hints, &result);\n"
+        "\tif (error != 0 || !result) { if (result) freeaddrinfo(result); return; }\n"
+        "\tfor (struct addrinfo *entry = result; entry; entry = entry->ai_next) {\n"
+        "\t\tif (!entry->ai_addr || entry->ai_family != AF_INET) continue;\n"
+        "\t\tIP_Address ip = _sockaddr2ip(entry->ai_addr);\n"
+        "\t\tif (ip.is_valid() && !r_addresses.find(ip)) r_addresses.push_back(ip);\n"
+        "\t}\n\tfreeaddrinfo(result);"
+    )
+    replace_once(
+        ip_unix,
+        "family != AF_INET && family != AF_INET6",
+        "family != AF_INET"
+    )
+    replace_once(
+        ip_unix,
+        'info.index = String::num_uint64(if_nametoindex(ifa->ifa_name));',
+        'info.index = String::num_uint64(1); // xsdk exposes one interface, eth0.'
+    )
+
     print("Applied Godot 3.5.3 Xbox 360 Unix compatibility patch.")
     return 0
 
