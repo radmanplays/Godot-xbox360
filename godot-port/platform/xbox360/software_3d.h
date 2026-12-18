@@ -86,13 +86,11 @@ class Xbox360Software3D {
     }
 
     static uint32_t sample_rgba8(const uint8_t *texture, int width, int height,
-            double u, double v, bool repeat) {
+            double u, double v, bool repeat, bool filter) {
         if (!texture || width <= 0 || height <= 0 || u != u || v != v ||
                 u > 1.7976931348623157e+308 || u < -1.7976931348623157e+308 ||
                 v > 1.7976931348623157e+308 || v < -1.7976931348623157e+308) return 0xFFFFFFFFu;
         if (repeat) {
-            /* floor-based wrapping avoids the general-purpose fmod path in
-             * the per-pixel hot loop. */
             u -= floor(u);
             v -= floor(v);
         } else {
@@ -101,18 +99,46 @@ class Xbox360Software3D {
             if (u > 1.0) u = 1.0;
             if (v > 1.0) v = 1.0;
         }
-        /* After wrapping/clamping, coordinates are in [0, 1]. Conversion to
-         * int is floor for non-negative values, so no second floor and no
-         * per-pixel modulo are needed. */
-        int x = (int)(u * width);
-        int y = (int)(v * height);
+        if (filter) {
+            /* Normalized GPU linear sampling uses a half-texel offset. */
+            const double tex_x = u * width - 0.5;
+            const double tex_y = v * height - 0.5;
+            const int rx0 = (int)floor(tex_x), ry0 = (int)floor(tex_y);
+            const int rx1 = rx0 + 1, ry1 = ry0 + 1;
+            const double fx = tex_x - rx0, fy = tex_y - ry0;
+            int x0 = rx0, x1 = rx1, y0 = ry0, y1 = ry1;
+            if (repeat) {
+                if (x0 < 0) x0 += width;
+                if (x1 >= width) x1 -= width;
+                if (y0 < 0) y0 += height;
+                if (y1 >= height) y1 -= height;
+            } else {
+                if (x0 < 0) x0 = 0; else if (x0 >= width) x0 = width - 1;
+                if (x1 < 0) x1 = 0; else if (x1 >= width) x1 = width - 1;
+                if (y0 < 0) y0 = 0; else if (y0 >= height) y0 = height - 1;
+                if (y1 < 0) y1 = 0; else if (y1 >= height) y1 = height - 1;
+            }
+            const uint8_t *s00 = texture + ((size_t)y0 * width + x0) * 4;
+            const uint8_t *s10 = texture + ((size_t)y0 * width + x1) * 4;
+            const uint8_t *s01 = texture + ((size_t)y1 * width + x0) * 4;
+            const uint8_t *s11 = texture + ((size_t)y1 * width + x1) * 4;
+            uint8_t c[4];
+            for (int k = 0; k < 4; ++k) {
+                const double top = s00[k] * (1.0 - fx) + s10[k] * fx;
+                const double bottom = s01[k] * (1.0 - fx) + s11[k] * fx;
+                c[k] = (uint8_t)(top * (1.0 - fy) + bottom * fy + 0.5);
+            }
+            return ((uint32_t)c[3] << 24) | ((uint32_t)c[0] << 16) |
+                    ((uint32_t)c[1] << 8) | c[2];
+        }
+        int x = (int)(u * width), y = (int)(v * height);
         if (x >= width) x = width - 1;
         if (y >= height) y = height - 1;
         if (x < 0) x = 0;
         if (y < 0) y = 0;
-        const uint8_t *pixel = texture + ((size_t)y * (size_t)width + (size_t)x) * 4;
+        const uint8_t *pixel = texture + ((size_t)y * width + x) * 4;
         return ((uint32_t)pixel[3] << 24) | ((uint32_t)pixel[0] << 16) |
-                ((uint32_t)pixel[1] << 8) | (uint32_t)pixel[2];
+                ((uint32_t)pixel[1] << 8) | pixel[2];
     }
 
     static uint32_t blend(uint32_t source, uint32_t destination) {
@@ -161,7 +187,7 @@ public:
             const Xbox360Software3DVertex &input_b,
             const Xbox360Software3DVertex &input_c, bool perspective_correct = true,
             const uint8_t *texture = 0, int texture_width = 0, int texture_height = 0,
-            bool texture_repeat = true) {
+            bool texture_repeat = true, bool texture_filter = false) {
         if (!pixels || !depth_buffer || width <= 0 || height <= 0) return false;
         if (!finite(input_a.x) || !finite(input_a.y) || !finite(input_a.depth) ||
                 !finite(input_b.x) || !finite(input_b.y) || !finite(input_b.depth) ||
@@ -279,7 +305,7 @@ public:
                                     v = (double)wa * a.v + (double)wb * b.v + (double)wc * c.v;
                                 }
                                 color = modulate(color, sample_rgba8(texture, texture_width,
-                                        texture_height, u, v, texture_repeat));
+                                        texture_height, u, v, texture_repeat, texture_filter));
                             }
                             const uint32_t alpha = color >> 24;
                             /* Transparent fragments do not write depth. The

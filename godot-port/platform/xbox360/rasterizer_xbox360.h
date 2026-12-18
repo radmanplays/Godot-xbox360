@@ -251,10 +251,11 @@ class RasterizerSceneXbox360 : public RasterizerSceneDummy {
         int width;
         int height;
         bool repeat;
+        bool filter;
         bool has_alpha;
         PoolVector<uint8_t> rgba;
         TextureCacheEntry() : revision(0), last_used_frame(0), byte_size(0), width(0), height(0),
-                repeat(false), has_alpha(false) {}
+                repeat(false), filter(false), has_alpha(false) {}
     };
 
     struct TransparentTriangle {
@@ -263,9 +264,10 @@ class RasterizerSceneXbox360 : public RasterizerSceneDummy {
         float depth;
         bool use_texture;
         bool texture_repeat;
+        bool texture_filter;
         bool perspective_correct;
         TransparentTriangle() : depth(0.0f), use_texture(false), texture_repeat(true),
-                perspective_correct(true) {}
+                texture_filter(false), perspective_correct(true) {}
     };
 
     struct TransparentTriangleSort {

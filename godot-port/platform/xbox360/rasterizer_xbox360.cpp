@@ -1659,6 +1659,7 @@ RasterizerSceneXbox360::TextureCacheEntry *RasterizerSceneXbox360::get_texture_c
     if ((size_t)entry.rgba.size() < required_bytes) return NULL;
     entry.byte_size = (uint64_t)required_bytes;
     entry.repeat = (storage->texture_get_flags(p_texture) & VS::TEXTURE_FLAG_REPEAT) != 0;
+    entry.filter = (storage->texture_get_flags(p_texture) & VS::TEXTURE_FLAG_FILTER) != 0;
     PoolVector<uint8_t>::Read alpha_read = entry.rgba.read();
     for (size_t i = 3; i < required_bytes; i += 4) {
         if (alpha_read[i] != 255u) {
@@ -1793,6 +1794,7 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance,
         const int texture_width = use_texture ? texture_entry->width : 0;
         const int texture_height = use_texture ? texture_entry->height : 0;
         const bool texture_repeat = use_texture ? texture_entry->repeat : true;
+        const bool texture_filter = use_texture && texture_entry->filter;
         const bool texture_has_alpha = use_texture && texture_entry->has_alpha;
 
         const int element_count = indices.size() > 0 ? indices.size() : vertex_count;
@@ -1922,6 +1924,7 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance,
                         pending.texture = use_texture ? albedo_texture : RID();
                         pending.use_texture = use_texture;
                         pending.texture_repeat = texture_repeat;
+                        pending.texture_filter = texture_filter;
                         pending.perspective_correct = perspective_correct;
                         pending.depth = (screen[0].depth + screen[1].depth + screen[2].depth) / 3.0f;
                         transparent_triangles.push_back(pending);
@@ -1929,7 +1932,7 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance,
                         renderer.draw_triangle(screen[0], screen[1], screen[2], perspective_correct,
                                 use_texture ? texture_read.ptr() : NULL,
                                 use_texture ? texture_width : 0,
-                                use_texture ? texture_height : 0, texture_repeat);
+                                use_texture ? texture_height : 0, texture_repeat, texture_filter);
                     }
                 }
             }
@@ -2018,7 +2021,7 @@ void RasterizerSceneXbox360::render_scene(const Transform &p_cam_transform,
         renderer.draw_triangle(triangle.vertices[0], triangle.vertices[1], triangle.vertices[2],
                 triangle.perspective_correct, texture_entry ? texture_read.ptr() : NULL,
                 texture_entry ? texture_entry->width : 0,
-                texture_entry ? texture_entry->height : 0, triangle.texture_repeat);
+                texture_entry ? texture_entry->height : 0, triangle.texture_repeat, triangle.texture_filter);
     }
     transparent_triangles.clear();
     prune_texture_cache();
