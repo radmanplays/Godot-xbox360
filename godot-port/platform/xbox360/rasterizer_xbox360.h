@@ -11,6 +11,7 @@
  * than reaching into DummyTexture/texture_owner, which are implementation
  * details and may be private in the pinned Godot 3.5.3 header. */
 class RasterizerStorageXbox360 : public RasterizerStorageDummy {
+    friend class RasterizerXbox360;
     struct LightData : public RID_Data {
         VS::LightType type;
         Color color;
