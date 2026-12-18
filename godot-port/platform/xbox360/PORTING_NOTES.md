@@ -39,11 +39,11 @@ Textured rectangles are sampled from Godot image data using a CPU nearest-neighb
 
 - Execute the generated XEX on Xbox 360 hardware or a compatible emulator and inspect startup/SDK logs. The full pinned Godot 3.5.3 PowerPC cross-build and XEX packaging now pass in CI.
 - Verify memory usage and allocation failures, frame pacing, image formats, texture uploads and display orientation on hardware.
-- Verify `game:` path semantics and sidecar PCK resource discovery on console.
+- Verify `game:` path semantics and loaded-image-derived sidecar PCK resource discovery on console.
 - Validate the bridged timer on hardware. The platform uses `KeQuerySystemTime` before renderer startup and the documented xsdk GPU clock afterwards, preserving the elapsed-time epoch; the XSDK clock's rate and monotonic behaviour still need target verification.
 - Mount per-user XAM save packages and map `user://` to persistent storage.
 - Validate channel layout, audio underruns, audio teardown and controller reconnect/vibration.
-- Build a host Godot editor with the new exporter and validate preset creation, template selection, resource export and XEX/PCK output end to end.
+- Build a host Godot editor with the new exporter and validate preset creation, template selection, resource export and XEX/PCK output end to end; package and install official debug/release XEX templates.
 
 ## Build and test
 
