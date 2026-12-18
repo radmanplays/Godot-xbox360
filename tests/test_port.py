@@ -24,30 +24,30 @@ class PortTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             source = Path(temp_dir)
             (source / "drivers/unix").mkdir(parents=True)
-            (source / "SConstruct").write_text("# mock Godot source\\n", encoding="utf-8")
+            (source / "SConstruct").write_text("# mock Godot source\n", encoding="utf-8")
             (source / "drivers/unix/SCsub").write_text(
-                'Import("env")\\nenv.add_source_files(env.drivers_sources, "*.cpp")\\n',
+                'Import("env")\nenv.add_source_files(env.drivers_sources, "*.cpp")\n',
                 encoding="utf-8",
             )
             (source / "drivers/unix/os_unix.cpp").write_text(
-                '#include <dlfcn.h>\\n'
-                'void OS_Unix::finalize_core() {\\n'
-                '\\tNetSocketPosix::cleanup();\\n'
-                '}\\n'
-                'Error OS_Unix::open_dynamic_library(const String p_path, void *&p_library_handle, bool p_also_set_library_path) {\\n'
-                '\\tString path = p_path;\\n'
-                '\\tdlopen(path.utf8().get_data(), RTLD_NOW);\\n'
-                '\\treturn OK;\\n'
-                '}\\n'
-                'Error OS_Unix::close_dynamic_library(void *p_library_handle) {\\n'
-                '\\tdlclose(p_library_handle);\\n'
-                '\\treturn OK;\\n'
-                '}\\n'
-                'Error OS_Unix::get_dynamic_library_symbol_handle(void *p_library_handle, const String p_name, void *&p_symbol_handle, bool p_optional) {\\n'
-                '\\tdlsym(p_library_handle, p_name.utf8().get_data());\\n'
-                '\\treturn OK;\\n'
-                '}\\n'
-                'Error OS_Unix::set_cwd(const String &p_cwd) {\\n',
+                '#include <dlfcn.h>\n'
+                'void OS_Unix::finalize_core() {\n'
+                '\tNetSocketPosix::cleanup();\n'
+                '}\n'
+                'Error OS_Unix::open_dynamic_library(const String p_path, void *&p_library_handle, bool p_also_set_library_path) {\n'
+                '\tString path = p_path;\n'
+                '\tdlopen(path.utf8().get_data(), RTLD_NOW);\n'
+                '\treturn OK;\n'
+                '}\n'
+                'Error OS_Unix::close_dynamic_library(void *p_library_handle) {\n'
+                '\tdlclose(p_library_handle);\n'
+                '\treturn OK;\n'
+                '}\n'
+                'Error OS_Unix::get_dynamic_library_symbol_handle(void *p_library_handle, const String p_name, void *&p_symbol_handle, bool p_optional) {\n'
+                '\tdlsym(p_library_handle, p_name.utf8().get_data());\n'
+                '\treturn OK;\n'
+                '}\n'
+                'Error OS_Unix::set_cwd(const String &p_cwd) {\n',
                 encoding="utf-8",
             )
             subprocess.check_call(["python3", str(patcher), str(source)])
@@ -342,6 +342,9 @@ class PortTests(unittest.TestCase):
             source = Path(temp_dir) / "valid-godot"
             source.mkdir()
             (source / "platform").mkdir()
+            (source / "drivers/unix").mkdir(parents=True)
+            (source / "drivers/unix/SCsub").write_text('Import("env")\nenv.add_source_files(env.drivers_sources, "*.cpp")\n', encoding="utf-8")
+            (source / "drivers/unix/os_unix.cpp").write_text('#include <dlfcn.h>\nvoid OS_Unix::finalize_core() {\n\tNetSocketPosix::cleanup();\n}\nError OS_Unix::open_dynamic_library(const String p_path, void *&p_library_handle, bool p_also_set_library_path) {\n\tString path = p_path;\n\treturn OK;\n}\nError OS_Unix::close_dynamic_library(void *p_library_handle) {\n\treturn OK;\n}\nError OS_Unix::get_dynamic_library_symbol_handle(void *p_library_handle, const String p_name, void *&p_symbol_handle, bool p_optional) {\n\treturn OK;\n}\nError OS_Unix::set_cwd(const String &p_cwd) {\n', encoding="utf-8")
             (source / "SConstruct").write_text("# mock\n", encoding="utf-8")
             (source / "version.py").write_text("major = 3\nminor = 5\npatch = 3\n", encoding="utf-8")
             subprocess.check_call(["bash", str(ROOT / "scripts/install_godot_port.sh")], env={
