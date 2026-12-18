@@ -670,7 +670,8 @@ class PortTests(unittest.TestCase):
             "void OS_Xbox360::alert", 1)[0]
         self.assertIn("xsdk_log_write(", method)
         self.assertNotIn("raise(", method)
-        self.assertNotIn("SIGTRAP", method.split("xsdk_log_write", 1)[0])
+        self.assertNotIn("raise(", method)
+        self.assertNotIn("signal(", method)
 
     def test_os_uses_unix_core_lifecycle(self):
         header = (ROOT / "godot-port/platform/xbox360/os_xbox360.h").read_text()
