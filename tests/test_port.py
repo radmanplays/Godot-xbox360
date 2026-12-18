@@ -128,6 +128,14 @@ int mbedtls_platform_entropy_poll(void *data,
 }
 """, encoding="utf-8")
 
+    net = source / "thirdparty/mbedtls/library/net_sockets.c"
+    net.write_text("""#if !defined(unix) && !defined(__unix__) && !defined(__unix) && \\
+    !defined(__APPLE__) && !defined(_WIN32) && !defined(__QNXNTO__) && \\
+    !defined(__HAIKU__) && !defined(__midipix__)
+#error "This module only works on Unix and Windows, see MBEDTLS_NET_C in config.h"
+#endif
+""", encoding="utf-8")
+
 class PortTests(unittest.TestCase):
     def test_front_buffer_upload_swaps_argb_for_ppc_scanout(self):
         helper = (PORT / "software_canvas.h").read_text(encoding="utf-8")
@@ -300,10 +308,12 @@ class PortTests(unittest.TestCase):
                     interface_scan.index("family = ifa->ifa_addr->sa_family"))
             self.assertIn("info.index = String::num_uint64(1)", interface_scan)
             entropy = (source / "thirdparty/mbedtls/library/entropy_poll.c").read_text(encoding="utf-8")
-            self.assertIn('#include "platform/xbox360/mbedtls_entropy_helpers.h"', entropy)
+            self.assertIn('#include "../../../platform/xbox360/mbedtls_entropy_helpers.h"', entropy)
             xbox_entropy = entropy.split("#if defined(XBOX360_ENABLED)", 1)[1].split("#else", 1)[0]
             self.assertIn("xbox360_mbedtls_entropy_fill(output, len, getentropy)", xbox_entropy)
             self.assertNotIn("/dev/urandom", xbox_entropy)
+            net_sockets = (source / "thirdparty/mbedtls/library/net_sockets.c").read_text(encoding="utf-8")
+            self.assertIn("#if !defined(XBOX360_ENABLED) && !defined(unix)", net_sockets)
             file_access = (source / "drivers/unix/file_access_unix.cpp").read_text(encoding="utf-8")
             self.assertIn('#include "platform/xbox360/fatx_path_helpers.h"', file_access)
             self.assertIn("xbox360_fatx_backup_path_fits(path.utf8().get_data())", file_access)

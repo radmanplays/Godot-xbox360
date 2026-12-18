@@ -44,7 +44,8 @@ def main():
     file_access = root / "drivers/unix/file_access_unix.cpp"
     dir_access = root / "drivers/unix/dir_access_unix.cpp"
     mbedtls_entropy_poll = root / "thirdparty/mbedtls/library/entropy_poll.c"
-    required_sources = [root / "SConstruct", drivers_scsub, unix_scsub, os_unix, net_socket, ip_unix, file_access, dir_access, mbedtls_entropy_poll]
+    mbedtls_net_sockets = root / "thirdparty/mbedtls/library/net_sockets.c"
+    required_sources = [root / "SConstruct", drivers_scsub, unix_scsub, os_unix, net_socket, ip_unix, file_access, dir_access, mbedtls_entropy_poll, mbedtls_net_sockets]
     missing_sources = [str(path.relative_to(root)) for path in required_sources if not path.is_file()]
     if missing_sources:
         print("Not a compatible Godot source tree; missing: " + ", ".join(missing_sources), file=sys.stderr)
@@ -140,7 +141,7 @@ else:
     replace_once(
         mbedtls_entropy_poll,
         '#include "common.h"',
-        '#include "common.h"\n#ifdef XBOX360_ENABLED\n#include <unistd.h>\n#include "platform/xbox360/mbedtls_entropy_helpers.h"\n#endif'
+        '#include "common.h"\n#ifdef XBOX360_ENABLED\n#include <unistd.h>\n#include "../../../platform/xbox360/mbedtls_entropy_helpers.h"\n#endif'
     )
     replace_once(
         mbedtls_entropy_poll,
@@ -250,6 +251,20 @@ else:
 #endif /* XBOX360_ENABLED */
 }"""
     )
+
+
+    # PowerPC xsdk is POSIX-compatible but may not define GCC's generic Unix
+    # compiler macros. Allow the Xbox platform explicitly in Mbed TLS guards.
+    for mbedtls_source in [mbedtls_entropy_poll, mbedtls_net_sockets]:
+        replace_once(
+            mbedtls_source,
+            """#if !defined(unix) && !defined(__unix__) && !defined(__unix) && \\
+    !defined(__APPLE__) && !defined(_WIN32) && !defined(__QNXNTO__) && \\
+    !defined(__HAIKU__) && !defined(__midipix__)""",
+            """#if !defined(XBOX360_ENABLED) && !defined(unix) && !defined(__unix__) && !defined(__unix) && \\
+    !defined(__APPLE__) && !defined(_WIN32) && !defined(__QNXNTO__) && \\
+    !defined(__HAIKU__) && !defined(__midipix__)"""
+        )
 
     # FATX names are limited to 42 characters. Godot's optional backup-save
     # suffix must fit too; otherwise write a valid final filename directly.
