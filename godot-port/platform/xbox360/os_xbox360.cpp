@@ -26,6 +26,7 @@
 #include "audio_frame_converter.h"
 #include "controller_input_helpers.h"
 #include "user_data_path.h"
+#include "save_lifecycle_helpers.h"
 #include "timer_helpers.h"
 #include "core/os/input_event.h"
 
@@ -212,8 +213,10 @@ void OS_Xbox360::unmount_user_data() {
 
     const uint32_t status = xbox360_wait_for_save(&user_data_save,
             xsdk_save_unmount(&user_data_save));
-    if (status != ERROR_SUCCESS) {
-        xsdk_log_write("godot: failed to flush and unmount persistent user data (0x%08X)", status);
+    const uint32_t flush_status = user_data_save.flush_result;
+    if (!xbox360_save_unmount_succeeded(status, flush_status, ERROR_SUCCESS)) {
+        xsdk_log_write("godot: failed to flush and unmount persistent user data (close 0x%08X, flush 0x%08X)",
+                status, flush_status);
     }
     user_data_mounted = false;
 }

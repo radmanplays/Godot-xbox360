@@ -732,6 +732,12 @@ class PortTests(unittest.TestCase):
             ])
             subprocess.check_call([str(binary)])
 
+    def test_os_reports_save_flush_failure_separately_from_close(self):
+        source = (PORT / "os_xbox360.cpp").read_text(encoding="utf-8")
+        self.assertIn("const uint32_t flush_status = user_data_save.flush_result;", source)
+        self.assertIn("xbox360_save_unmount_succeeded(status, flush_status, ERROR_SUCCESS)", source)
+        self.assertIn("close 0x%08X, flush 0x%08X", source)
+
     def test_fatx_path_helpers(self):
         helper = PORT / "fatx_path_helpers.h"
         self.assertTrue(helper.is_file())
