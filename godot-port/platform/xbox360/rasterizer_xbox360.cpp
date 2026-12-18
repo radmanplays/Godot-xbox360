@@ -8,6 +8,7 @@
 /**************************************************************************/
 
 #include "rasterizer_xbox360.h"
+#include "viewport_helpers.h"
 
 #include "core/print_string.h"
 #include "core/os/mutex.h"
@@ -581,6 +582,165 @@ static Color xbox360_shade_vertex(const Color &base, const Vector3 &normal,
 }
 }
 
+RasterizerStorageXbox360::RenderTargetData *RasterizerStorageXbox360::render_target_get_data(RID p_render_target) {
+    return render_target_owner.getornull(p_render_target);
+}
+
+const RasterizerStorageXbox360::RenderTargetData *RasterizerStorageXbox360::render_target_get_data(RID p_render_target) const {
+    return render_target_owner.getornull(p_render_target);
+}
+
+RID RasterizerStorageXbox360::render_target_create() {
+    RenderTargetData *target = memnew(RenderTargetData);
+    ERR_FAIL_COND_V(!target, RID());
+    target->texture = texture_create();
+    if (!target->texture.is_valid()) {
+        memdelete(target);
+        return RID();
+    }
+    texture_allocate(target->texture, 1, 1, 1, Image::FORMAT_RGBA8);
+    return render_target_owner.make_rid(target);
+}
+
+void RasterizerStorageXbox360::render_target_set_position(RID p_render_target, int p_x, int p_y) {
+    RenderTargetData *target = render_target_get_data(p_render_target);
+    ERR_FAIL_NULL(target);
+    target->position_x = p_x;
+    target->position_y = p_y;
+}
+
+void RasterizerStorageXbox360::render_target_set_size(RID p_render_target, int p_width, int p_height) {
+    RenderTargetData *target = render_target_get_data(p_render_target);
+    ERR_FAIL_NULL(target);
+    if (p_width < 0 || p_height < 0 || p_width > 4096 || p_height > 4096) return;
+    if (p_width == 0 || p_height == 0) {
+        if (target->pixels) memdelete_arr(target->pixels);
+        if (target->depth) memdelete_arr(target->depth);
+        target->pixels = NULL;
+        target->depth = NULL;
+        target->width = 0;
+        target->height = 0;
+        texture_allocate(target->texture, 1, 1, 1, Image::FORMAT_RGBA8);
+        return;
+    }
+
+    const uint64_t pixel_count_64 = (uint64_t)p_width * (uint64_t)p_height;
+    /* Color and depth surfaces are both 32-bit. Keep an individual software
+     * target at or below 16 MiB before the sampled texture copy is accounted. */
+    if (pixel_count_64 > (16u * 1024u * 1024u) / 8u ||
+            pixel_count_64 > (uint64_t)SIZE_MAX / sizeof(uint32_t) ||
+            pixel_count_64 > (uint64_t)SIZE_MAX / sizeof(float)) return;
+    const size_t pixel_count = (size_t)pixel_count_64;
+
+    uint32_t *new_pixels = memnew_arr(uint32_t, pixel_count);
+    float *new_depth = memnew_arr(float, pixel_count);
+    if (!new_pixels || !new_depth) {
+        if (new_pixels) memdelete_arr(new_pixels);
+        if (new_depth) memdelete_arr(new_depth);
+        return;
+    }
+    for (size_t i = 0; i < pixel_count; ++i) {
+        new_pixels[i] = 0x00000000u;
+        new_depth[i] = FLT_MAX;
+    }
+
+    if (target->pixels) memdelete_arr(target->pixels);
+    if (target->depth) memdelete_arr(target->depth);
+    target->pixels = new_pixels;
+    target->depth = new_depth;
+    target->width = p_width;
+    target->height = p_height;
+    texture_allocate(target->texture, p_width, p_height, 1, Image::FORMAT_RGBA8);
+    target->used = true;
+}
+
+RID RasterizerStorageXbox360::render_target_get_texture(RID p_render_target) const {
+    const RenderTargetData *target = render_target_get_data(p_render_target);
+    return target ? target->texture : RID();
+}
+
+uint32_t RasterizerStorageXbox360::render_target_get_depth_texture_id(RID p_render_target) const {
+    (void)p_render_target;
+    return 0;
+}
+
+void RasterizerStorageXbox360::render_target_set_external_texture(RID p_render_target,
+        unsigned int p_texture_id, unsigned int p_depth_id) {
+    RenderTargetData *target = render_target_get_data(p_render_target);
+    ERR_FAIL_NULL(target);
+    target->external_texture = p_texture_id;
+    target->external_depth = p_depth_id;
+}
+
+void RasterizerStorageXbox360::render_target_set_flag(RID p_render_target,
+        RenderTargetFlags p_flag, bool p_value) {
+    RenderTargetData *target = render_target_get_data(p_render_target);
+    ERR_FAIL_NULL(target);
+    if ((unsigned int)p_flag >= (unsigned int)RENDER_TARGET_FLAG_MAX) return;
+    const uint32_t mask = 1u << (unsigned int)p_flag;
+    if (p_value) target->flags |= mask;
+    else target->flags &= ~mask;
+}
+
+bool RasterizerStorageXbox360::render_target_was_used(RID p_render_target) {
+    RenderTargetData *target = render_target_get_data(p_render_target);
+    return target && target->used;
+}
+
+void RasterizerStorageXbox360::render_target_clear_used(RID p_render_target) {
+    RenderTargetData *target = render_target_get_data(p_render_target);
+    if (target) target->used = false;
+}
+
+void RasterizerStorageXbox360::render_target_set_msaa(RID p_render_target, VS::ViewportMSAA p_msaa) {
+    (void)p_render_target;
+    (void)p_msaa;
+}
+
+void RasterizerStorageXbox360::render_target_set_use_fxaa(RID p_render_target, bool p_fxaa) {
+    (void)p_render_target;
+    (void)p_fxaa;
+}
+
+void RasterizerStorageXbox360::render_target_set_use_debanding(RID p_render_target, bool p_debanding) {
+    (void)p_render_target;
+    (void)p_debanding;
+}
+
+void RasterizerStorageXbox360::render_target_set_sharpen_intensity(RID p_render_target, float p_intensity) {
+    (void)p_render_target;
+    (void)p_intensity;
+}
+
+void RasterizerStorageXbox360::render_target_update_texture(RID p_render_target) {
+    RenderTargetData *target = render_target_get_data(p_render_target);
+    if (!target || !target->texture.is_valid() || !target->pixels ||
+            target->width <= 0 || target->height <= 0) return;
+    const uint64_t byte_count_64 = (uint64_t)target->width * (uint64_t)target->height * 4u;
+    if (byte_count_64 > (uint64_t)INT_MAX) return;
+    PoolVector<uint8_t> bytes;
+    bytes.resize((int)byte_count_64);
+    PoolVector<uint8_t>::Write write = bytes.write();
+    const bool flip = (target->flags & (1u << RENDER_TARGET_VFLIP)) != 0;
+    for (int y = 0; y < target->height; ++y) {
+        const int source_y = flip ? (target->height - 1 - y) : y;
+        for (int x = 0; x < target->width; ++x) {
+            const uint32_t pixel = target->pixels[(size_t)source_y * (size_t)target->width + (size_t)x];
+            const size_t offset = ((size_t)y * (size_t)target->width + (size_t)x) * 4u;
+            write[offset + 0] = (uint8_t)((pixel >> 16) & 255u);
+            write[offset + 1] = (uint8_t)((pixel >> 8) & 255u);
+            write[offset + 2] = (uint8_t)(pixel & 255u);
+            write[offset + 3] = (uint8_t)(pixel >> 24);
+        }
+    }
+    write.release();
+
+    Ref<Image> image = Ref<Image>(memnew(Image));
+    if (image.is_null()) return;
+    image->create(target->width, target->height, false, Image::FORMAT_RGBA8, bytes);
+    texture_set_data(target->texture, image, 0);
+}
+
 void RasterizerStorageXbox360::bump_texture_revision(RID p_texture) {
     if (!p_texture.is_valid()) return;
     for (int i = 0; i < texture_revisions.size(); ++i) {
@@ -924,6 +1084,20 @@ bool RasterizerStorageXbox360::light_is_negative(RID p_light) const {
 }
 
 bool RasterizerStorageXbox360::free(RID p_rid) {
+    if (render_target_owner.owns(p_rid)) {
+        RenderTargetData *target = render_target_owner.get(p_rid);
+        render_target_owner.free(p_rid);
+        if (target->texture.is_valid()) {
+            for (int i = texture_revisions.size() - 1; i >= 0; --i) {
+                if (texture_revisions[i].texture == target->texture) texture_revisions.remove(i);
+            }
+            RasterizerStorageDummy::free(target->texture);
+        }
+        if (target->pixels) memdelete_arr(target->pixels);
+        if (target->depth) memdelete_arr(target->depth);
+        memdelete(target);
+        return true;
+    }
     for (int i = texture_revisions.size() - 1; i >= 0; --i) {
         if (texture_revisions[i].texture == p_rid) texture_revisions.remove(i);
     }
@@ -949,6 +1123,9 @@ bool RasterizerStorageXbox360::free(RID p_rid) {
         light_owner.free(p_rid);
         memdelete(light);
         return true;
+    }
+    for (int i = texture_revisions.size() - 1; i >= 0; --i) {
+        if (texture_revisions[i].texture == p_rid) texture_revisions.remove(i);
     }
     return RasterizerStorageDummy::free(p_rid);
 }
@@ -1434,6 +1611,11 @@ RasterizerXbox360::RasterizerXbox360() : scene_xbox360(&storage_xbox360) {
     gpu_open = false;
     display_open = false;
     texture_ready = false;
+    current_render_target = RID();
+    current_framebuffer = 0;
+    current_depthbuffer = 0;
+    current_width = SCREEN_WIDTH;
+    current_height = SCREEN_HEIGHT;
     memset(&display_texture, 0, sizeof(display_texture));
 }
 
@@ -1490,6 +1672,11 @@ void RasterizerXbox360::initialize() {
         }
     }
     for (size_t i = 0; i < pixel_count; ++i) framebuffer[i] = 0xFF000000u;
+    current_render_target = RID();
+    current_framebuffer = framebuffer;
+    current_depthbuffer = depthbuffer;
+    current_width = width;
+    current_height = height;
     canvas_xbox360.configure(framebuffer, (int)width, (int)height);
 
     if (!gpu_open) {
@@ -1582,39 +1769,139 @@ void RasterizerXbox360::initialize() {
 
 void RasterizerXbox360::begin_frame(double p_frame_step) {
     (void)p_frame_step;
+    /* Every frame starts on the display target; each active Godot Viewport
+     * explicitly switches to its independent software surface before drawing. */
+    set_current_render_target(RID());
     /* Initialize the display surface opaque once. Per-frame clearing belongs
      * to Godot's clear_render_target call, so Viewport clear_mode=NEVER keeps
      * its contents instead of being silently erased here. The scene pass
      * clears its own depth buffer immediately before drawing. */
     canvas_xbox360.begin_frame();
-    scene_xbox360.configure(framebuffer, depthbuffer, (int)width, (int)height);
+    configure_current_render_target();
+}
+
+void RasterizerXbox360::flush_current_render_target() {
+    if (current_render_target.is_valid()) {
+        storage_xbox360.render_target_update_texture(current_render_target);
+    }
+}
+
+void RasterizerXbox360::configure_current_render_target() {
+    current_framebuffer = framebuffer;
+    current_depthbuffer = depthbuffer;
+    current_width = width;
+    current_height = height;
+    if (current_render_target.is_valid()) {
+        RasterizerStorageXbox360::RenderTargetData *target =
+                storage_xbox360.render_target_get_data(current_render_target);
+        if (target && target->pixels && target->depth && target->width > 0 && target->height > 0) {
+            current_framebuffer = target->pixels;
+            current_depthbuffer = target->depth;
+            current_width = (uint32_t)target->width;
+            current_height = (uint32_t)target->height;
+        } else {
+            current_render_target = RID();
+        }
+    }
+    canvas_xbox360.configure(current_framebuffer, (int)current_width, (int)current_height);
+    scene_xbox360.configure(current_framebuffer, current_depthbuffer,
+            (int)current_width, (int)current_height);
 }
 
 void RasterizerXbox360::set_current_render_target(RID p_render_target) {
-    (void)p_render_target;
+    if (current_render_target == p_render_target) return;
+    flush_current_render_target();
+    current_render_target = p_render_target;
+    if (p_render_target.is_valid()) {
+        RasterizerStorageXbox360::RenderTargetData *target =
+                storage_xbox360.render_target_get_data(p_render_target);
+        if (!target || !target->pixels || !target->depth) {
+            xsdk_log_write("godot: invalid or unallocated render target selected");
+            current_render_target = RID();
+        } else {
+            target->used = true;
+        }
+    }
+    configure_current_render_target();
 }
 
 void RasterizerXbox360::restore_render_target(bool p_3d_was_drawn) {
-    (void)p_3d_was_drawn;
+    /* The software color/depth surfaces remain resident while CanvasItems are
+     * drawn. Publish the scene result so ViewportTexture reads have a coherent
+     * image even if a later CanvasItem samples the same target. */
+    if (p_3d_was_drawn) flush_current_render_target();
+    configure_current_render_target();
 }
 
 void RasterizerXbox360::clear_render_target(const Color &p_color) {
-    if (!framebuffer) return;
+    if (!current_framebuffer || current_width == 0 || current_height == 0) return;
     /* Flatten the requested clear colour over the display's black backdrop.
      * This keeps the main screen opaque, allowing subsequent straight-alpha
      * source-over draws to produce the expected visible RGB values. */
-    const Color opaque(p_color.r * p_color.a, p_color.g * p_color.a,
-            p_color.b * p_color.a, 1.0f);
-    const uint32_t color = color_to_argb(opaque);
-    const size_t count = (size_t)width * (size_t)height;
-    for (size_t i = 0; i < count; ++i) framebuffer[i] = color;
+    Color clear_color = p_color;
+    if (!current_render_target.is_valid() ||
+            !(storage_xbox360.render_target_get_data(current_render_target)->flags &
+                    (1u << RasterizerStorage::RENDER_TARGET_TRANSPARENT))) {
+        clear_color = Color(p_color.r * p_color.a, p_color.g * p_color.a,
+                p_color.b * p_color.a, 1.0f);
+    }
+    const uint32_t color = color_to_argb(clear_color);
+    const size_t count = (size_t)current_width * (size_t)current_height;
+    for (size_t i = 0; i < count; ++i) current_framebuffer[i] = color;
+    if (current_render_target.is_valid()) {
+        RasterizerStorageXbox360::RenderTargetData *target =
+                storage_xbox360.render_target_get_data(current_render_target);
+        if (target) {
+            for (size_t i = 0; i < count; ++i) target->depth[i] = FLT_MAX;
+            target->used = true;
+        }
+    } else if (current_depthbuffer) {
+        for (size_t i = 0; i < count; ++i) current_depthbuffer[i] = FLT_MAX;
+    }
 }
 
-void RasterizerXbox360::blit_render_target_to_screen(RID p_render_target, const Rect2 &p_screen_rect, int p_screen) {
-    (void)p_render_target;
-    (void)p_screen_rect;
+void RasterizerXbox360::blit_render_target_to_screen(RID p_render_target,
+        const Rect2 &p_screen_rect, int p_screen) {
     (void)p_screen;
-    // The first implementation renders into the single main software surface directly.
+    if (!framebuffer || width == 0 || height == 0) return;
+    RasterizerStorageXbox360::RenderTargetData *target =
+            storage_xbox360.render_target_get_data(p_render_target);
+    if (!target || !target->pixels || target->width <= 0 || target->height <= 0) return;
+    storage_xbox360.render_target_update_texture(p_render_target);
+
+    const float left = p_screen_rect.position.x;
+    const float top = p_screen_rect.position.y;
+    const float rect_width = p_screen_rect.size.x;
+    const float rect_height = p_screen_rect.size.y;
+    if (!(rect_width > 0.0f) || !(rect_height > 0.0f)) return;
+    const double right = (double)left + rect_width;
+    const double bottom = (double)top + rect_height;
+    if (!(left == left) || !(top == top) || !(right == right) || !(bottom == bottom) ||
+            left > FLT_MAX || left < -FLT_MAX || top > FLT_MAX || top < -FLT_MAX ||
+            right > FLT_MAX || right < -FLT_MAX || bottom > FLT_MAX || bottom < -FLT_MAX) return;
+
+    int start_x = (int)floorf(MAX(0.0f, left));
+    int start_y = (int)floorf(MAX(0.0f, top));
+    int end_x = (int)ceil(fmin((double)width, right));
+    int end_y = (int)ceil(fmin((double)height, bottom));
+    start_x = CLAMP(start_x, 0, (int)width);
+    start_y = CLAMP(start_y, 0, (int)height);
+    end_x = CLAMP(end_x, 0, (int)width);
+    end_y = CLAMP(end_y, 0, (int)height);
+    if (start_x >= end_x || start_y >= end_y) return;
+
+    const bool flip = (target->flags & (1u << RasterizerStorage::RENDER_TARGET_VFLIP)) != 0;
+    for (int y = start_y; y < end_y; ++y) {
+        const int source_y = xbox360_viewport_sample_coordinate(y, top, rect_height, target->height, flip);
+        if (source_y < 0) continue;
+        for (int x = start_x; x < end_x; ++x) {
+            const int source_x = xbox360_viewport_sample_coordinate(x, left, rect_width, target->width, false);
+            if (source_x < 0) continue;
+            const uint32_t source = target->pixels[(size_t)source_y * (size_t)target->width + (size_t)source_x];
+            uint32_t &destination = framebuffer[(size_t)y * (size_t)width + (size_t)x];
+            destination = xbox360_argb_source_over(source, destination);
+        }
+    }
 }
 
 void RasterizerXbox360::output_lens_distorted_to_screen(RID p_render_target, const Rect2 &p_screen_rect,
@@ -1652,6 +1939,7 @@ void RasterizerXbox360::present_frame() {
 }
 
 void RasterizerXbox360::end_frame(bool p_swap_buffers) {
+    if (current_render_target.is_valid()) set_current_render_target(RID());
     if (p_swap_buffers) present_frame();
 }
 
@@ -1667,6 +1955,9 @@ void RasterizerXbox360::finalize() {
         gpu_open = false;
     }
     texture_ready = false;
+    current_render_target = RID();
+    current_framebuffer = 0;
+    current_depthbuffer = 0;
     if (framebuffer) {
         memdelete_arr(framebuffer);
         framebuffer = 0;
