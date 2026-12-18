@@ -124,7 +124,8 @@ def configure(env):
     env.Append(
         CPPDEFINES=[
             "UNIX_ENABLED",
-            "NO_NETWORK",
+            # Enable xsdk IPv4 sockets; unsupported IPv6/multicast behavior is
+            # rejected by the Xbox-specific compatibility patch.
             "XBOX360_ENABLED",
             "PTHREAD_NO_RENAME",
             "_POSIX_TIMERS",
