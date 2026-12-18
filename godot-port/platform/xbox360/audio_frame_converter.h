@@ -28,6 +28,13 @@ static inline float xbox360_stick_axis_to_godot(int16_t value, bool invert) {
     return invert ? -normalized : normalized;
 }
 
+/* Convert Godot's normalized motor magnitude to XAM's unsigned 16-bit motor speed. */
+static inline uint16_t xbox360_vibration_to_motor(float magnitude) {
+    if (!(magnitude >= 0.0f)) return 0; // Also rejects NaN.
+    if (magnitude > 1.0f) magnitude = 1.0f;
+    return (uint16_t)(magnitude * 65535.0f + 0.5f);
+}
+
 /* Godot's standard joypad trigger axis is -1 at rest and +1 fully pressed. */
 static inline float xbox360_trigger_to_float(uint8_t value) {
     return ((float)value / 127.5f) - 1.0f;
