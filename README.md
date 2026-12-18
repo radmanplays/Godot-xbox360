@@ -1,10 +1,10 @@
 # Godot Xbox 360 + xsdk development kit
 
-**Status: experimental Godot 3.5.3 Xbox 360 runtime port with restricted CPU-based 2D and basic 3D rendering. Not yet cross-built or hardware-validated.**
+**Status: experimental Godot 3.5.3 Xbox 360 runtime port with restricted CPU-based 2D and basic 3D rendering. Pinned PowerPC cross-build and XEX packaging pass in CI; emulator/console runtime validation is still outstanding.**
 
 The platform overlay includes a Godot entry point, `OS_Xbox360`, Xbox controller input, xsdk audio output, a CPU software 2D CanvasItem renderer, a first CPU 3D mesh renderer, and SCons-to-XEX packaging. The 3D path supports indexed and unindexed triangles/strips/fans, a depth buffer, near/far clipping, perspective-correct interpolation, vertex colours/normals, basic albedo colours/textures and directional/omni/spot diffuse lights. The software renderer uploads its CPU framebuffer to xsdk's 720p display surface.
 
-This is a restricted compatibility slice, not a full Godot renderer. It does not provide GLES, Xenos-accelerated drawing, shader compilation, PBR materials, shadows, skeletal animation, multimeshes, particles, reflection/GI probes, independent viewport render targets, or all CanvasItem features. Transparency sorting and advanced texture filtering are limited. It has not been built with the PowerPC toolchain or run on a console in this environment. An editor Export Platform/preset is also not included yet; this is not a complete graphical export template.
+This is a restricted compatibility slice, not a full Godot renderer. It does not provide GLES, Xenos-accelerated drawing, shader compilation, PBR materials, shadows, skeletal animation, multimeshes, particles, reflection/GI probes, independent viewport render targets, or all CanvasItem features. Transparency sorting and advanced texture filtering are limited. The pinned PowerPC toolchain build, Godot engine link and XEX packaging pass in GitHub Actions; the XEX has not yet been run on a console/emulator. An editor Export Platform/preset is also not included yet; this is not a complete graphical export template.
 
 ## Contents
 
@@ -13,7 +13,7 @@ This is a restricted compatibility slice, not a full Godot renderer. It does not
 - `godot-demo/`: desktop reference project with 2D input and a rotating basic 3D scene.
 - `scripts/get_godot_source.sh`: clones the pinned Godot 3.5.3 source revision.
 - `scripts/run_host_tests.sh`: runs the host-side unit and structural test suite.
-- `scripts/install_godot_port.sh`: copies the platform folder into a Godot source checkout, checks its revision and applies the small xsdk compatibility patch to Godot's Unix driver source list and `OS_Unix` dynamic-library hooks.
+- `scripts/install_godot_port.sh`: copies the platform folder into a Godot source checkout, checks its revision and applies the xsdk compatibility patch to Godot's driver selection, Unix services and desktop-only `OS_Unix` hooks.
 - `scripts/build_godot_port.sh`: invokes SCons and packages the runtime ELF into XEX.
 - `scripts/package_game.sh`: copies a Godot PCK beside the XEX using the runtime's default pack name.
 - `scripts/export_and_package.sh`: exports a PCK with an existing Godot editor preset, then bundles it beside the Xbox 360 runtime.
@@ -87,7 +87,7 @@ This adds `platform/xbox360` to that Godot checkout. It refuses to overwrite an 
 
 ## 5. Install-time xsdk compatibility patch
 
-The installer runs `scripts/patch_godot_xbox360.py` against the pinned Godot 3.5.3 tree. Because the Xbox title runs without POSIX networking or dynamic-library loading, this patch excludes the Unix IP/socket source files, guards the Unix socket cleanup call under `NO_NETWORK`, and returns `ERR_UNAVAILABLE` from the Unix dynamic-library methods on Xbox 360. It does not add fake POSIX headers or change the upstream source outside the checked-out Godot tree. Re-running the patch is safe.
+The installer runs `scripts/patch_godot_xbox360.py` against the pinned Godot 3.5.3 tree. The patch excludes GLES2/GLES3 and GL-context sources for the CPU renderer, selects only required Unix filesystem/directory/OS/thread sources (excluding networking and syslog), disables optional pthread thread naming, and provides Xbox-only stubs for desktop process/signal and dynamic-library services. It guards socket cleanup under `NO_NETWORK` and avoids an xsdk newlib `<malloc.h>` C-linkage conflict. The version-checked patch does not add fake POSIX headers or modify upstream files outside the checked-out Godot tree. Re-running the patch is safe.
 
 ## 6. Attempt the Godot XEX build
 
@@ -98,7 +98,7 @@ export XSDK_TOOLCHAIN="$HOME/xsdk-gcc"
 JOBS=4 bash scripts/build_godot_port.sh
 ```
 
-The intended output is `godot-3.5.3/bin/godot_xbox360.xex`. The runtime uses restricted CPU 2D and basic CPU 3D rendering; successful linkage and visible output still need validation with the actual xsdk toolchain and hardware. The platform build may expose unsupported compiler/library assumptions.
+The output is `godot-3.5.3/bin/godot_xbox360.xex`. The pinned PowerPC build has completed successfully in GitHub Actions, including engine linking and `elf2xex.py` packaging. This verifies compilation/packaging, not startup, rendering, sound, input or filesystem behavior on hardware.
 
 The XEX title metadata can be set for each build through environment variables. `XBOX360_TITLE_ID` defaults to `474F4432`, `XBOX360_TITLE_NAME` to `Godot Xbox 360`, and `XBOX360_TITLE_VERSION` to `0.1.0.0`. For example:
 
@@ -156,7 +156,7 @@ These are host-side structural/unit checks. They validate 2D/3D geometry helpers
 
 ## Cross-build automation
 
-The **Xbox 360 PowerPC build** GitHub Actions workflow can be started manually from the repository's Actions tab. It pins xsdk to `9e6de98f6b5d737bce0fecd2864edae94bdd2637`, builds the documented GCC/binutils/newlib cross-toolchain, builds xsdk, checks out the pinned Godot 3.5.3 source revision, installs this overlay and attempts the full engine build. On success it uploads `godot-xbox360-xex`. The first run may expose compiler, linker or API mismatches that must be fixed before the runtime can be considered buildable. The workflow does not launch a console or assert graphics/audio behavior.
+The **Xbox 360 PowerPC build** GitHub Actions workflow pins xsdk to `9e6de98f6b5d737bce0fecd2864edae94bdd2637` and Godot 3.5.3 to `6c814135b69d4e703956bacc2073b4b179ff5a00`, builds the cross-toolchain and xsdk runtime, installs this overlay and links/packages the engine XEX. The 18 December 2026 run succeeded and uploaded artifact `godot-xbox360-xex` (artifact ID `17214008079`, 13,137,471-byte ZIP; expires 25 December 2026). Download it from [the successful workflow run](https://github.com/radmanplays/Godot-xbox360/actions/runs/50269430528). The workflow does not launch a console or assert graphics/audio behavior.
 
 ## Upstream references
 
