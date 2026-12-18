@@ -1,0 +1,161 @@
+# Engine services and rendering research
+
+Research baseline: Godot 3.5.3 commit `6c814135b69d4e703956bacc2073b4b179ff5a00` and xsdk commit `9e6de98f6b5d737bce0fecd2864edae94bdd2637`. This document records the source/API findings that should drive the next implementation stages. The associated roadmap is limited to code changes, host-side validation, reproducible builds and GitHub Actions.
+
+## 1. Platform architecture
+
+Godot 3.5 uses `OS` as the platform service boundary. The Xbox implementation currently derives from `OS_Unix`, which supplies common thread, file-access and clock infrastructure, while the platform layer owns display, input, audio, time-zone and title-lifecycle integration.
+
+Rendering is not a single draw callback. `VisualServerRaster` owns scene/viewport processing, visibility and render-list construction. It delegates resource storage to `RasterizerStorage`, 2D command execution to `RasterizerCanvas`, and 3D geometry execution to `RasterizerScene`. The current Xbox renderer replaces the canvas and scene rasterizers but still relies on dummy storage for some resource plumbing. A correct feature expansion must preserve the Godot server contracts rather than bypassing them with direct screen drawing.
+
+Primary pinned source areas:
+- Godot OS contract: [core/os/os.h](https://github.com/godotengine/godot/blob/6c814135b69d4e703956bacc2073b4b179ff5a00/core/os/os.h), [drivers/unix/os_unix.cpp](https://github.com/godotengine/godot/blob/6c814135b69d4e703956bacc2073b4b179ff5a00/drivers/unix/os_unix.cpp), [drivers/unix/file_access_unix.cpp](https://github.com/godotengine/godot/blob/6c814135b69d4e703956bacc2073b4b179ff5a00/drivers/unix/file_access_unix.cpp), [drivers/unix/dir_access_unix.cpp](https://github.com/godotengine/godot/blob/6c814135b69d4e703956bacc2073b4b179ff5a00/drivers/unix/dir_access_unix.cpp).
+- Godot renderer contracts: [servers/visual/rasterizer.h](https://github.com/godotengine/godot/blob/6c814135b69d4e703956bacc2073b4b179ff5a00/servers/visual/rasterizer.h), [visual_server_viewport.cpp](https://github.com/godotengine/godot/blob/6c814135b69d4e703956bacc2073b4b179ff5a00/servers/visual/visual_server_viewport.cpp), [visual_server_canvas.cpp](https://github.com/godotengine/godot/blob/6c814135b69d4e703956bacc2073b4b179ff5a00/servers/visual/visual_server_canvas.cpp), [visual_server_scene.cpp](https://github.com/godotengine/godot/blob/6c814135b69d4e703956bacc2073b4b179ff5a00/servers/visual/visual_server_scene.cpp).
+- xsdk API contract: [docs/GUIDE.md](https://github.com/xenosworks/xsdk/blob/9e6de98f6b5d737bce0fecd2864edae94bdd2637/docs/GUIDE.md), [docs/PARITY.md](https://github.com/xenosworks/xsdk/blob/9e6de98f6b5d737bce0fecd2864edae94bdd2637/docs/PARITY.md), [docs/PITFALLS.md](https://github.com/xenosworks/xsdk/blob/9e6de98f6b5d737bce0fecd2864edae94bdd2637/docs/PITFALLS.md).
+
+## 2. Engine service audit
+
+### 2.1 Persistent user storage and filesystem
+
+**Godot contract.** `ProjectSettings::globalize_path()` converts `user://` by replacing its `user:/` prefix with `OS::get_user_data_dir()`. The platform therefore must return an absolute/drive-qualified writable directory before project code starts using `user://`. The Unix file and directory access implementations then use normal POSIX operations against that path.
+
+**xsdk capability.** The pinned xsdk exposes POSIX `open/read/write/pread/pwrite/lseek/stat/fstat/fsync/fdatasync/truncate/ftruncate/access/mkdir/rmdir/unlink/rename/opendir/readdir` and `std::filesystem` on mounted drives. XAM content saves are mounted as a drive through `xsdk_save_mount()`, completed through `xsdk_save_wait()`, and flushed/closed through `xsdk_save_unmount()`. A save is scoped by the XEX title ID; a no-profile save uses `XSDK_XAM_USER_NONE`. The `XsdkSave` object and overlapped state must remain alive until asynchronous work completes.
+
+**Implementation direction.**
+- Use a per-title XAM content package as the writable `user://` root, not `game:` (the title content directory) and not the host process working directory.
+- Mount before the project loads, retain the save object for the full OS lifetime, and flush/unmount after the engine has stopped using files.
+- Keep the fallback explicit if mounting fails; log the XAM status and do not claim persistence when the save drive is unavailable.
+- Add host tests for drive-root/path joining and source-level lifecycle checks; compile the integration against the pinned xsdk headers and library in CI.
+- Audit Godot's Unix file/directory implementation against FATX semantics. xsdk documents no symlinks, limited mode bits/read-only behavior, and restrictions on removing or renaming open files. The platform patch's `lstat -> stat` compatibility mapping is only a narrow fallback, not proof of full POSIX semantics.
+
+**Current branch change.** `OS_Xbox360` now attempts to mount a per-title `godot_user_data` package as `save:`, maps `user://` to `save:/` after a successful mount, and flushes/unmounts it during core finalization. The new path is awaiting the current PowerPC build/host validation results.
+
+### 2.2 Networking
+
+**xsdk capability.** The pinned xsdk POSIX layer documents TCP/UDP sockets, `poll`, `select`, non-blocking mode, socket timeouts, DNS through `getaddrinfo`, interface enumeration and TLS 1.2 through its mbedTLS port. It documents no IPv6, no System Link secure transport, and some limits in socket error reporting and `select` for high-numbered descriptors.
+
+**Current port gap.** The Godot Unix SCons integration deliberately excludes `net_socket_posix.cpp` and `ip_unix.cpp`; consequently the presence of POSIX networking in xsdk does not currently mean Godot's `IP`, `StreamPeerTCP`, `PacketPeerUDP` or HTTP clients are wired up.
+
+**Implementation direction.**
+- Re-enable the Godot POSIX network sources only after auditing each syscall they use against xsdk's implemented symbol list.
+- Add a small compile/link probe for every required symbol and a host test for Godot's address/socket adapter logic.
+- Explicitly scope out IPv6 and Xbox Live/System Link-specific APIs until their contracts exist.
+- Make unsupported socket options and error paths return deterministic Godot errors instead of silent success.
+
+### 2.3 Controller input
+
+**Current implementation.** The OS polls controller index 0 with `XamInputGetState`, maps buttons, sticks and triggers into Godot joypad events, emits connection/disconnection and releases stale state on disconnect.
+
+**xsdk capability.** The pinned kernel interface exposes both `XamInputGetState` and `XamInputSetState`; the latter is the vibration output. The xsdk parity notes describe controller state as available for indices 0–3, while the current Godot adapter only exposes the first controller.
+
+**Implementation direction.**
+- Inspect Godot 3.5's `InputDefault` vibration API and map its weak/strong motor values to `INPUT_VIBRATION` and `XamInputSetState`.
+- Track all four controller slots independently, including per-device connection state, button history, axis history and disconnect cleanup.
+- Make dead-zone and trigger normalization explicit and covered by host unit tests.
+- Avoid emitting unchanged axis events; test reconnect transitions and stale-state release through extracted pure helpers.
+
+### 2.4 Audio
+
+**Current implementation.** `AudioDriverXsdk` owns an asynchronous worker, obtains frames from `xsdk_audio_next_frame`, runs Godot's mixer, converts interleaved Q31 samples to xsdk's planar float layout and queues the frame. It selects stereo or 5.1 from the xsdk speaker query.
+
+**xsdk capability.** `xsdk_audio_*` consumes 256 samples per channel at 48 kHz, with up to six channels in front-left, front-right, center, LFE, back-left, back-right order. The API waits for a free frame slot and exposes queue/underrun statistics. XMA decoding and capture are not part of this PCM path.
+
+**Implementation direction.**
+- Verify the Godot speaker-mode contract against xsdk's six-channel ordering and test both stereo and 5.1 downmix/upmix behavior.
+- Make start/stop/re-init idempotent and ensure worker exit always precedes audio-device close and sample-buffer release.
+- Record queue starvation and timeout counts in logs, and test timeout/retry behavior without busy spinning.
+- Keep XMA decoding out of the first engine audio milestone: Godot's mixer already produces PCM and does not require the console's XMA voice path.
+
+### 2.5 Time, threads and OS lifecycle
+
+**xsdk capability.** The pinned xsdk documents monotonic and wall clocks, sleeps, pthreads, mutexes, condition variables, read/write locks, semaphores, and thread placement. It does not provide general process creation, `fork/exec`, shared libraries/`dlopen`, or POSIX signal delivery. The current platform already disables or stubs desktop-only process and dynamic-library paths.
+
+**Implementation direction.**
+- Keep the supported thread and clock paths on xsdk/newlib; add source-level assertions and CI link probes for required symbols.
+- Audit every `OS` virtual override and every inherited `OS_Unix` method. Mark process launching, dynamic libraries and signal-dependent debugging unavailable where the console has no corresponding service.
+- Keep the Guide/XAM dialog state in the main frame loop; do not block the rendering thread waiting for UI completion.
+- Add deterministic host tests for time conversion, timer overflow and shutdown ordering.
+
+## 3. Rendering feature audit
+
+### 3.1 Godot's rendering pipeline
+
+Godot's VisualServer performs scene/viewport orchestration and builds render lists. The platform rasterizer consumes those lists. The current Xbox implementation has a single 1280×720 CPU framebuffer shared by CanvasItem and 3D rendering, with a CPU depth buffer for 3D. It is a useful reference implementation, but it does not yet satisfy the full storage/viewport contracts.
+
+The first structural rendering milestone is therefore **resource and target correctness**, not adding isolated drawing primitives:
+1. Complete storage resource ownership/versioning for textures, meshes, materials and render targets.
+2. Add independent viewport color/depth surfaces and route each viewport pass to its own target.
+3. Implement the common 2D and 3D command/material semantics against those resources.
+4. Only then add advanced effects or replace the CPU execution path with a hardware backend.
+
+### 3.2 Viewports and render targets
+
+Godot 3.5 Viewports can own separate 2D/3D worlds, act as render targets, expose a ViewportTexture, control clear/update behavior and be composited by a ViewportContainer. The current renderer's single framebuffer cannot represent those semantics.
+
+**Implementation direction.**
+- Trace `VisualServerViewport` calls into `Rasterizer::begin_frame`, `set_current_render_target`, `clear_render_target`, `render_scene`, `render_canvas` and `blit_render_target_to_screen` in the pinned source.
+- Add per-render-target color/depth buffers and dimensions to Xbox storage; make target switching explicit and validate lifetime/reallocation.
+- Expose render-target textures through the storage API so `ViewportTexture` samples the correct target.
+- Cover clear modes (always, next frame, never), vertical flip, transparent background and target resize with host image tests.
+
+### 3.3 CanvasItem / 2D
+
+**Already present.** The CPU canvas supports a subset of transformed primitives, polygons/triangle arrays, textured primitives, clipping and source-over alpha.
+
+**Remaining common semantics.**
+- Nine-patch and texture-region commands; all relevant flip, transpose, tile and source-rectangle flags.
+- CanvasItem modulation, self-modulation, per-vertex color and blend modes.
+- Texture filtering, repeat/clamp, bilinear sampling and mip selection.
+- Mesh and multimesh canvas commands, particles, polygon skeleton/bone data and custom draw commands.
+- CanvasItem material/shader behavior, screen-reading effects and light/shadow interactions.
+- Font atlas/glyph drawing, clipping and transform edge cases required by Control/UI scenes.
+
+**Implementation direction.** Work from Godot 3.5's `RasterizerCanvas::canvas_render_items` command switch and storage accessors. Add one command family at a time with a host-rendered fixture and pixel comparison. Avoid implementing an approximate command while reporting it as fully supported.
+
+### 3.4 3D geometry, materials and scene effects
+
+**Already present.** The current CPU scene path handles basic indexed/unindexed triangles, strips/fans, camera transforms, clipping, depth, normals, vertex colors, UV0, basic albedo textures and diffuse directional/omni/spot lighting.
+
+**Remaining geometry semantics.**
+- Skeleton/bone deformation and blend shapes.
+- MultiMesh instancing, particles, immediate geometry and LOD.
+- Additional surface formats/attributes, UV2/lightmaps and proper instance/surface material precedence for all material types.
+
+**Remaining material semantics.**
+- Bilinear/mipmapped sampling, normal maps, specular, metallic/roughness, emission, alpha-scissor/depth-prepass behavior, material overlays/next passes and ShaderMaterial.
+- Godot's Spatial shader language is not directly the same as the subset of GLSL accepted by xost. Shader support needs an explicit compiler path and a documented accepted subset; accepting arbitrary ShaderMaterial while silently ignoring its shader is incorrect.
+
+**Remaining scene effects.**
+- Shadow maps and shadow receiving, reflection and GI probes, sky/environment rendering, fog, SSAO, SSR, DOF, glow and post-processing.
+- Correct object-level transparency ordering and alpha modes; average-depth per-triangle sorting is not correct for intersecting geometry.
+
+**Implementation direction.** Build a feature matrix from the Godot 3.5 rasterizer interface and material flags. Implement geometry features that reuse existing CPU buffers first, then material sampling and transparency. Keep expensive screen-space effects and a full PBR path behind the Xenos GPU backend milestone unless a host reference implementation is both correct and affordable.
+
+### 3.5 Xenos GPU backend feasibility
+
+The pinned xsdk GPU API is substantially more capable than the current port uses: it documents vertex/pixel shaders, multiple vertex streams, indexed and non-indexed triangle topologies, depth/stencil, blending, scissor/viewport, texture formats and samplers, render targets, resolves, multisampling and multiple render targets. It also documents an offline shader toolchain that translates a supported GLSL/SPIR-V subset and Shader Model 3 HLSL into Xenos microcode.
+
+This makes a hardware renderer a realistic architectural direction, but not a drop-in replacement:
+- Godot's 3.5 rasterizer interface is higher-level than a D3D9 draw API.
+- Godot's built-in ShaderLanguage output and generated core shaders must be checked against xost's accepted subset.
+- GPU allocations require 64 KiB page awareness, 4-byte vertex/index alignment, 4 KiB texture alignment, explicit cache invalidation and careful fences/lifetimes.
+- Xenos render targets live in eDRAM and must be resolved to memory/textures; state must be re-established after resolves.
+- Big-endian CPU data and Xenos texture/front-buffer byte order need explicit conversion tests.
+
+**Implementation direction.** Prototype the backend behind the existing Rasterizer interfaces, first drawing an untextured CanvasItem triangle and a basic textured 3D mesh. Add a shader compilation/link probe and resource lifetime tests before expanding feature coverage. Keep the CPU renderer as a correctness oracle and fallback until feature parity is demonstrated by host-side golden images and CI build artifacts.
+
+## 4. Ordered implementation gates
+
+The next work must stay on engine services and rendering until their code/CI gates are complete. Exporter packaging, distribution bundles and release automation remain later work.
+
+1. **Storage/filesystem:** XAM save mount, `user://` mapping, flush/unmount, path semantics, file/directory fixtures.
+2. **Networking:** enable the supported POSIX sources, resolve link dependencies, explicitly scope unsupported networking features.
+3. **Input:** four-device state, reconnect cleanup, vibration and normalized axes.
+4. **Audio/lifecycle:** channel correctness, timeout/underrun accounting, restart and shutdown safety.
+5. **Viewport/storage renderer foundation:** independent render targets, texture exposure, resize and clear modes.
+6. **2D completion:** common CanvasItem commands, blend/filter modes, fonts and host image fixtures.
+7. **3D completion:** geometry deformation/instancing, material semantics, transparency, then environment/shadow features.
+8. **Xenos backend:** GPU resource layer, shader subset, CanvasItem path, then 3D path; keep CPU tests as regression coverage.
+9. **Compatibility/diagnostics:** feature matrix, import/render fixtures, memory/performance benchmarks and predictable unsupported-feature reporting.
+
+A gate is complete only when its implementation compiles in the pinned PowerPC build and its host-side tests or CI fixtures pass. No console/emulator validation is part of this roadmap.
