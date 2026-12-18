@@ -16,13 +16,13 @@ def wrap_function(path, signature, next_signature, stub):
     text = path.read_text(encoding="utf-8")
     start = text.find(signature)
     if start < 0:
-        if stub in text:
-            return
         raise RuntimeError("Function not found in pinned source: " + signature)
     end = text.find(next_signature, start)
     if end < 0:
         raise RuntimeError("Function boundary not found after: " + signature)
     block = text[start:end]
+    if "#ifdef XBOX360_ENABLED" in block:
+        return
     brace = block.find("{")
     close = block.rfind("}")
     if brace < 0 or close < brace:
