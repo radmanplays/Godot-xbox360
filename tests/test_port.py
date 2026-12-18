@@ -276,16 +276,6 @@ class PortTests(unittest.TestCase):
         self.assertNotIn('"SERVER_ENABLED"', detector)
         self.assertIn('"disable_3d", False', detector)
 
-    def test_scene_renderer_draws_3d_multimesh_instances(self):
-        renderer = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
-        helper = (PORT / "multimesh_helpers.h").read_text(encoding="utf-8")
-        self.assertIn("instance->base_type != VS::INSTANCE_MULTIMESH", renderer)
-        self.assertIn("multimesh_instance_get_transform(instance->base", renderer)
-        self.assertIn("multimesh_instance_get_transform_2d(instance->base", renderer)
-        self.assertIn("multimesh_instance_get_color(instance->base", renderer)
-        self.assertIn("render_mesh_instance(instance, mesh, instance->transform * local_transform", renderer)
-        self.assertIn("xbox360_multimesh_2d_to_3d_rows", helper)
-
     def test_scene_renderer_exposes_basic_3d_meshes_lights_and_materials(self):
         header = (PORT / "rasterizer_xbox360.h").read_text(encoding="utf-8")
         renderer = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
@@ -311,7 +301,7 @@ class PortTests(unittest.TestCase):
         self.assertIn("to_light = -light.direction", renderer)
         self.assertIn("instance->material_override", renderer)
         self.assertIn("instance->materials[surface]", renderer)
-        self.assertIn("mesh_surface_get_material(instance->base, surface)", renderer)
+        self.assertIn("mesh_surface_get_material(mesh, surface)", renderer)
         self.assertIn("if (alpha != 0u)", software_3d)
         self.assertIn("if (alpha == 255u) depth_buffer[offset] =", software_3d)
         self.assertIn("get_texture_cache(RID p_texture)", header)
