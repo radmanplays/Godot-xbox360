@@ -328,6 +328,7 @@ RasterizerCanvasXbox360::TextureCacheEntry *RasterizerCanvasXbox360::get_texture
     entry.last_used_frame = cache_frame;
     entry.width = image->get_width();
     entry.height = image->get_height();
+    entry.repeat = (platform_storage->texture_get_flags(texture) & VS::TEXTURE_FLAG_REPEAT) != 0;
     if (entry.width <= 0 || entry.height <= 0) return NULL;
     if ((size_t)entry.width > SIZE_MAX / (size_t)entry.height / 4) return NULL;
     const size_t required_bytes = (size_t)entry.width * (size_t)entry.height * 4;
@@ -366,6 +367,78 @@ void RasterizerCanvasXbox360::begin_frame() {
     ++cache_frame;
     prune_texture_cache();
     canvas.reset_clip();
+}
+
+void RasterizerCanvasXbox360::draw_mesh(RID p_mesh, const Transform2D &p_transform,
+        const Color &p_modulate, RID p_texture) {
+    VisualServer *visual_server = VisualServer::get_singleton();
+    RasterizerStorage *storage = RasterizerStorage::base_singleton;
+    if (!visual_server || !storage || !p_mesh.is_valid()) return;
+
+    const int surface_count = visual_server->mesh_get_surface_count(p_mesh);
+    if (surface_count <= 0) return;
+
+    TextureCacheEntry *texture = p_texture.is_valid() ? get_texture_cache(p_texture) : NULL;
+    PoolVector<uint8_t>::Read texture_pixels;
+    if (texture) texture_pixels = texture->rgba.read();
+
+    const Color white(1.0f, 1.0f, 1.0f, 1.0f);
+    for (int surface = 0; surface < surface_count; ++surface) {
+        const uint32_t format = visual_server->mesh_surface_get_format(p_mesh, surface);
+        /* CanvasItem Mesh is the 2D ArrayMesh path. Do not reinterpret a
+         * 3D Vector3 vertex stream as a 2D Vector2 array. */
+        if ((format & VS::ARRAY_FLAG_USE_2D_VERTICES) == 0) continue;
+
+        const VS::PrimitiveType primitive = visual_server->mesh_surface_get_primitive_type(p_mesh, surface);
+        if (primitive != VS::PRIMITIVE_TRIANGLES &&
+                primitive != VS::PRIMITIVE_TRIANGLE_STRIP &&
+                primitive != VS::PRIMITIVE_TRIANGLE_FAN) continue;
+
+        const Array arrays = visual_server->mesh_surface_get_arrays(p_mesh, surface);
+        if (arrays.size() < VS::ARRAY_MAX) continue;
+        PoolVector<Vector2> vertices = arrays[VS::ARRAY_VERTEX];
+        PoolVector<Color> colors = arrays[VS::ARRAY_COLOR];
+        PoolVector<Vector2> uvs = arrays[VS::ARRAY_TEX_UV];
+        PoolVector<int> indices = arrays[VS::ARRAY_INDEX];
+        const int vertex_count = vertices.size();
+        if (vertex_count < 3) continue;
+
+        const bool has_colors = colors.size() == vertex_count;
+        const bool has_uvs = uvs.size() == vertex_count;
+        PoolVector<Vector2>::Read vertex_read = vertices.read();
+        PoolVector<Color>::Read color_read = colors.read();
+        PoolVector<Vector2>::Read uv_read = uvs.read();
+        PoolVector<int>::Read index_read = indices.read();
+        const int *index_data = indices.size() > 0 ? index_read.ptr() : NULL;
+        const int element_count = indices.size() > 0 ? indices.size() : vertex_count;
+        const int triangle_count = xbox360_mesh_triangle_count((int)primitive, element_count);
+        const bool use_texture = texture && has_uvs;
+        for (int triangle = 0; triangle < triangle_count; ++triangle) {
+            int ia = 0;
+            int ib = 0;
+            int ic = 0;
+            if (!xbox360_mesh_get_triangle_indices((int)primitive, index_data,
+                        indices.size(), vertex_count, triangle, ia, ib, ic)) continue;
+
+            const Xbox360Point a = transform_point(p_transform, vertex_read[ia]);
+            const Xbox360Point b = transform_point(p_transform, vertex_read[ib]);
+            const Xbox360Point c = transform_point(p_transform, vertex_read[ic]);
+            const uint32_t color_a = color_to_argb(p_modulate * (has_colors ? color_read[ia] : white));
+            const uint32_t color_b = color_to_argb(p_modulate * (has_colors ? color_read[ib] : white));
+            const uint32_t color_c = color_to_argb(p_modulate * (has_colors ? color_read[ic] : white));
+
+            if (use_texture) {
+                canvas.fill_textured_triangle(a, b, c,
+                        Xbox360Point(uv_read[ia].x, uv_read[ia].y),
+                        Xbox360Point(uv_read[ib].x, uv_read[ib].y),
+                        Xbox360Point(uv_read[ic].x, uv_read[ic].y),
+                        texture_pixels.ptr(), texture->width, texture->height,
+                        color_a, color_b, color_c, texture->repeat);
+            } else {
+                canvas.fill_colored_triangle(a, b, c, color_a, color_b, color_c);
+            }
+        }
+    }
 }
 
 void RasterizerCanvasXbox360::canvas_render_items(Item *item, int p_z, const Color &p_modulate,
@@ -429,6 +502,12 @@ void RasterizerCanvasXbox360::canvas_render_items(Item *item, int p_z, const Col
                                 patch->draw_center, modulate, pixels.ptr(),
                                 texture->width, texture->height);
                     }
+                } break;
+
+                case Command::TYPE_MESH: {
+                    Item::CommandMesh *mesh = static_cast<Item::CommandMesh *>(base);
+                    draw_mesh(mesh->mesh, item_transform * mesh->transform,
+                            item_modulate * mesh->modulate, mesh->texture);
                 } break;
 
                 case Command::TYPE_CIRCLE: {

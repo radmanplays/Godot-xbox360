@@ -74,6 +74,64 @@ static inline bool xbox360_get_triangle_indices(const int *indices, int index_co
             r_a < vertex_count && r_b < vertex_count && r_c < vertex_count;
 }
 
+/* Godot 3.5 PrimitiveType values for triangles, triangle strips and fans.
+ * 2D CanvasItem Mesh commands currently support these filled topologies. */
+enum {
+    XBOX360_MESH_PRIMITIVE_TRIANGLES = 4,
+    XBOX360_MESH_PRIMITIVE_TRIANGLE_STRIP = 5,
+    XBOX360_MESH_PRIMITIVE_TRIANGLE_FAN = 6
+};
+
+static inline int xbox360_mesh_triangle_count(int primitive_type, int element_count) {
+    if (element_count < 0) return 0;
+    if (primitive_type == XBOX360_MESH_PRIMITIVE_TRIANGLES) return element_count / 3;
+    if (primitive_type == XBOX360_MESH_PRIMITIVE_TRIANGLE_STRIP ||
+            primitive_type == XBOX360_MESH_PRIMITIVE_TRIANGLE_FAN) {
+        return element_count >= 3 ? element_count - 2 : 0;
+    }
+    return 0;
+}
+
+static inline bool xbox360_mesh_get_triangle_indices(int primitive_type,
+        const int *indices, int index_count, int vertex_count, int triangle_index,
+        int &r_a, int &r_b, int &r_c) {
+    if (vertex_count < 3 || triangle_index < 0 || index_count < 0) return false;
+    const bool indexed = indices != 0 && index_count > 0;
+    const int element_count = indexed ? index_count : vertex_count;
+    if (triangle_index >= xbox360_mesh_triangle_count(primitive_type, element_count)) return false;
+
+    int element_a = 0;
+    int element_b = 0;
+    int element_c = 0;
+    if (primitive_type == XBOX360_MESH_PRIMITIVE_TRIANGLES) {
+        const int64_t base = (int64_t)triangle_index * 3;
+        element_a = (int)base;
+        element_b = (int)base + 1;
+        element_c = (int)base + 2;
+    } else if (primitive_type == XBOX360_MESH_PRIMITIVE_TRIANGLE_STRIP) {
+        element_a = triangle_index;
+        element_b = triangle_index + 1;
+        element_c = triangle_index + 2;
+        if ((triangle_index & 1) != 0) {
+            const int temp = element_b;
+            element_b = element_c;
+            element_c = temp;
+        }
+    } else if (primitive_type == XBOX360_MESH_PRIMITIVE_TRIANGLE_FAN) {
+        element_a = 0;
+        element_b = triangle_index + 1;
+        element_c = triangle_index + 2;
+    } else {
+        return false;
+    }
+
+    r_a = indexed ? indices[element_a] : element_a;
+    r_b = indexed ? indices[element_b] : element_b;
+    r_c = indexed ? indices[element_c] : element_c;
+    return r_a >= 0 && r_b >= 0 && r_c >= 0 &&
+            r_a < vertex_count && r_b < vertex_count && r_c < vertex_count;
+}
+
 class Xbox360SoftwareCanvas {
     uint32_t *pixels;
     int width;

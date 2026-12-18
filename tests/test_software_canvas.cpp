@@ -48,6 +48,28 @@ int main() {
     assert(!xbox360_get_triangle_indices(indexed_triangles, 7, 6, 4, 2,
             triangle_a, triangle_b, triangle_c));
 
+    /* Godot indexed/unindexed triangle lists, alternating-winding strips and fans. */
+    int mesh_a = -1, mesh_b = -1, mesh_c = -1;
+    const int mesh_indices[] = { 4, 2, 0, 1, 3 };
+    assert(xbox360_mesh_triangle_count(XBOX360_MESH_PRIMITIVE_TRIANGLES, 7) == 2);
+    assert(xbox360_mesh_triangle_count(XBOX360_MESH_PRIMITIVE_TRIANGLE_STRIP, 5) == 3);
+    assert(xbox360_mesh_triangle_count(XBOX360_MESH_PRIMITIVE_TRIANGLE_FAN, 5) == 3);
+    assert(xbox360_mesh_triangle_count(1, 5) == 0);
+    assert(xbox360_mesh_get_triangle_indices(XBOX360_MESH_PRIMITIVE_TRIANGLES,
+            mesh_indices, 3, 5, 0, mesh_a, mesh_b, mesh_c));
+    assert(mesh_a == 4 && mesh_b == 2 && mesh_c == 0);
+    assert(xbox360_mesh_get_triangle_indices(XBOX360_MESH_PRIMITIVE_TRIANGLE_STRIP,
+            NULL, 0, 5, 1, mesh_a, mesh_b, mesh_c));
+    assert(mesh_a == 1 && mesh_b == 3 && mesh_c == 2);
+    assert(xbox360_mesh_get_triangle_indices(XBOX360_MESH_PRIMITIVE_TRIANGLE_FAN,
+            NULL, 0, 5, 2, mesh_a, mesh_b, mesh_c));
+    assert(mesh_a == 0 && mesh_b == 3 && mesh_c == 4);
+    assert(!xbox360_mesh_get_triangle_indices(XBOX360_MESH_PRIMITIVE_TRIANGLES,
+            mesh_indices, 3, 5, 1, mesh_a, mesh_b, mesh_c));
+    const int bad_mesh_indices[] = { 0, 1, 8 };
+    assert(!xbox360_mesh_get_triangle_indices(XBOX360_MESH_PRIMITIVE_TRIANGLES,
+            bad_mesh_indices, 3, 5, 0, mesh_a, mesh_b, mesh_c));
+
     canvas.fill_rect(1, 1, 3, 2, 0xFFFF0000u);
     assert(pixel_at(pixels, 8, 1, 1) == 0xFFFF0000u);
     assert(pixel_at(pixels, 8, 3, 2) == 0xFFFF0000u);

@@ -39,7 +39,8 @@ Status is based on the source currently in this branch. A checked item means the
 - [x] Add supported vertex-colour interpolation, gradient lines, clipping and straight-alpha blending.
 - [x] Add host-side unit tests for the implemented raster operations and pixel conversion.
 - [x] Implement nine-patch drawing with independent stretch, tile and tile-fit axis modes, optional center omission, texture regions and transformed quads.
-- [ ] Implement the remaining common CanvasItem commands and draw modes, including complete texture flags, modulation, blend modes and consistent filtering.
+- [x] Implement the CanvasItem 2D Mesh triangle-list, triangle-strip and triangle-fan paths, including indexed/unindexed surfaces, per-vertex color/UV and mesh transform/modulation.
+- [ ] Implement MultiMesh and remaining CanvasItem commands, plus complete texture flags, blend modes and consistent filtering.
 - [ ] Add CanvasItem material/shader handling or clearly reject unsupported shader materials; cover modulation, blend modes, nine-patches, mesh/multimesh and particle commands.
 - [ ] Add independent Viewport/render-target storage and ViewportTexture support.
 - [ ] Expand font, text, clipping and transform behavior to cover the common Godot 3.5 UI/control use cases.

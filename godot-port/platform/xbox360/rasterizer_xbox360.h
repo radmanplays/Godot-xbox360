@@ -299,8 +299,10 @@ class RasterizerCanvasXbox360 : public RasterizerCanvasDummy {
         uint64_t byte_size;
         int width;
         int height;
+        bool repeat;
         PoolVector<uint8_t> rgba;
-        TextureCacheEntry() : revision(0), last_used_frame(0), byte_size(0), width(0), height(0) {}
+        TextureCacheEntry() : revision(0), last_used_frame(0), byte_size(0),
+                width(0), height(0), repeat(false) {}
     };
 
     Xbox360SoftwareCanvas canvas;
@@ -308,6 +310,7 @@ class RasterizerCanvasXbox360 : public RasterizerCanvasDummy {
     uint64_t cache_frame;
     void prune_texture_cache();
     TextureCacheEntry *get_texture_cache(RID texture);
+    void draw_mesh(RID mesh, const Transform2D &transform, const Color &modulate, RID texture);
 
 public:
     void configure(uint32_t *pixels, int width, int height);

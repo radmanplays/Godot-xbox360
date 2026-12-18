@@ -457,6 +457,17 @@ class PortTests(unittest.TestCase):
         self.assertIn("fabsf(source.size.x)", renderer)
         self.assertIn("xbox360_clamp_uv_component", canvas)
 
+    def test_canvas_2d_mesh_triangle_commands_are_supported(self):
+        renderer = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
+        helper = (PORT / "software_canvas.h").read_text(encoding="utf-8")
+        self.assertIn("case Command::TYPE_MESH", renderer)
+        self.assertIn("void RasterizerCanvasXbox360::draw_mesh", renderer)
+        self.assertIn("ARRAY_FLAG_USE_2D_VERTICES", renderer)
+        self.assertIn("PRIMITIVE_TRIANGLE_STRIP", renderer)
+        self.assertIn("xbox360_mesh_get_triangle_indices", renderer)
+        self.assertIn("texture->repeat", renderer)
+        self.assertIn("xbox360_mesh_get_triangle_indices", helper)
+
     def test_tiled_rect_uvs_scale_with_destination_extent(self):
         source = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
         helpers = (PORT / "software_canvas.h").read_text(encoding="utf-8")
