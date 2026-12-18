@@ -34,6 +34,8 @@ This measures only the standalone CPU triangle rasterizer; it does not exercise 
 
 When XAM successfully mounts the per-title content package, Godot's `user://` root is `save:/` and is flushed/unmounted during OS core finalization. If mounting fails, the root is explicitly `game:/` (the title-content drive); this fallback is not guaranteed to persist user data. The selection is covered by a host-side helper test. Host tests and a PowerPC cross-build do not validate actual XAM save read-back.
 
+The pinned xsdk path layer accepts slash/backslash and drive-qualified paths, but FATX limits filename components to 42 characters and has no symbolic links. Godot's optional `.tmp` backup-save suffix is skipped when it would exceed the FATX limit; those longer valid filenames are written directly and do not get the temp-file atomicity guarantee. Open-file rename/removal may fail with `EBUSY`, permission bits are not full POSIX permissions, and file times have two-second granularity. The XAM save package is keyed by the XEX title ID; the template's current default is `0x474F4432`, so projects need distinct title IDs for isolated save data. Set `XBOX360_TITLE_ID` when building a project-specific template; the native exporter does not yet assign project-specific IDs.
+
 ## Supported source baseline
 
 The overlay is written against **Godot 3.5.3-stable**, commit `6c814135b69d4e703956bacc2073b4b179ff5a00`. Godot 3.5 is end-of-life; it is retained here because the earlier scaffold selected the 3.5 platform architecture and Homebrodot has a 3.5 console-port reference. It is not a claim that Godot 3.5.3 has an Xbox 360 port upstream.
