@@ -69,13 +69,13 @@ This is enough to attempt simple 2D and basic 3D scenes, not enough to claim bro
 
 `scripts/export_and_package.sh` automates the supported part of the current workflow: it invokes a Godot 3.5 editor with `--no-window --path <project> --export-pack <existing-preset> <temporary.pck>`, checks that a non-empty pack was created, then copies that pack beside the already-built `godot_xbox360.xex`. It accepts `GODOT_EDITOR` and `GODOT_XEX` overrides. It does **not** register an Xbox 360 `EditorExportPlatform`, create an Xbox export preset, build an XEX, or prove that `game:\\godot_xbox360.pck` resolves on a console. An actual editor integration would require the Godot editor build (`tools=True`) and an export-platform implementation in the matching Godot 3.5.3 editor source; the runtime target currently disables tools.
 
-## PowerPC build automation
+## xsdk Unix compatibility patch\n\n`scripts/patch_godot_xbox360.py` is run by the installer against the pinned Godot 3.5.3 checkout. It changes `drivers/unix/SCsub` to omit `ip_unix.cpp` and `net_socket_posix.cpp` for the Xbox target while retaining Unix file, directory, clock and thread services. It also guards `NetSocketPosix::cleanup()` with `NO_NETWORK` and compiles the Unix dynamic-library entry points as explicit `ERR_UNAVAILABLE` stubs under `XBOX360_ENABLED`. The patch checks expected source fragments, fails rather than silently patching an unknown Godot revision, and is idempotent. This is a platform capability restriction, not a claim that the console implements POSIX sockets or `dlopen`.\n\n## PowerPC build automation
 
 `.github/workflows/powerpc-build.yml` now defines a reproducible build attempt using xsdk commit `9e6de98f6b5d737bce0fecd2864edae94bdd2637` and Godot commit `6c814135b69d4e703956bacc2073b4b179ff5a00`. It follows xsdk's documented sequence: build its patched PowerPC GCC/binutils/newlib toolchain, build `libxsdk.a`, install this platform overlay into the exact Godot source revision, then run the SCons engine build. If successful, the XEX is uploaded as a short-lived CI artifact. This is build automation, not yet a passing cross-build: the job must complete successfully and the produced XEX still needs a console run.
 
 ## Remaining blockers
 
-1. Run a clean Godot 3.5.3 cross-build with the real `powerpc-xsdk-elf` toolchain and resolve compiler, libc, threading or linker gaps.
+1. Complete a clean Godot 3.5.3 cross-build with the real `powerpc-xsdk-elf` toolchain. The latest attempts now compile the xsdk toolchain and begin the Godot build, but still fail on Unix portability dependencies; resolve each compiler, libc, threading or linker gap.
 2. Run the generated XEX on an Xbox 360 or compatible test environment and inspect the SDK log.
 3. Validate texture channel order, image format conversion, screen orientation, frame pacing, alpha blending and memory use on real hardware.
 4. Verify `game:` filesystem semantics and whether the default sidecar PCK path resolves correctly in the title's actual launch location.
