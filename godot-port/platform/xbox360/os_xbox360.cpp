@@ -82,14 +82,19 @@ OS_Xbox360::OS_Xbox360() {
     memset(&user_data_save, 0, sizeof(user_data_save));
     user_data_mounted = false;
     force_quit = false;
-    controller_connected = false;
-    last_buttons = 0;
+    for (int device = 0; device < 4; ++device) {
+        controller_connected[device] = false;
+        last_buttons[device] = 0;
+        last_vibration_timestamp[device] = 0;
+        last_vibration_left[device] = 0;
+        last_vibration_right[device] = 0;
+        for (int axis = 0; axis < 6; ++axis) last_axes[device][axis] = 0.0f;
+    }
     ticks_start_100ns = 0;
     gpu_ticks_active = false;
     gpu_ticks_start = 0;
     gpu_ticks_offset_usec = 0;
     gpu_ticks_last_usec = 0;
-    for (int i = 0; i < 6; i++) last_axes[i] = 0.0f;
 
     video_mode = VideoMode(1280, 720, true, false);
     if (!xbox360_audio_registered) {
@@ -138,7 +143,7 @@ Error OS_Xbox360::initialize(const VideoMode &p_desired, int p_video_driver, int
     input = memnew(InputDefault);
     /* The controller is announced only after XamInputGetState succeeds. This
      * avoids exposing a phantom connected pad when the console has none. */
-    controller_connected = false;
+    for (int device = 0; device < 4; ++device) controller_connected[device] = false;
 
     AudioDriverManager::initialize(p_audio_driver);
     (void)p_video_driver;
@@ -159,6 +164,9 @@ void OS_Xbox360::finalize() {
         visual_server = nullptr;
     }
     if (input) {
+        for (int device = 0; device < 4; ++device) {
+            if (controller_connected[device]) release_controller_state(device);
+        }
         memdelete(input);
         input = nullptr;
     }
@@ -220,86 +228,131 @@ void OS_Xbox360::delete_main_loop() {
     }
 }
 
-void OS_Xbox360::send_button(int p_button, bool p_pressed) {
+void OS_Xbox360::send_button(int p_device, int p_button, bool p_pressed) {
     if (!input) return;
     Ref<InputEventJoypadButton> event = memnew(InputEventJoypadButton);
-    event->set_device(0);
+    event->set_device(p_device);
     event->set_button_index(p_button);
     event->set_pressed(p_pressed);
     event->set_pressure(p_pressed ? 1.0f : 0.0f);
     input->parse_input_event(event);
 }
 
-void OS_Xbox360::send_axis(int p_axis, float p_value) {
+void OS_Xbox360::send_axis(int p_device, int p_axis, float p_value) {
     if (!input) return;
     Ref<InputEventJoypadMotion> event = memnew(InputEventJoypadMotion);
-    event->set_device(0);
+    event->set_device(p_device);
     event->set_axis(p_axis);
     event->set_axis_value(p_value);
     input->parse_input_event(event);
 }
 
-void OS_Xbox360::release_controller_state() {
+void OS_Xbox360::release_controller_state(int p_device) {
+    if (!input || p_device < 0 || p_device >= 4) return;
     for (unsigned int i = 0; i < sizeof(BUTTON_MAP) / sizeof(BUTTON_MAP[0]); i++) {
-        if (last_buttons & BUTTON_MAP[i].xsdk_mask) {
-            send_button(BUTTON_MAP[i].godot_button, false);
+        if (last_buttons[p_device] & BUTTON_MAP[i].xsdk_mask) {
+            send_button(p_device, BUTTON_MAP[i].godot_button, false);
         }
     }
     for (int i = 0; i < 6; i++) {
-        if (last_axes[i] != 0.0f) send_axis(i < 4 ? i : i + 2, 0.0f);
-        last_axes[i] = 0.0f;
+        if (last_axes[p_device][i] != 0.0f) send_axis(p_device, i < 4 ? i : i + 2, 0.0f);
+        last_axes[p_device][i] = 0.0f;
     }
-    last_buttons = 0;
+    last_buttons[p_device] = 0;
+    input->stop_joy_vibration(p_device);
+    INPUT_VIBRATION vibration = {};
+    XamInputSetState((uint32_t)p_device, 0, &vibration);
+    last_vibration_timestamp[p_device] = input->get_joy_vibration_timestamp(p_device);
+    last_vibration_left[p_device] = 0;
+    last_vibration_right[p_device] = 0;
+}
+
+void OS_Xbox360::update_controller_vibration(int p_device) {
+    if (!input || p_device < 0 || p_device >= 4 || !controller_connected[p_device]) return;
+
+    Vector2 strength = input->get_joy_vibration_strength(p_device);
+    const float duration = input->get_joy_vibration_duration(p_device);
+    uint64_t timestamp = input->get_joy_vibration_timestamp(p_device);
+    const uint64_t now = get_ticks_usec();
+    if (duration > 0.0f && now >= timestamp &&
+            (double)(now - timestamp) >= (double)duration * 1000000.0) {
+        input->stop_joy_vibration(p_device);
+        strength = Vector2();
+        timestamp = input->get_joy_vibration_timestamp(p_device);
+    }
+
+    /* Godot weak vibration is the small/high-frequency motor; strong is the
+     * large/low-frequency motor on the Xbox 360 controller. */
+    const uint16_t left_motor = xbox360_vibration_to_motor(strength.y);
+    const uint16_t right_motor = xbox360_vibration_to_motor(strength.x);
+    if (timestamp == last_vibration_timestamp[p_device] &&
+            left_motor == last_vibration_left[p_device] &&
+            right_motor == last_vibration_right[p_device]) return;
+
+    INPUT_VIBRATION vibration;
+    vibration.left_motor_speed = left_motor;
+    vibration.right_motor_speed = right_motor;
+    if (XamInputSetState((uint32_t)p_device, 0, &vibration) == ERROR_SUCCESS) {
+        last_vibration_timestamp[p_device] = timestamp;
+        last_vibration_left[p_device] = left_motor;
+        last_vibration_right[p_device] = right_motor;
+    }
 }
 
 void OS_Xbox360::poll_controller() {
     if (!input) return;
-    INPUT_STATE state;
-    memset(&state, 0, sizeof(state));
-    const uint32_t result = XamInputGetState(0, 0, &state);
-    if (result != ERROR_SUCCESS) {
-        if (controller_connected) {
-            release_controller_state();
-            input->joy_connection_changed(0, false, "Xbox 360 Controller", "xbox360-xsdk");
-            controller_connected = false;
+    for (int device = 0; device < 4; ++device) {
+        INPUT_STATE state;
+        memset(&state, 0, sizeof(state));
+        const uint32_t result = XamInputGetState((uint32_t)device, 0, &state);
+        if (result != ERROR_SUCCESS) {
+            if (controller_connected[device]) {
+                release_controller_state(device);
+                input->joy_connection_changed(device, false, "Xbox 360 Controller", "xbox360-xsdk");
+                controller_connected[device] = false;
+            }
+            continue;
         }
-        return;
-    }
 
-    if (!controller_connected) {
-        input->joy_connection_changed(0, true, "Xbox 360 Controller", "xbox360-xsdk");
-        controller_connected = true;
-    }
-
-    const uint16_t buttons = state.gamepad.buttons;
-    for (unsigned int i = 0; i < sizeof(BUTTON_MAP) / sizeof(BUTTON_MAP[0]); i++) {
-        const bool was_pressed = (last_buttons & BUTTON_MAP[i].xsdk_mask) != 0;
-        const bool is_pressed = (buttons & BUTTON_MAP[i].xsdk_mask) != 0;
-        if (was_pressed != is_pressed) send_button(BUTTON_MAP[i].godot_button, is_pressed);
-    }
-    last_buttons = buttons;
-
-    const float axes[6] = {
-        xbox360_stick_axis_to_godot(state.gamepad.thumb_lx, false),
-        xbox360_stick_axis_to_godot(state.gamepad.thumb_ly, true),
-        xbox360_stick_axis_to_godot(state.gamepad.thumb_rx, false),
-        xbox360_stick_axis_to_godot(state.gamepad.thumb_ry, true),
-        xbox360_trigger_to_float(state.gamepad.left_trigger),
-        xbox360_trigger_to_float(state.gamepad.right_trigger),
-    };
-    const int godot_axes[6] = { JOY_AXIS_0, JOY_AXIS_1, JOY_AXIS_2, JOY_AXIS_3, JOY_AXIS_6, JOY_AXIS_7 };
-    for (int i = 0; i < 6; i++) {
-        if (axes[i] - last_axes[i] > 0.003f || last_axes[i] - axes[i] > 0.003f) {
-            send_axis(godot_axes[i], axes[i]);
-            last_axes[i] = axes[i];
+        if (!controller_connected[device]) {
+            input->joy_connection_changed(device, true, "Xbox 360 Controller", "xbox360-xsdk");
+            controller_connected[device] = true;
+            last_vibration_timestamp[device] = 0;
         }
-    }
 
-    // Start + Back is reserved as a deliberate exit chord for the runtime shell.
-    // Both buttons are still emitted to Godot before the loop exits.
-    if ((buttons & (INPUT_GAMEPAD_START | INPUT_GAMEPAD_BACK)) ==
-            (INPUT_GAMEPAD_START | INPUT_GAMEPAD_BACK)) {
-        force_quit = true;
+        const uint16_t buttons = state.gamepad.buttons;
+        for (unsigned int i = 0; i < sizeof(BUTTON_MAP) / sizeof(BUTTON_MAP[0]); i++) {
+            const bool was_pressed = (last_buttons[device] & BUTTON_MAP[i].xsdk_mask) != 0;
+            const bool is_pressed = (buttons & BUTTON_MAP[i].xsdk_mask) != 0;
+            if (was_pressed != is_pressed) send_button(device, BUTTON_MAP[i].godot_button, is_pressed);
+        }
+        last_buttons[device] = buttons;
+
+        const float axes[6] = {
+            xbox360_stick_axis_to_godot(state.gamepad.thumb_lx, false),
+            xbox360_stick_axis_to_godot(state.gamepad.thumb_ly, true),
+            xbox360_stick_axis_to_godot(state.gamepad.thumb_rx, false),
+            xbox360_stick_axis_to_godot(state.gamepad.thumb_ry, true),
+            xbox360_trigger_to_float(state.gamepad.left_trigger),
+            xbox360_trigger_to_float(state.gamepad.right_trigger),
+        };
+        const int godot_axes[6] = { JOY_AXIS_0, JOY_AXIS_1, JOY_AXIS_2, JOY_AXIS_3, JOY_AXIS_6, JOY_AXIS_7 };
+        for (int i = 0; i < 6; i++) {
+            if (axes[i] - last_axes[device][i] > 0.003f ||
+                    last_axes[device][i] - axes[i] > 0.003f) {
+                send_axis(device, godot_axes[i], axes[i]);
+                last_axes[device][i] = axes[i];
+            }
+        }
+
+        update_controller_vibration(device);
+
+        // Start + Back on controller 0 is the runtime shell's deliberate exit chord.
+        if (device == 0 &&
+                (buttons & (INPUT_GAMEPAD_START | INPUT_GAMEPAD_BACK)) ==
+                (INPUT_GAMEPAD_START | INPUT_GAMEPAD_BACK)) {
+            force_quit = true;
+        }
     }
 }
 
