@@ -14,6 +14,7 @@
 #include "servers/audio_server.h"
 #include "servers/visual/visual_server_raster.h"
 #include "xsdk/kernel.h"
+#include "xsdk/xam.h"
 #include "xsdk/gpu.h"
 #include "xsdk/log.h"
 
@@ -38,6 +39,18 @@ static int32_t get_console_bias_west_minutes(bool *r_is_daylight = nullptr) {
             info.daylight_bias, zone_id);
 }
 static bool xbox360_audio_registered = false;
+
+static const uint16_t XBOX360_USER_DATA_DISPLAY_NAME[] = {
+    'G', 'o', 'd', 'o', 't', ' ', 'U', 's', 'e', 'r', ' ', 'D', 'a', 't', 'a', 0
+};
+
+static uint32_t xbox360_wait_for_save(XsdkSave *p_save, uint32_t p_status) {
+    if (p_status != ERROR_IO_PENDING) return p_status;
+    do {
+        p_status = xsdk_save_wait(p_save, 30000);
+    } while (p_status == ERROR_IO_INCOMPLETE);
+    return p_status;
+}
 
 struct Xbox360ButtonMapping {
     uint16_t xsdk_mask;
@@ -66,6 +79,8 @@ OS_Xbox360::OS_Xbox360() {
     visual_server = nullptr;
     main_loop = nullptr;
     input = nullptr;
+    memset(&user_data_save, 0, sizeof(user_data_save));
+    user_data_mounted = false;
     force_quit = false;
     controller_connected = false;
     last_buttons = 0;
@@ -90,6 +105,7 @@ void OS_Xbox360::initialize_core() {
     /* Keep the common Unix services (thread setup, file access, clock setup
      * and optional networking registration) in the base implementation. */
     OS_Unix::initialize_core();
+    mount_user_data();
     ticks_mutex.lock();
     KeQuerySystemTime(&ticks_start_100ns);
     gpu_ticks_active = false;
@@ -149,7 +165,47 @@ void OS_Xbox360::finalize() {
 }
 
 void OS_Xbox360::finalize_core() {
+    /* Main and the resource servers have finished using user:// by this point.
+     * XAM flushes the content package before releasing the save: drive. */
+    unmount_user_data();
     OS_Unix::finalize_core();
+}
+
+bool OS_Xbox360::mount_user_data() {
+    if (user_data_mounted) return true;
+
+    uint32_t user_index = XSDK_XAM_USER_NONE;
+    char gamertag[XSDK_XAM_GAMERTAG_BYTES];
+    const uint32_t sign_in_status = xsdk_xam_signed_in_user(&user_index, gamertag);
+    if (sign_in_status != ERROR_SUCCESS && sign_in_status != ERROR_NO_SUCH_USER) {
+        xsdk_log_write("godot: could not query signed-in user for persistent storage (0x%08X)", sign_in_status);
+        return false;
+    }
+
+    /* A no-profile save is supported by XAM. Saves are isolated by the XEX
+     * title ID, so one package provides this title's user:// namespace. */
+    const uint32_t mount_status = xbox360_wait_for_save(&user_data_save,
+            xsdk_save_mount(&user_data_save, user_index, "save", "godot_user_data",
+                    XBOX360_USER_DATA_DISPLAY_NAME));
+    if (mount_status != ERROR_SUCCESS) {
+        xsdk_log_write("godot: could not mount persistent user data (0x%08X)", mount_status);
+        return false;
+    }
+
+    user_data_mounted = true;
+    xsdk_log_write("godot: persistent user:// storage mounted on save:/ (user %u)", user_index);
+    return true;
+}
+
+void OS_Xbox360::unmount_user_data() {
+    if (!user_data_mounted) return;
+
+    const uint32_t status = xbox360_wait_for_save(&user_data_save,
+            xsdk_save_unmount(&user_data_save));
+    if (status != ERROR_SUCCESS) {
+        xsdk_log_write("godot: failed to flush and unmount persistent user data (0x%08X)", status);
+    }
+    user_data_mounted = false;
 }
 
 void OS_Xbox360::set_main_loop(MainLoop *p_main_loop) {
@@ -319,6 +375,12 @@ bool OS_Xbox360::set_environment(const String &p_var, const String &p_value) con
 }
 
 String OS_Xbox360::get_name() const { return "Xbox 360 (xsdk)"; }
+
+String OS_Xbox360::get_user_data_dir() const {
+    /* ProjectSettings globalizes user:// through this directory. Keep the
+     * normal OS fallback if XAM could not mount a save package. */
+    return user_data_mounted ? String("save:/") : OS::get_user_data_dir();
+}
 MainLoop *OS_Xbox360::get_main_loop() const { return main_loop; }
 
 OS::Date OS_Xbox360::get_date(bool p_utc) const {
