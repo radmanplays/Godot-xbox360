@@ -1943,7 +1943,7 @@ void RasterizerXbox360::set_current_render_target(RID p_render_target) {
             xsdk_log_write("godot: invalid or unallocated render target selected");
             current_render_target = RID();
         } else {
-            target->used = true;
+            /* Rendering the viewport does not mean a consumer sampled it. */
         }
     }
     configure_current_render_target();

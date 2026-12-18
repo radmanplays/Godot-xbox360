@@ -619,8 +619,11 @@ class PortTests(unittest.TestCase):
         self.assertIn("render_target_update_texture", source)
         self.assertIn("configure_current_render_target", source)
         self.assertIn("xbox360_argb_source_over", source)
-        self.assertIn("texture_revisions[i].render_target", source)
-        self.assertIn("target->used = true;", source)
+        revision_path = source.split("uint32_t RasterizerStorageXbox360::texture_get_revision", 1)[1].split("void RasterizerStorageXbox360::texture_allocate", 1)[0]
+        select_path = source.split("void RasterizerXbox360::set_current_render_target", 1)[1].split("void RasterizerXbox360::restore_render_target", 1)[0]
+        self.assertIn("texture_revisions[i].render_target", revision_path)
+        self.assertIn("target->used = true;", revision_path)
+        self.assertNotIn("target->used = true;", select_path)
         self.assertNotIn("(void)p_render_target;\n}", source[source.index("void RasterizerXbox360::set_current_render_target"):source.index("void RasterizerXbox360::clear_render_target")])
 
     def test_viewport_helpers(self):
