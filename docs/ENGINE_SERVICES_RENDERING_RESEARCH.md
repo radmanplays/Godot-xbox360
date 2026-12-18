@@ -1,4 +1,4 @@
-# Engine services and rendering research
+# Engine services and rendering research The Xbox OS layer also overrides `OS::debug_break()` to log a diagnostic instead of inheriting a Unix `SIGTRAP`/signal path; xsdk signal delivery and debugger break semantics are not used by this port.
 
 Research baseline: Godot 3.5.3 commit `6c814135b69d4e703956bacc2073b4b179ff5a00` and xsdk commit `9e6de98f6b5d737bce0fecd2864edae94bdd2637`. This document records the source/API findings that should drive the next implementation stages. The associated roadmap is limited to code changes, host-side validation, reproducible builds and GitHub Actions.
 
