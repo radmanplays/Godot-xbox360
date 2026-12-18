@@ -41,7 +41,8 @@ Status is based on the source currently in this branch. A checked item means the
 - [x] Implement nine-patch drawing with independent stretch, tile and tile-fit axis modes, optional center omission, texture regions and transformed quads.
 - [x] Implement the CanvasItem 2D Mesh triangle-list, triangle-strip and triangle-fan paths, including indexed/unindexed surfaces, per-vertex color/UV and mesh transform/modulation.
 - [x] Add CPU MultiMesh storage for 2D/3D transforms, float/8-bit colors and custom data, bulk updates, visible-instance limits and transformed AABB calculation; render visible 2D instances through CanvasItem MultiMesh commands.
-- [ ] Add MultiMesh physics interpolation and remaining CanvasItem commands, plus complete texture flags, blend modes and consistent filtering.
+- [x] Honor `TEXTURE_FLAG_FILTER` with bilinear CPU sampling in both 2D CanvasItem draws and 3D material albedo textures (including sorted transparent triangles).
+- [ ] Add MultiMesh physics interpolation and remaining CanvasItem commands, plus blend modes, mipmapping, anisotropic filtering and mirrored-repeat semantics.
 - [ ] Add CanvasItem material/shader handling or clearly reject unsupported shader materials; cover modulation, blend modes, nine-patches, mesh/multimesh and particle commands.
 - [ ] Add independent Viewport/render-target storage and ViewportTexture support.
 - [ ] Expand font, text, clipping and transform behavior to cover the common Godot 3.5 UI/control use cases.
@@ -56,7 +57,7 @@ Status is based on the source currently in this branch. A checked item means the
 - [x] Add basic SpatialMaterial albedo colour/texture support and directional, omni and spot diffuse lighting.
 - [x] Add ambient environment colour, solid backgrounds and an approximate transparent-triangle pass.
 - [x] Add host-side tests for depth, interpolation, alpha and texture sampling.
-- [ ] Complete material state: bilinear/mipmapped sampling, normal maps, specular/metallic/roughness, emission, alpha-scissor/depth behavior, overlays and next passes.
+- [ ] Complete material state: mipmapped sampling, normal maps, specular/metallic/roughness, emission, alpha-scissor/depth behavior, overlays and next passes. Bilinear CPU albedo sampling is implemented for 2D and 3D.
 - [ ] Implement skeleton deformation, blend shapes, multimeshes, particles, LOD and immediate geometry.
 - [ ] Implement shadow maps, reflection probes, GI probes, sky/environment effects and post-processing, or expose clear feature exclusions.
 - [ ] Add independent render targets/Viewports and ViewportTexture integration.
