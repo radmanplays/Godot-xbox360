@@ -1839,9 +1839,12 @@ void RasterizerXbox360::clear_render_target(const Color &p_color) {
      * This keeps the main screen opaque, allowing subsequent straight-alpha
      * source-over draws to produce the expected visible RGB values. */
     Color clear_color = p_color;
-    if (!current_render_target.is_valid() ||
-            !(storage_xbox360.render_target_get_data(current_render_target)->flags &
-                    (1u << RasterizerStorage::RENDER_TARGET_TRANSPARENT))) {
+    RasterizerStorageXbox360::RenderTargetData *active_target =
+            current_render_target.is_valid() ?
+            storage_xbox360.render_target_get_data(current_render_target) : NULL;
+    const bool transparent_target = active_target &&
+            (active_target->flags & (1u << RasterizerStorage::RENDER_TARGET_TRANSPARENT));
+    if (!transparent_target) {
         clear_color = Color(p_color.r * p_color.a, p_color.g * p_color.a,
                 p_color.b * p_color.a, 1.0f);
     }
@@ -1880,14 +1883,16 @@ void RasterizerXbox360::blit_render_target_to_screen(RID p_render_target,
             left > FLT_MAX || left < -FLT_MAX || top > FLT_MAX || top < -FLT_MAX ||
             right > FLT_MAX || right < -FLT_MAX || bottom > FLT_MAX || bottom < -FLT_MAX) return;
 
-    int start_x = (int)floorf(MAX(0.0f, left));
-    int start_y = (int)floorf(MAX(0.0f, top));
-    int end_x = (int)ceil(fmin((double)width, right));
-    int end_y = (int)ceil(fmin((double)height, bottom));
-    start_x = CLAMP(start_x, 0, (int)width);
-    start_y = CLAMP(start_y, 0, (int)height);
-    end_x = CLAMP(end_x, 0, (int)width);
-    end_y = CLAMP(end_y, 0, (int)height);
+    /* Clamp in floating point before conversion: an off-screen rectangle may
+     * contain finite coordinates far outside the integer pixel range. */
+    const float clipped_left = (float)CLAMP((double)left, 0.0, (double)width);
+    const float clipped_top = (float)CLAMP((double)top, 0.0, (double)height);
+    const float clipped_right = (float)CLAMP(right, 0.0, (double)width);
+    const float clipped_bottom = (float)CLAMP(bottom, 0.0, (double)height);
+    const int start_x = (int)floorf(clipped_left);
+    const int start_y = (int)floorf(clipped_top);
+    const int end_x = (int)ceilf(clipped_right);
+    const int end_y = (int)ceilf(clipped_bottom);
     if (start_x >= end_x || start_y >= end_y) return;
 
     const bool flip = (target->flags & (1u << RasterizerStorage::RENDER_TARGET_VFLIP)) != 0;
