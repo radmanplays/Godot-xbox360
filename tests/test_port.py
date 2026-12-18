@@ -363,6 +363,12 @@ class PortTests(unittest.TestCase):
             source.mkdir()
             (source / "platform").mkdir()
             (source / "drivers/unix").mkdir(parents=True)
+            (source / "drivers/SCsub").write_text(
+                'Import("env")\nif env["platform"] != "server":\n'
+                '    SConscript("gles3/SCsub")\nelse:\n'
+                '    SConscript("dummy/SCsub")\n',
+                encoding="utf-8",
+            )
             (source / "drivers/unix/SCsub").write_text('Import("env")\nenv.add_source_files(env.drivers_sources, "*.cpp")\n', encoding="utf-8")
             (source / "drivers/unix/os_unix.cpp").write_text('#include <dlfcn.h>\nvoid OS_Unix::finalize_core() {\n\tNetSocketPosix::cleanup();\n}\nError OS_Unix::open_dynamic_library(const String p_path, void *&p_library_handle, bool p_also_set_library_path) {\n\tString path = p_path;\n\treturn OK;\n}\nError OS_Unix::close_dynamic_library(void *p_library_handle) {\n\treturn OK;\n}\nError OS_Unix::get_dynamic_library_symbol_handle(void *p_library_handle, const String p_name, void *&p_symbol_handle, bool p_optional) {\n\treturn OK;\n}\nError OS_Unix::set_cwd(const String &p_cwd) {\n', encoding="utf-8")
             (source / "SConstruct").write_text("# mock\n", encoding="utf-8")
