@@ -105,7 +105,7 @@ Godot 3.5 Viewports can own separate 2D/3D worlds, act as render targets, expose
 **Remaining common semantics.**
 - Nine-patches are now implemented with separate horizontal/vertical stretch, tile and tile-fit modes, border geometry and optional center omission. `CANVAS_RECT_CLIP_UV` also clamps the final UV to the source-region bounds after tile/flip/transpose mapping. Remaining work includes full edge-case compatibility for every source-rectangle/flip/transpose combination and sampler filter mode.
 - CanvasItem modulation, self-modulation, per-vertex color and blend modes.
-- Texture filtering, repeat/clamp, bilinear sampling and mip selection.
+- `TEXTURE_FLAG_FILTER` now selects nearest or bilinear CPU sampling in 2D CanvasItem and 3D material paths. Repeat/clamp selection is supported; mip selection, anisotropic filtering and mirrored repeat remain future work.
 - Mesh and multimesh canvas commands, particles, polygon skeleton/bone data and custom draw commands.
 - CanvasItem material/shader behavior, screen-reading effects and light/shadow interactions.
 - Font atlas/glyph drawing, clipping and transform edge cases required by Control/UI scenes.
@@ -122,7 +122,7 @@ Godot 3.5 Viewports can own separate 2D/3D worlds, act as render targets, expose
 - Additional surface formats/attributes, UV2/lightmaps and proper instance/surface material precedence for all material types.
 
 **Remaining material semantics.**
-- Bilinear/mipmapped sampling, normal maps, specular, metallic/roughness, emission, alpha-scissor/depth-prepass behavior, material overlays/next passes and ShaderMaterial.
+- Mipmapped sampling, normal maps, specular, metallic/roughness, emission, alpha-scissor/depth-prepass behavior, material overlays/next passes and ShaderMaterial. Nearest/bilinear CPU filtering is now implemented for 2D and 3D RGBA8 textures.
 - Godot's Spatial shader language is not directly the same as the subset of GLSL accepted by xost. Shader support needs an explicit compiler path and a documented accepted subset; accepting arbitrary ShaderMaterial while silently ignoring its shader is incorrect.
 
 **Remaining scene effects.**
