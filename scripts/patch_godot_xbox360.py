@@ -143,128 +143,26 @@ else:
         '#include "common.h"',
         '#include "common.h"\n#ifdef XBOX360_ENABLED\n#include <unistd.h>\n#include "../../../platform/xbox360/mbedtls_entropy_helpers.h"\n#endif'
     )
-    replace_once(
-        mbedtls_entropy_poll,
-        """int mbedtls_platform_entropy_poll(void *data,
-                                  unsigned char *output, size_t len, size_t *olen)
-{
-    FILE *file;
-    size_t read_len;
-    int ret = MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;
-    ((void) data);
-
-#if defined(HAVE_GETRANDOM)
-    ret = getrandom_wrapper(output, len, 0);
-    if (ret >= 0) {
-        *olen = ret;
-        return 0;
-    } else if (errno != ENOSYS) {
-        return MBEDTLS_ERR_ENTROPY_SOURCE_FAILED;
-    }
-    /* Fall through if the system call isn't known. */
-#else
-    ((void) ret);
-#endif /* HAVE_GETRANDOM */
-
-#if defined(HAVE_SYSCTL_ARND)
-    ((void) file);
-    ((void) read_len);
-    if (sysctl_arnd_wrapper(output, len) == -1) {
-        return MBEDTLS_ERR_ENTROPY_SOURCE_FAILED;
-    }
-    *olen = len;
-    return 0;
-#else
-
-    *olen = 0;
-
-    file = fopen("/dev/urandom", "rb");
-    if (file == NULL) {
-        return MBEDTLS_ERR_ENTROPY_SOURCE_FAILED;
-    }
-
-    read_len = fread(output, 1, len, file);
-    if (read_len != len) {
-        fclose(file);
-        return MBEDTLS_ERR_ENTROPY_SOURCE_FAILED;
-    }
-
-    fclose(file);
-    *olen = len;
-
-    return 0;
-#endif /* HAVE_SYSCTL_ARND */
-}""",
-        """int mbedtls_platform_entropy_poll(void *data,
-                                  unsigned char *output, size_t len, size_t *olen)
-{
-#if defined(XBOX360_ENABLED)
-    ((void) data);
-    *olen = 0;
-    if (xbox360_mbedtls_entropy_fill(output, len, getentropy) != 0) {
-        return MBEDTLS_ERR_ENTROPY_SOURCE_FAILED;
-    }
-    *olen = len;
-    return 0;
-#else
-    FILE *file;
-    size_t read_len;
-    int ret = MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;
-    ((void) data);
-
-#if defined(HAVE_GETRANDOM)
-    ret = getrandom_wrapper(output, len, 0);
-    if (ret >= 0) {
-        *olen = ret;
-        return 0;
-    } else if (errno != ENOSYS) {
-        return MBEDTLS_ERR_ENTROPY_SOURCE_FAILED;
-    }
-    /* Fall through if the system call isn't known. */
-#else
-    ((void) ret);
-#endif /* HAVE_GETRANDOM */
-
-#if defined(HAVE_SYSCTL_ARND)
-    ((void) file);
-    ((void) read_len);
-    if (sysctl_arnd_wrapper(output, len) == -1) {
-        return MBEDTLS_ERR_ENTROPY_SOURCE_FAILED;
-    }
-    *olen = len;
-    return 0;
-#else
-    *olen = 0;
-    file = fopen("/dev/urandom", "rb");
-    if (file == NULL) {
-        return MBEDTLS_ERR_ENTROPY_SOURCE_FAILED;
-    }
-    read_len = fread(output, 1, len, file);
-    if (read_len != len) {
-        fclose(file);
-        return MBEDTLS_ERR_ENTROPY_SOURCE_FAILED;
-    }
-    fclose(file);
-    *olen = len;
-    return 0;
-#endif /* HAVE_SYSCTL_ARND */
-#endif /* XBOX360_ENABLED */
-}"""
-    )
-
-
-    # PowerPC xsdk is POSIX-compatible but may not define GCC's generic Unix
-    # compiler macros. Allow the Xbox platform explicitly in Mbed TLS guards.
-    for mbedtls_source in [mbedtls_entropy_poll, mbedtls_net_sockets]:
-        replace_once(
-            mbedtls_source,
-            """#if !defined(unix) && !defined(__unix__) && !defined(__unix) && \\
-    !defined(__APPLE__) && !defined(_WIN32) && !defined(__QNXNTO__) && \\
-    !defined(__HAIKU__) && !defined(__midipix__)""",
-            """#if !defined(XBOX360_ENABLED) && !defined(unix) && !defined(__unix__) && !defined(__unix) && \\
+    # Accept the explicit Xbox target when the cross compiler does not define
+    # GCC's generic Unix macros; both Mbed TLS POSIX source files use this guard.
+    old_unix_guard = """#if !defined(unix) && !defined(__unix__) && !defined(__unix) && \\
     !defined(__APPLE__) && !defined(_WIN32) && !defined(__QNXNTO__) && \\
     !defined(__HAIKU__) && !defined(__midipix__)"""
-        )
+    new_unix_guard = """#if !defined(XBOX360_ENABLED) && !defined(unix) && !defined(__unix__) && !defined(__unix) && \\
+    !defined(__APPLE__) && !defined(_WIN32) && !defined(__QNXNTO__) && \\
+    !defined(__HAIKU__) && !defined(__midipix__)"""
+    replace_once(mbedtls_entropy_poll, old_unix_guard, new_unix_guard)
+    replace_once(mbedtls_net_sockets, old_unix_guard, new_unix_guard)
+
+    wrap_function(
+        mbedtls_entropy_poll,
+        "int mbedtls_platform_entropy_poll(void *data,\n                                  unsigned char *output, size_t len, size_t *olen)",
+        "#endif /* _WIN32 && !EFIX64 && !EFI32 */",
+        "\t(void)data;\n\t*olen = 0;\n"
+        "\tif (xbox360_mbedtls_entropy_fill(output, len, getentropy) != 0) {\n"
+        "\t\treturn MBEDTLS_ERR_ENTROPY_SOURCE_FAILED;\n\t}\n"
+        "\t*olen = len;\n\treturn 0;"
+    )
 
     # FATX names are limited to 42 characters. Godot's optional backup-save
     # suffix must fit too; otherwise write a valid final filename directly.

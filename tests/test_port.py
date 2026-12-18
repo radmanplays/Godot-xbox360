@@ -81,6 +81,11 @@ def write_mock_mbedtls_sources(source):
     entropy = source / "thirdparty/mbedtls/library/entropy_poll.c"
     entropy.parent.mkdir(parents=True, exist_ok=True)
     entropy.write_text("""#include "common.h"
+#if !defined(unix) && !defined(__unix__) && !defined(__unix) && \\
+    !defined(__APPLE__) && !defined(_WIN32) && !defined(__QNXNTO__) && \\
+    !defined(__HAIKU__) && !defined(__midipix__)
+#error "Platform entropy sources only work on Unix and Windows"
+#endif
 int mbedtls_platform_entropy_poll(void *data,
                                   unsigned char *output, size_t len, size_t *olen)
 {
@@ -88,7 +93,6 @@ int mbedtls_platform_entropy_poll(void *data,
     size_t read_len;
     int ret = MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;
     ((void) data);
-
 #if defined(HAVE_GETRANDOM)
     ret = getrandom_wrapper(output, len, 0);
     if (ret >= 0) {
@@ -101,7 +105,6 @@ int mbedtls_platform_entropy_poll(void *data,
 #else
     ((void) ret);
 #endif /* HAVE_GETRANDOM */
-
 #if defined(HAVE_SYSCTL_ARND)
     ((void) file);
     ((void) read_len);
@@ -126,6 +129,7 @@ int mbedtls_platform_entropy_poll(void *data,
     return 0;
 #endif /* HAVE_SYSCTL_ARND */
 }
+#endif /* _WIN32 && !EFIX64 && !EFI32 */
 """, encoding="utf-8")
 
     net = source / "thirdparty/mbedtls/library/net_sockets.c"
@@ -312,6 +316,8 @@ class PortTests(unittest.TestCase):
             xbox_entropy = entropy.split("#if defined(XBOX360_ENABLED)", 1)[1].split("#else", 1)[0]
             self.assertIn("xbox360_mbedtls_entropy_fill(output, len, getentropy)", xbox_entropy)
             self.assertNotIn("/dev/urandom", xbox_entropy)
+            self.assertIn("#if !defined(XBOX360_ENABLED) && !defined(unix)", entropy)
+            self.assertIn("#ifdef XBOX360_ENABLED", xbox_entropy)
             net_sockets = (source / "thirdparty/mbedtls/library/net_sockets.c").read_text(encoding="utf-8")
             self.assertIn("#if !defined(XBOX360_ENABLED) && !defined(unix)", net_sockets)
             file_access = (source / "drivers/unix/file_access_unix.cpp").read_text(encoding="utf-8")

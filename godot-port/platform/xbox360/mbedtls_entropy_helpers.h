@@ -16,8 +16,8 @@ static inline int xbox360_mbedtls_entropy_fill(
     if ((!p_output && p_length != 0) || !p_getentropy) return -1;
 
     while (p_length > 0) {
-        const size_t chunk = p_length > XBOX360_GETENTROPY_MAX_BYTES ?
-                XBOX360_GETENTROPY_MAX_BYTES : p_length;
+        const size_t max_chunk = (size_t)XBOX360_GETENTROPY_MAX_BYTES;
+        const size_t chunk = p_length > max_chunk ? max_chunk : p_length;
         if (p_getentropy(p_output, chunk) != 0) return -1;
         p_output += chunk;
         p_length -= chunk;
