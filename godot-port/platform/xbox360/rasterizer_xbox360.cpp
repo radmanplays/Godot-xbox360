@@ -1548,13 +1548,13 @@ AABB RasterizerStorageXbox360::_multimesh_get_aabb(RID rid) const {
             float rows[12];
             xbox360_multimesh_2d_to_3d_rows(p, rows);
             t.basis.elements[0][0] = rows[0];
-            t.basis.elements[1][0] = rows[1];
-            t.basis.elements[2][0] = rows[2];
-            t.basis.elements[0][1] = rows[4];
+            t.basis.elements[0][1] = rows[1];
+            t.basis.elements[0][2] = rows[2];
+            t.basis.elements[1][0] = rows[4];
             t.basis.elements[1][1] = rows[5];
-            t.basis.elements[2][1] = rows[6];
-            t.basis.elements[0][2] = rows[8];
-            t.basis.elements[1][2] = rows[9];
+            t.basis.elements[1][2] = rows[6];
+            t.basis.elements[2][0] = rows[8];
+            t.basis.elements[2][1] = rows[9];
             t.basis.elements[2][2] = rows[10];
             t.origin = Vector3(rows[3], rows[7], rows[11]);
         } else {
@@ -2044,9 +2044,9 @@ void RasterizerSceneXbox360::render_scene(const Transform &p_cam_transform,
                     float rows[12];
                     xbox360_multimesh_2d_to_3d_rows(values, rows);
                     Basis basis;
-                    basis.elements[0][0] = rows[0]; basis.elements[1][0] = rows[1]; basis.elements[2][0] = rows[2];
-                    basis.elements[0][1] = rows[4]; basis.elements[1][1] = rows[5]; basis.elements[2][1] = rows[6];
-                    basis.elements[0][2] = rows[8]; basis.elements[1][2] = rows[9]; basis.elements[2][2] = rows[10];
+                    basis.elements[0][0] = rows[0]; basis.elements[0][1] = rows[1]; basis.elements[0][2] = rows[2];
+                    basis.elements[1][0] = rows[4]; basis.elements[1][1] = rows[5]; basis.elements[1][2] = rows[6];
+                    basis.elements[2][0] = rows[8]; basis.elements[2][1] = rows[9]; basis.elements[2][2] = rows[10];
                     local_transform = Transform(basis, Vector3(rows[3], rows[7], rows[11]));
                 } else {
                     local_transform = storage->multimesh_instance_get_transform(instance->base, multi_index);
