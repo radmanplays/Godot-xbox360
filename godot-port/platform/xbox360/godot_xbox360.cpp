@@ -8,9 +8,7 @@
 
 #include "main/main.h"
 #include "os_xbox360.h"
-
-#include <stddef.h>
-#include <string.h>
+#include "sidecar_path.h"
 
 int main(int argc, char *argv[]) {
     OS_Xbox360 os;
@@ -23,21 +21,8 @@ int main(int argc, char *argv[]) {
     // same basename, so derive the sidecar path from the loaded XEX path. A launch
     // mechanism that supplies arguments can still override this default.
     char default_pack_path[260];
-    strncpy(default_pack_path, executable, sizeof(default_pack_path) - 1);
-    default_pack_path[sizeof(default_pack_path) - 1] = '\0';
-    char *last_separator = strrchr(default_pack_path, '\\');
-    char *last_forward_separator = strrchr(default_pack_path, '/');
-    if (!last_separator || (last_forward_separator && last_forward_separator > last_separator)) {
-        last_separator = last_forward_separator;
-    }
-    char *extension = strrchr(default_pack_path, '.');
-    if (extension && (!last_separator || extension > last_separator)) {
-        strcpy(extension, ".pck");
-    } else {
-        const size_t used = strlen(default_pack_path);
-        if (used + sizeof(".pck") <= sizeof(default_pack_path)) {
-            strcpy(default_pack_path + used, ".pck");
-        }
+    if (!xbox360_make_sidecar_pck_path(executable, default_pack_path, sizeof(default_pack_path))) {
+        return 255;
     }
 
     char *default_arguments[] = {
