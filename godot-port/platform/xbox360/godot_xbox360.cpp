@@ -15,11 +15,12 @@
 int main(int argc, char *argv[]) {
     OS_Xbox360 os;
 
-    const char *executable = (argc > 0 && argv && argv[0]) ? argv[0] : "game:\\godot_xbox360.xex";
+    const CharString executable_path_utf8 = os.get_executable_path().utf8();
+    const char *executable = executable_path_utf8.get_data();
 
     // XAM's normal title launch does not supply desktop-style command-line
     // options. Godot's PC exporter writes the PCK beside the XEX using the
-    // same basename, so derive the sidecar path from argv[0]. A launch
+    // same basename, so derive the sidecar path from the loaded XEX path. A launch
     // mechanism that supplies arguments can still override this default.
     char default_pack_path[260];
     strncpy(default_pack_path, executable, sizeof(default_pack_path) - 1);
