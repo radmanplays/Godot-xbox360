@@ -729,6 +729,15 @@ class PortTests(unittest.TestCase):
             subprocess.check_call([str(binary)])
 
 
+    def test_audio_worker_handles_queue_timeout_and_closed_device(self):
+        source = (PORT / "audio_driver_xsdk.cpp").read_text(encoding="utf-8")
+        self.assertIn("xbox360_audio_frame_wait_action(", source)
+        self.assertIn("case XBOX360_AUDIO_FRAME_STOP:", source)
+        self.assertIn("case XBOX360_AUDIO_FRAME_TIMEOUT:", source)
+        self.assertIn("case XBOX360_AUDIO_FRAME_ERROR:", source)
+        self.assertIn('xsdk_log_write("godot audio: xsdk frame queue closed unexpectedly")', source)
+        self.assertIn("xsdk_audio_queue_frame();", source)
+
     def test_audio_queue_helpers(self):
         helper = PORT / "audio_queue_helpers.h"
         self.assertTrue(helper.is_file())

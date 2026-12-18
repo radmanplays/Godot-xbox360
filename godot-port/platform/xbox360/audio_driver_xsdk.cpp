@@ -10,6 +10,7 @@
 
 #include "core/os/os.h"
 #include "audio_frame_converter.h"
+#include "audio_queue_helpers.h"
 #include "xsdk/audio.h"
 #include "xsdk/log.h"
 
@@ -83,17 +84,29 @@ void AudioDriverXsdk::thread_func(void *p_userdata) {
 
         float *frame = nullptr;
         const NTSTATUS status = xsdk_audio_next_frame(250, &frame);
-        if (!NT_SUCCESS(status) || frame == nullptr) {
-            /* Timeouts are expected when the render queue has no freed slot.
-             * Other unexpected statuses are tracked separately; shutdown's
-             * INVALID_HANDLE result is not counted as a device error. */
-            if (status == STATUS_IO_TIMEOUT) {
+        const Xbox360AudioFrameWaitAction action = xbox360_audio_frame_wait_action(
+                (uint32_t)status, frame != nullptr, driver->exit_thread.is_set(),
+                STATUS_SUCCESS, STATUS_IO_TIMEOUT, STATUS_INVALID_HANDLE);
+        switch (action) {
+            case XBOX360_AUDIO_FRAME_STOP:
+                /* INVALID_HANDLE is terminal. Count it once if the driver was
+                 * not already shutting down; never spin on a closed queue. */
+                if (!driver->exit_thread.is_set() && status == STATUS_INVALID_HANDLE) {
+                    ++driver->frame_error_count;
+                    xsdk_log_write("godot audio: xsdk frame queue closed unexpectedly");
+                }
+                return;
+            case XBOX360_AUDIO_FRAME_TIMEOUT:
+                /* The queue is full: no mixer work is done until a slot frees. */
                 ++driver->frame_timeout_count;
-            } else if (!driver->exit_thread.is_set()) {
+                OS::get_singleton()->delay_usec(1000);
+                continue;
+            case XBOX360_AUDIO_FRAME_ERROR:
                 ++driver->frame_error_count;
-            }
-            OS::get_singleton()->delay_usec(1000);
-            continue;
+                OS::get_singleton()->delay_usec(1000);
+                continue;
+            case XBOX360_AUDIO_FRAME_READY:
+                break;
         }
 
         driver->lock();
