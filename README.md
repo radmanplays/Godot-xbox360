@@ -13,7 +13,7 @@ This is a restricted compatibility slice, not a full Godot renderer. It does not
 - `godot-demo/`: desktop reference project with 2D input and a rotating basic 3D scene.
 - `scripts/get_godot_source.sh`: clones the pinned Godot 3.5.3 source revision.
 - `scripts/run_host_tests.sh`: runs the host-side unit and structural test suite.
-- `scripts/install_godot_port.sh`: copies the platform folder into a Godot source checkout and checks its revision.
+- `scripts/install_godot_port.sh`: copies the platform folder into a Godot source checkout, checks its revision and applies the small xsdk compatibility patch to Godot's Unix driver source list and `OS_Unix` dynamic-library hooks.
 - `scripts/build_godot_port.sh`: invokes SCons and packages the runtime ELF into XEX.
 - `scripts/package_game.sh`: copies a Godot PCK beside the XEX using the runtime's default pack name.
 - `scripts/export_and_package.sh`: exports a PCK with an existing Godot editor preset, then bundles it beside the Xbox 360 runtime.
@@ -85,7 +85,7 @@ bash scripts/install_godot_port.sh
 
 This adds `platform/xbox360` to that Godot checkout. It refuses to overwrite an existing folder.
 
-## 5. Attempt the Godot XEX build
+## 5. Install-time xsdk compatibility patch\n\nThe installer runs `scripts/patch_godot_xbox360.py` against the pinned Godot 3.5.3 tree. Because the Xbox title runs without POSIX networking or dynamic-library loading, this patch excludes the Unix IP/socket source files, guards the Unix socket cleanup call under `NO_NETWORK`, and returns `ERR_UNAVAILABLE` from the Unix dynamic-library methods on Xbox 360. It does not add fake POSIX headers or change the upstream source outside the checked-out Godot tree. Re-running the patch is safe.\n\n## 6. Attempt the Godot XEX build
 
 ```bash
 export GODOT_SOURCE="$PWD/godot-3.5.3"
@@ -96,7 +96,7 @@ JOBS=4 bash scripts/build_godot_port.sh
 
 The intended output is `godot-3.5.3/bin/godot_xbox360.xex`. The runtime uses restricted CPU 2D and basic CPU 3D rendering; successful linkage and visible output still need validation with the actual xsdk toolchain and hardware. The platform build may expose unsupported compiler/library assumptions.
 
-## 6. Package an exported project PCK
+## 7. Package an exported project PCK
 
 Export your project from the desktop Godot 3.5.3 editor as a `.pck` (do not use an executable export). Then package that PCK beside the runtime XEX:
 
