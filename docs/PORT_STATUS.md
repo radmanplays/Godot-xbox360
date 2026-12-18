@@ -44,6 +44,8 @@ Implemented in source:
 - Unindexed triangle-array commands consume sequential vertex triples; Godot-triangulated polygons consume their index list.
 - xsdk GPU/display ownership and front-buffer presentation.
 
+
+Unsupported CanvasItem command types that reach the renderer default branch are now logged once per command type. This makes unsupported commands observable but does not add support for them; CanvasItem particles, material shaders and non-source-over blend modes remain unsupported.
 ### Basic 3D scene rendering implemented in source
 
 - A custom `RasterizerSceneXbox360` is wired into Godot's `Rasterizer::get_scene()` path; 3D is enabled in the platform feature profile.

@@ -147,6 +147,8 @@ A source audit found that the second triangle of `draw_textured_quad()` omitted 
 
 **Implementation direction.** Work from Godot 3.5's `RasterizerCanvas::canvas_render_items` command switch and storage accessors. Add one command family at a time with a host-rendered fixture and pixel comparison. Avoid implementing an approximate command while reporting it as fully supported.
 
+
+**Unsupported-command diagnostics.** The Xbox CanvasItem dispatcher now logs each unimplemented `Command::TYPE_*` value once (with an aggregate bucket for out-of-range values) instead of silently ignoring it. This is a diagnostics improvement only; it does not add command rendering coverage. The remaining particle, shader/material, blend-mode and advanced texture paths remain explicitly incomplete.
 ### 3.4 3D geometry, materials and scene effects
 
 **Already present.** The current CPU scene path handles basic indexed/unindexed triangles, strips/fans, camera transforms, clipping, depth, normals, vertex colors, UV0, basic albedo textures and diffuse directional/omni/spot lighting.
