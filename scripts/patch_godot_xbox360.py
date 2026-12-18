@@ -215,7 +215,7 @@ else:
         "void NetSocketPosix::set_ipv6_only_enabled(",
         "void NetSocketPosix::set_tcp_no_delay_enabled(",
         "\t(void)p_enabled;\n"
-        "\tWARN_PRINT_ONCE(\"IPv6 socket options are unavailable on Xbox 360.\");"
+        "\t// No-op: Xbox sockets are created as IPv4 only."
     )
     wrap_function(
         net_socket,
@@ -267,8 +267,12 @@ else:
     )
     replace_once(
         ip_unix,
-        "family != AF_INET && family != AF_INET6",
-        "family != AF_INET"
+        """family = ifa->ifa_addr->sa_family;
+
+		if (family != AF_INET && family != AF_INET6) {""",
+        """family = ifa->ifa_addr->sa_family;
+
+		if (family != AF_INET) {"""
     )
     replace_once(
         ip_unix,
