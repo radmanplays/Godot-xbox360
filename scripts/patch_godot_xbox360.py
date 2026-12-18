@@ -1,17 +1,37 @@
 #!/usr/bin/env python3
-"""Apply the small Godot 3.5.3 Unix-driver adaptations required by xsdk."""
+"""Apply the pinned Godot 3.5.3 xsdk compatibility changes."""
 from pathlib import Path
+import re
 import sys
 
-def replace_once(path: Path, old: str, new: str) -> None:
+def replace_once(path, old, new):
     text = path.read_text(encoding="utf-8")
     if new in text:
         return
     if old not in text:
-        raise RuntimeError(f"Expected Godot 3.5.3 source fragment not found: {path}")
+        raise RuntimeError("Expected Godot 3.5.3 source fragment not found: " + str(path))
     path.write_text(text.replace(old, new, 1), encoding="utf-8")
 
-def main() -> int:
+def wrap_function(path, signature, next_signature, stub):
+    text = path.read_text(encoding="utf-8")
+    start = text.find(signature)
+    if start < 0:
+        if stub in text:
+            return
+        raise RuntimeError("Function not found in pinned source: " + signature)
+    end = text.find(next_signature, start)
+    if end < 0:
+        raise RuntimeError("Function boundary not found after: " + signature)
+    block = text[start:end]
+    brace = block.find("{")
+    close = block.rfind("}")
+    if brace < 0 or close < brace:
+        raise RuntimeError("Malformed function body: " + signature)
+    body = block[brace + 1:close]
+    wrapped = block[:brace + 1] + "\n#ifdef XBOX360_ENABLED\n" + stub + "\n#else\n" + body + "\n#endif\n}\n\n"
+    path.write_text(text[:start] + wrapped + text[end:], encoding="utf-8")
+
+def main():
     if len(sys.argv) != 2:
         print("Usage: patch_godot_xbox360.py <godot-source>", file=sys.stderr)
         return 2
@@ -38,82 +58,29 @@ def main() -> int:
 else:
 \tenv.add_source_files(env.drivers_sources, "*.cpp")'''
     )
-
+    replace_once(os_unix, "#include <dlfcn.h>", "#ifndef XBOX360_ENABLED\n#include <dlfcn.h>\n#endif")
     replace_once(
         os_unix,
-        '#include <dlfcn.h>',
-        '#ifndef XBOX360_ENABLED\n#include <dlfcn.h>\n#endif'
+        "void OS_Unix::finalize_core() {\n\tNetSocketPosix::cleanup();\n}",
+        "void OS_Unix::finalize_core() {\n#ifndef NO_NETWORK\n\tNetSocketPosix::cleanup();\n#endif\n}"
     )
-    replace_once(
+    wrap_function(
         os_unix,
-        '''void OS_Unix::finalize_core() {
-\tNetSocketPosix::cleanup();
-}''',
-        '''void OS_Unix::finalize_core() {
-#ifndef NO_NETWORK
-\tNetSocketPosix::cleanup();
-#endif
-}'''
+        "Error OS_Unix::open_dynamic_library(",
+        "Error OS_Unix::close_dynamic_library(",
+        "\t(void)p_path;\n\t(void)p_also_set_library_path;\n\tp_library_handle = nullptr;\n\treturn ERR_UNAVAILABLE;"
     )
-    replace_once(
+    wrap_function(
         os_unix,
-        '''Error OS_Unix::open_dynamic_library(const String p_path, void *&p_library_handle, bool p_also_set_library_path) {
-\tString path = p_path;''',
-        '''Error OS_Unix::open_dynamic_library(const String p_path, void *&p_library_handle, bool p_also_set_library_path) {
-#ifdef XBOX360_ENABLED
-\t(void)p_path;
-\t(void)p_also_set_library_path;
-\tp_library_handle = nullptr;
-\treturn ERR_UNAVAILABLE;
-#else
-\tString path = p_path;'''
+        "Error OS_Unix::close_dynamic_library(",
+        "Error OS_Unix::get_dynamic_library_symbol_handle(",
+        "\t(void)p_library_handle;\n\treturn ERR_UNAVAILABLE;"
     )
-    replace_once(
+    wrap_function(
         os_unix,
-        '''\treturn OK;
-}
-
-Error OS_Unix::close_dynamic_library(void *p_library_handle) {''',
-        '''\treturn OK;
-#endif
-}
-
-Error OS_Unix::close_dynamic_library(void *p_library_handle) {
-#ifdef XBOX360_ENABLED
-\t(void)p_library_handle;
-\treturn ERR_UNAVAILABLE;
-#else'''
-    )
-    replace_once(
-        os_unix,
-        '''\treturn OK;
-}
-
-Error OS_Unix::get_dynamic_library_symbol_handle(void *p_library_handle, const String p_name, void *&p_symbol_handle, bool p_optional) {''',
-        '''\treturn OK;
-#endif
-}
-
-Error OS_Unix::get_dynamic_library_symbol_handle(void *p_library_handle, const String p_name, void *&p_symbol_handle, bool p_optional) {
-#ifdef XBOX360_ENABLED
-\t(void)p_library_handle;
-\t(void)p_name;
-\t(void)p_optional;
-\tp_symbol_handle = nullptr;
-\treturn ERR_UNAVAILABLE;
-#else'''
-    )
-    replace_once(
-        os_unix,
-        '''\treturn OK;
-}
-
-Error OS_Unix::set_cwd(const String &p_cwd) {''',
-        '''\treturn OK;
-#endif
-}
-
-Error OS_Unix::set_cwd(const String &p_cwd) {'''
+        "Error OS_Unix::get_dynamic_library_symbol_handle(",
+        "Error OS_Unix::set_cwd(",
+        "\t(void)p_library_handle;\n\t(void)p_name;\n\t(void)p_optional;\n\tp_symbol_handle = nullptr;\n\treturn ERR_UNAVAILABLE;"
     )
     print("Applied Godot 3.5.3 Xbox 360 Unix compatibility patch.")
     return 0
