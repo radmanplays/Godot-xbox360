@@ -1,6 +1,6 @@
 # Xbox 360 platform port — implementation boundary
 
-This folder adds an experimental Godot 3.5.3 platform target for xsdk. It includes a restricted **CPU-based 2D software canvas renderer** and a first **CPU-based 3D mesh scene renderer**. It is not a finished production renderer and has not been built with the actual cross-toolchain in this environment.
+This folder adds an experimental Godot 3.5.3 platform target for xsdk. It includes a restricted **CPU-based 2D software canvas renderer** and a first **CPU-based 3D mesh scene renderer**. It is not a finished production renderer. The pinned PowerPC cross-build and XEX packaging now pass in GitHub Actions; runtime behavior on emulator/console remains unverified.
 
 ## Implemented in source
 
@@ -37,7 +37,7 @@ Textured rectangles are sampled from Godot image data using a CPU nearest-neighb
 
 ## Platform services still needing validation
 
-- Clean full-engine cross-build with pinned Godot 3.5.3 and the current xsdk toolchain.
+- Execute the generated XEX on Xbox 360 hardware or a compatible emulator and inspect startup/SDK logs. The full pinned Godot 3.5.3 PowerPC cross-build and XEX packaging now pass in CI.
 - Verify memory usage and allocation failures, frame pacing, image formats, texture uploads and display orientation on hardware.
 - Verify `game:` path semantics and sidecar PCK resource discovery on console.
 - Validate the bridged timer on hardware. The platform uses `KeQuerySystemTime` before renderer startup and the documented xsdk GPU clock afterwards, preserving the elapsed-time epoch; the XSDK clock's rate and monotonic behaviour still need target verification.
@@ -56,4 +56,4 @@ python3 tests/test_scaffold.py
 python3 tests/test_port.py
 ```
 
-The host tests do not compile the Godot platform overlay, verify SDK ABI compatibility, create an XEX, or test a console. Do not treat a successful host test as a complete port validation.
+The host tests do not compile the Godot platform overlay, verify SDK ABI compatibility, create an XEX, or test a console. The separate PowerPC GitHub Actions workflow now compiles and packages the XEX successfully; neither CI nor host tests validate runtime behavior. Do not treat a successful build as complete port validation.
