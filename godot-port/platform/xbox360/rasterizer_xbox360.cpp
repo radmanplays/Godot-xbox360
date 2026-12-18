@@ -655,8 +655,13 @@ void RasterizerStorageXbox360::render_target_set_size(RID p_render_target, int p
 }
 
 RID RasterizerStorageXbox360::render_target_get_texture(RID p_render_target) const {
-    const RenderTargetData *target = render_target_get_data(p_render_target);
-    return target ? target->texture : RID();
+    /* A ViewportTexture consumer makes an on-demand viewport eligible to
+     * update. This mirrors the usage tracking performed when a backend binds
+     * its render-target texture for sampling. */
+    RenderTargetData *target = const_cast<RenderTargetData *>(render_target_get_data(p_render_target));
+    if (!target) return RID();
+    target->used = true;
+    return target->texture;
 }
 
 uint32_t RasterizerStorageXbox360::render_target_get_depth_texture_id(RID p_render_target) const {
