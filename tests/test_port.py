@@ -258,7 +258,7 @@ class PortTests(unittest.TestCase):
         self.assertIn("rasterizer_xbox360.cpp", (PORT / "SCsub").read_text(encoding="utf-8"))
         self.assertIn("RasterizerCanvasXbox360", header)
         self.assertIn("framebuffer[i] = 0xFF000000u", renderer)
-        self.assertIn("const Color opaque(p_color.r * p_color.a", renderer)
+        self.assertIn("clear_color = Color(p_color.r * p_color.a", renderer)
         begin_frame = renderer.split("void RasterizerXbox360::begin_frame(double p_frame_step) {", 1)[1].split("void RasterizerXbox360::set_current_render_target", 1)[0]
         self.assertNotIn("framebuffer[i]", begin_frame)
         self.assertNotIn("clear_depth()", begin_frame)
