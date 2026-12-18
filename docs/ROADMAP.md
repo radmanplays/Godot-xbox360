@@ -27,7 +27,8 @@ Status is based on the source currently in this branch. A checked item means the
 - [x] Audit xsdk path normalization and FATX constraints against the pinned source: slash/backslash and drive roots, dot/dot-dot normalization, 549-byte resolved-path buffer and 42-character filename-component limit.
 - [x] Keep Godot's optional `.tmp` backup-save suffix within FATX's 42-character component limit; longer valid final names use direct writes, without backup-save atomicity.
 - [x] Explicitly reject POSIX symlink creation on FATX and report XAM save unmount errors using both close and flush statuses.
-- [ ] Complete filesystem semantics over xsdk's POSIX/FATX layer: directory creation/removal edge cases, open-file sharing behavior, metadata/access error parity and consistent `res://`, `user://` and `game:` behavior.
+- [x] Enumerate xsdk-mounted directory roots in Godot's directory browser instead of advertising Unix `/` and `$HOME`; probe media/save roots with `stat()` and retain `game:/` as a fallback (installer regression test).
+- [ ] Complete remaining FATX path and filesystem semantics: access/error mapping, case-insensitive names, 42-byte component behavior on all operations, metadata limitations, save-package lifetime and consistent `res://`, `user://` and `game:` behavior.
 - [ ] Give each exported project a unique XEX title ID so XAM content saves are isolated; the current template default ID is shared and the editor exporter does not yet set project-specific IDs.
 - [x] Poll all four XAM controller slots, track connection state per device, release stale input on disconnect, and map Godot vibration strength/duration to XAM motor output (host motor conversion tests added).
 - [x] Keep sticks as raw normalized axes and triggers as linear [-1,1] axes; Godot InputMap owns action deadzones. Add host tests for button press/release edges, axis noise thresholds and endpoint/trigger normalization.

@@ -30,6 +30,10 @@ c++ -std=c++11 -O3 -DNDEBUG -march=native -I godot-port/platform/xbox360 tests/b
 
 This measures only the standalone CPU triangle rasterizer; it does not exercise Godot scene traversal, the PowerPC compiler, Xenos upload/presentation or console hardware.
 
+## Filesystem and directory browsing
+
+The Xbox directory browser enumerates mounted xsdk roots (`game:/`, `cache:/`, `save:/`, HDD, USB, DVD and memory unit) using `stat()` rather than exposing Unix `/` and `$HOME`. Absent media and an unmounted save are omitted; `game:/` remains the fallback. FATX still differs from a full POSIX filesystem: it has no symlinks, a 42-byte component limit, restricted permissions and 2-second timestamp granularity.
+
 ## User data storage
 
 When XAM successfully mounts the per-title content package, Godot's `user://` root is `save:/` and is flushed/unmounted during OS core finalization. If mounting fails, the root is explicitly `game:/` (the title-content drive); this fallback is not guaranteed to persist user data. The selection is covered by a host-side helper test. Host tests and a PowerPC cross-build do not validate actual XAM save read-back.
