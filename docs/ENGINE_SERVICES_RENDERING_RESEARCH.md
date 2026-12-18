@@ -118,7 +118,7 @@ Godot 3.5 Viewports can own separate 2D/3D worlds, act as render targets, expose
 
 **Remaining geometry semantics.**
 - Skeleton/bone deformation and blend shapes.
-- MultiMesh instancing, particles, immediate geometry and LOD.
+- CPU MultiMesh storage supports 2D/3D instance transforms, optional float/8-bit colors and custom data, bulk array replacement, visible-instance limits and transformed AABB calculation. The 2D CanvasItem renderer draws visible instances through the 2D mesh path. Physics interpolation, 3D CanvasItem MultiMesh drawing, particles, immediate geometry and LOD remain unsupported.
 - Additional surface formats/attributes, UV2/lightmaps and proper instance/surface material precedence for all material types.
 
 **Remaining material semantics.**
