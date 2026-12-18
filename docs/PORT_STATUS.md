@@ -61,7 +61,7 @@ This is enough to attempt simple 2D and basic 3D scenes, not enough to claim bro
 - `detect.py`: enables the graphical platform when xsdk and the PowerPC toolchain exist; configures the cross-compiler, enables Godot 3D code and avoids Godot's dedicated-server build define.
 - `SCsub`: builds the engine executable and packages an XEX using xsdk's `elf2xex.py`.
 - `godot_xbox360.cpp` and `sidecar_path.h`: Godot entry point and bounded derivation of the sidecar PCK path from XAM's loaded XEX image path.
-- `os_xbox360.*`: OS singleton layered on `OS_Unix` core services, XAM content-save lifecycle for `user://`, system/GPU tick bridging, XAM time-zone offset, controller event translation and main loop.
+- `os_xbox360.*`: OS singleton layered on `OS_Unix` core services, XAM content-save lifecycle for `user://`, system/GPU tick bridging, XAM time-zone offset, four-controller event translation, XAM vibration output and main loop.
 - `timer_helpers.h`: overflow-safe conversion from the xsdk GPU clock's documented rate to microseconds and testable Windows/XAM time-zone bias conversion.
 - `audio_driver_xsdk.*`: asynchronous 48 kHz audio output using xsdk's audio queue.
 - `audio_frame_converter.h`: unit-testable Q31-to-planar-float and controller-axis conversion.
@@ -88,7 +88,7 @@ The pinned host-editor CI build compiled `platform/xbox360/export/export.cpp` an
 1. Validate the new XAM `save:` mount, `user://` mapping and flush/unmount path in the pinned PowerPC build; add host-side lifecycle/path checks.
 2. Complete filesystem path/directory semantics against xsdk's POSIX/FATX capabilities.
 3. Re-enable the compatible Godot POSIX network sources, add required-symbol link probes and explicitly scope out IPv6/System Link gaps.
-4. Complete four-controller state/reconnect handling, vibration mapping, dead zones and input normalization.
+4. Finalize stick dead-zone/trigger normalization policy and add host state-transition tests; four-controller polling, disconnect cleanup and XAM vibration mapping are now implemented in source.
 5. Complete audio channel mapping, queue/underrun accounting, restart behavior and deterministic worker shutdown.
 6. Add independent Viewport/render-target storage and ViewportTexture support, including resize and clear/update modes.
 7. Complete common CanvasItem command/material/filter/font behavior and add host reference-image fixtures.
