@@ -157,7 +157,8 @@ else:
 \t\t\tprint_verbose("Xbox 360: FATX filename limit prevents the .tmp backup path; writing directly.");
 \t\t}
 #endif
-\t}	
+\t}
+        """,
     )
 
     # xsdk's BSD socket API is IPv4-only. Reuse Godot's POSIX socket facade,

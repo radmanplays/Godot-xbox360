@@ -7,11 +7,16 @@ int main() {
     assert(xbox360_fatx_component_length("save:\\profiles\\config.cfg") == 10);
     assert(!xbox360_fatx_component_fits(""));
     assert(!xbox360_fatx_component_fits("save:/"));
-    assert(xbox360_fatx_component_fits("save:/slots/" + std::string(42, 'x')));
-    assert(!xbox360_fatx_component_fits("save:/slots/" + std::string(43, 'x')));
-    assert(xbox360_fatx_backup_path_fits("save:/slots/" + std::string(38, 'x')));
-    assert(!xbox360_fatx_backup_path_fits("save:/slots/" + std::string(39, 'x')));
-    assert(!xbox360_fatx_backup_path_fits("save:/slots/" + std::string(42, 'x')));
+    const std::string component_42 = std::string("save:/slots/") + std::string(42, 'x');
+    const std::string component_43 = std::string("save:/slots/") + std::string(43, 'x');
+    assert(xbox360_fatx_component_fits(component_42.c_str()));
+    assert(!xbox360_fatx_component_fits(component_43.c_str()));
+    const std::string backup_38 = std::string("save:/slots/") + std::string(38, 'x');
+    const std::string backup_39 = std::string("save:/slots/") + std::string(39, 'x');
+    const std::string backup_42 = std::string("save:/slots/") + std::string(42, 'x');
+    assert(xbox360_fatx_backup_path_fits(backup_38.c_str()));
+    assert(!xbox360_fatx_backup_path_fits(backup_39.c_str()));
+    assert(!xbox360_fatx_backup_path_fits(backup_42.c_str()));
     assert(!xbox360_fatx_backup_path_fits(nullptr));
     return 0;
 }
