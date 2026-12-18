@@ -435,6 +435,37 @@ bool OS_Xbox360::set_environment(const String &p_var, const String &p_value) con
 
 String OS_Xbox360::get_name() const { return "Xbox 360 (xsdk)"; }
 
+String OS_Xbox360::get_system_dir(SystemDir p_dir, bool p_shared_storage) const {
+    (void)p_dir;
+    (void)p_shared_storage;
+    /* xsdk exposes title/content/save drives, not the desktop system folders
+     * represented by Godot's Documents/Downloads/etc. Do not return ".". */
+    return String();
+}
+
+Error OS_Xbox360::dialog_show(String p_title, String p_description,
+        Vector<String> p_buttons, Object *p_obj, String p_callback) {
+    (void)p_title;
+    (void)p_description;
+    (void)p_buttons;
+    (void)p_obj;
+    (void)p_callback;
+    /* Godot's base implementation synchronously loops on stdin. The Xbox
+     * stdin service is intentionally unavailable; return instead of hanging.
+     * XAM offers asynchronous dialogs, which need a frame-pumped API. */
+    return ERR_UNAVAILABLE;
+}
+
+Error OS_Xbox360::dialog_input_text(String p_title, String p_description,
+        String p_partial, Object *p_obj, String p_callback) {
+    (void)p_title;
+    (void)p_description;
+    (void)p_partial;
+    (void)p_obj;
+    (void)p_callback;
+    return ERR_UNAVAILABLE;
+}
+
 String OS_Xbox360::get_user_data_dir() const {
     /* ProjectSettings globalizes user:// through this directory. Keep the
      * normal OS fallback if XAM could not mount a save package. */

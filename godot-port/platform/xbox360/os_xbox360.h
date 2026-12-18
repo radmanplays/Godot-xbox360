@@ -84,6 +84,9 @@ public:
     virtual bool set_environment(const String &p_var, const String &p_value) const;
 
     virtual String get_name() const;
+    virtual String get_system_dir(SystemDir p_dir, bool p_shared_storage = false) const;
+    virtual Error dialog_show(String p_title, String p_description, Vector<String> p_buttons, Object *p_obj, String p_callback);
+    virtual Error dialog_input_text(String p_title, String p_description, String p_partial, Object *p_obj, String p_callback);
     virtual String get_user_data_dir() const;
     virtual MainLoop *get_main_loop() const;
     virtual Date get_date(bool p_utc = false) const;

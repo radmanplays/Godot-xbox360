@@ -534,6 +534,21 @@ class PortTests(unittest.TestCase):
         self.assertIn("v1 = v0 + xbox360_tiled_uv_extent(rect.size.y, image_height)", source)
         self.assertIn("fabsf(destination_size)", helpers)
 
+    def test_os_does_not_inherit_blocking_stdin_dialogs_or_fake_system_dirs(self):
+        header = (PORT / "os_xbox360.h").read_text(encoding="utf-8")
+        source = (PORT / "os_xbox360.cpp").read_text(encoding="utf-8")
+        self.assertIn("get_system_dir(SystemDir p_dir", header)
+        self.assertIn("dialog_show(String p_title", header)
+        self.assertIn("dialog_input_text(String p_title", header)
+        self.assertIn("String OS_Xbox360::get_system_dir", source)
+        self.assertIn("return String();", source.split("String OS_Xbox360::get_system_dir", 1)[1].split("Error OS_Xbox360::dialog_show", 1)[0])
+        self.assertIn("Error OS_Xbox360::dialog_show", source)
+        self.assertIn("return ERR_UNAVAILABLE;", source.split("Error OS_Xbox360::dialog_show", 1)[1].split("Error OS_Xbox360::dialog_input_text", 1)[0])
+        self.assertIn("Error OS_Xbox360::dialog_input_text", source)
+        self.assertIn("return ERR_UNAVAILABLE;", source.split("Error OS_Xbox360::dialog_input_text", 1)[1].split("String OS_Xbox360::get_user_data_dir", 1)[0])
+        self.assertIn("get_stdin_string(bool p_block)", source)
+        self.assertIn("return String();", source.split("String OS_Xbox360::get_stdin_string", 1)[1].split("Point2 OS_Xbox360::get_mouse_position", 1)[0])
+
     def test_os_uses_unix_core_lifecycle(self):
         header = (ROOT / "godot-port/platform/xbox360/os_xbox360.h").read_text()
         source = (ROOT / "godot-port/platform/xbox360/os_xbox360.cpp").read_text()
