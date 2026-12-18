@@ -41,8 +41,10 @@ def main():
     os_unix = root / "drivers/unix/os_unix.cpp"
     net_socket = root / "drivers/unix/net_socket_posix.cpp"
     ip_unix = root / "drivers/unix/ip_unix.cpp"
-    if not (root / "SConstruct").is_file() or not drivers_scsub.is_file() or not unix_scsub.is_file() or not os_unix.is_file() or not net_socket.is_file() or not ip_unix.is_file():
-        print("Not a compatible Godot source tree.", file=sys.stderr)
+    required_sources = [root / "SConstruct", drivers_scsub, unix_scsub, os_unix, net_socket, ip_unix]
+    missing_sources = [str(path.relative_to(root)) for path in required_sources if not path.is_file()]
+    if missing_sources:
+        print("Not a compatible Godot source tree; missing: " + ", ".join(missing_sources), file=sys.stderr)
         return 2
 
     replace_once(
