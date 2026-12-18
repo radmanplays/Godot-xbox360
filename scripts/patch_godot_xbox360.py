@@ -41,7 +41,8 @@ def main():
     os_unix = root / "drivers/unix/os_unix.cpp"
     net_socket = root / "drivers/unix/net_socket_posix.cpp"
     ip_unix = root / "drivers/unix/ip_unix.cpp"
-    required_sources = [root / "SConstruct", drivers_scsub, unix_scsub, os_unix, net_socket, ip_unix]
+    file_access = root / "drivers/unix/file_access_unix.cpp"
+    required_sources = [root / "SConstruct", drivers_scsub, unix_scsub, os_unix, net_socket, ip_unix, file_access]
     missing_sources = [str(path.relative_to(root)) for path in required_sources if not path.is_file()]
     if missing_sources:
         print("Not a compatible Godot source tree; missing: " + ", ".join(missing_sources), file=sys.stderr)
@@ -118,6 +119,34 @@ else:
         "Error OS_Unix::get_dynamic_library_symbol_handle(",
         "Error OS_Unix::set_cwd(",
         "\t(void)p_library_handle;\n\t(void)p_name;\n\t(void)p_optional;\n\tp_symbol_handle = nullptr;\n\treturn ERR_UNAVAILABLE;"
+    )
+
+
+    # FATX names are limited to 42 characters. Godot's optional backup-save
+    # suffix must fit too; otherwise write a valid final filename directly.
+    replace_once(
+        file_access,
+        '#include "file_access_unix.h"',
+        '#include "file_access_unix.h"\\n#ifdef XBOX360_ENABLED\\n#include "platform/xbox360/fatx_path_helpers.h"\\n#endif'
+    )
+    replace_once(
+        file_access,
+        """\tif (is_backup_save_enabled() && (p_mode_flags & WRITE) && !(p_mode_flags & READ)) {
+\t\tsave_path = path;
+\t\tpath = path + ".tmp";
+\t}""",
+        """\tif (is_backup_save_enabled() && (p_mode_flags & WRITE) && !(p_mode_flags & READ)) {
+#ifdef XBOX360_ENABLED
+\t\tif (xbox360_fatx_backup_path_fits(path.utf8().get_data())) {
+#endif
+\t\t\tsave_path = path;
+\t\t\tpath = path + ".tmp";
+#ifdef XBOX360_ENABLED
+\t\t} else {
+\t\t\tprint_verbose("Xbox 360: FATX filename limit prevents the .tmp backup path; writing directly.");
+\t\t}
+#endif
+\t}	
     )
 
     # xsdk's BSD socket API is IPv4-only. Reuse Godot's POSIX socket facade,

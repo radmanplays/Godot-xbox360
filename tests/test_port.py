@@ -176,6 +176,16 @@ class PortTests(unittest.TestCase):
                 'Error OS_Unix::set_cwd(const String &p_cwd) {\n',
                 encoding="utf-8",
             )
+            (source / "drivers/unix/file_access_unix.cpp").write_text(
+                '#include "file_access_unix.h"\\n'
+                'Error FileAccessUnix::_open(const String &p_path, int p_mode_flags) {\\n'
+                '\\tif (is_backup_save_enabled() && (p_mode_flags & WRITE) && !(p_mode_flags & READ)) {\\n'
+                '\\t\\tsave_path = path;\\n'
+                '\\t\\tpath = path + ".tmp";\\n'
+                '\\t}\\n'
+                '}\\n',
+                encoding="utf-8",
+            )
             subprocess.check_call(["python3", str(patcher), str(source)])
             drivers_scsub = (source / "drivers/SCsub").read_text(encoding="utf-8")
             unix_scsub = (source / "drivers/unix/SCsub").read_text(encoding="utf-8")
@@ -219,6 +229,10 @@ class PortTests(unittest.TestCase):
             resolve_xbox = ip_unix.split("void IP_Unix::_resolve_hostname(", 1)[1].split("#else", 1)[0]
             self.assertIn("hints.ai_family = AF_INET;", resolve_xbox)
             self.assertNotIn("if_nametoindex", ip_unix)
+            file_access = (source / "drivers/unix/file_access_unix.cpp").read_text(encoding="utf-8")
+            self.assertIn('#include "platform/xbox360/fatx_path_helpers.h"', file_access)
+            self.assertIn("xbox360_fatx_backup_path_fits(path.utf8().get_data())", file_access)
+            self.assertIn("writing directly.", file_access)
             subprocess.check_call(["python3", str(patcher), str(source)])
             self.assertEqual(os_unix, (source / "drivers/unix/os_unix.cpp").read_text(encoding="utf-8"))
             self.assertEqual(net_socket, (source / "drivers/unix/net_socket_posix.cpp").read_text(encoding="utf-8"))
