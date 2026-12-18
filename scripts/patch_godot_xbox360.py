@@ -43,7 +43,8 @@ def main():
     ip_unix = root / "drivers/unix/ip_unix.cpp"
     file_access = root / "drivers/unix/file_access_unix.cpp"
     dir_access = root / "drivers/unix/dir_access_unix.cpp"
-    required_sources = [root / "SConstruct", drivers_scsub, unix_scsub, os_unix, net_socket, ip_unix, file_access, dir_access]
+    mbedtls_entropy_poll = root / "thirdparty/mbedtls/library/entropy_poll.c"
+    required_sources = [root / "SConstruct", drivers_scsub, unix_scsub, os_unix, net_socket, ip_unix, file_access, dir_access, mbedtls_entropy_poll]
     missing_sources = [str(path.relative_to(root)) for path in required_sources if not path.is_file()]
     if missing_sources:
         print("Not a compatible Godot source tree; missing: " + ", ".join(missing_sources), file=sys.stderr)
@@ -131,6 +132,123 @@ else:
         "Error DirAccessUnix::create_link(",
         "uint64_t DirAccessUnix::get_space_left(",
         "\t(void)p_source;\n\t(void)p_target;\n\treturn ERR_UNAVAILABLE;"
+    )
+
+
+    # Godot's generic Unix entropy source opens /dev/urandom. xsdk instead
+    # exposes cryptographic getentropy(), in chunks of at most 256 bytes.
+    replace_once(
+        mbedtls_entropy_poll,
+        '#include "common.h"',
+        '#include "common.h"\n#ifdef XBOX360_ENABLED\n#include <unistd.h>\n#include "platform/xbox360/mbedtls_entropy_helpers.h"\n#endif'
+    )
+    replace_once(
+        mbedtls_entropy_poll,
+        """int mbedtls_platform_entropy_poll(void *data,
+                                  unsigned char *output, size_t len, size_t *olen)
+{
+    FILE *file;
+    size_t read_len;
+    int ret = MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;
+    ((void) data);
+
+#if defined(HAVE_GETRANDOM)
+    ret = getrandom_wrapper(output, len, 0);
+    if (ret >= 0) {
+        *olen = ret;
+        return 0;
+    } else if (errno != ENOSYS) {
+        return MBEDTLS_ERR_ENTROPY_SOURCE_FAILED;
+    }
+    /* Fall through if the system call isn't known. */
+#else
+    ((void) ret);
+#endif /* HAVE_GETRANDOM */
+
+#if defined(HAVE_SYSCTL_ARND)
+    ((void) file);
+    ((void) read_len);
+    if (sysctl_arnd_wrapper(output, len) == -1) {
+        return MBEDTLS_ERR_ENTROPY_SOURCE_FAILED;
+    }
+    *olen = len;
+    return 0;
+#else
+
+    *olen = 0;
+
+    file = fopen("/dev/urandom", "rb");
+    if (file == NULL) {
+        return MBEDTLS_ERR_ENTROPY_SOURCE_FAILED;
+    }
+
+    read_len = fread(output, 1, len, file);
+    if (read_len != len) {
+        fclose(file);
+        return MBEDTLS_ERR_ENTROPY_SOURCE_FAILED;
+    }
+
+    fclose(file);
+    *olen = len;
+
+    return 0;
+#endif /* HAVE_SYSCTL_ARND */
+}""",
+        """int mbedtls_platform_entropy_poll(void *data,
+                                  unsigned char *output, size_t len, size_t *olen)
+{
+#if defined(XBOX360_ENABLED)
+    ((void) data);
+    *olen = 0;
+    if (xbox360_mbedtls_entropy_fill(output, len, getentropy) != 0) {
+        return MBEDTLS_ERR_ENTROPY_SOURCE_FAILED;
+    }
+    *olen = len;
+    return 0;
+#else
+    FILE *file;
+    size_t read_len;
+    int ret = MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;
+    ((void) data);
+
+#if defined(HAVE_GETRANDOM)
+    ret = getrandom_wrapper(output, len, 0);
+    if (ret >= 0) {
+        *olen = ret;
+        return 0;
+    } else if (errno != ENOSYS) {
+        return MBEDTLS_ERR_ENTROPY_SOURCE_FAILED;
+    }
+    /* Fall through if the system call isn't known. */
+#else
+    ((void) ret);
+#endif /* HAVE_GETRANDOM */
+
+#if defined(HAVE_SYSCTL_ARND)
+    ((void) file);
+    ((void) read_len);
+    if (sysctl_arnd_wrapper(output, len) == -1) {
+        return MBEDTLS_ERR_ENTROPY_SOURCE_FAILED;
+    }
+    *olen = len;
+    return 0;
+#else
+    *olen = 0;
+    file = fopen("/dev/urandom", "rb");
+    if (file == NULL) {
+        return MBEDTLS_ERR_ENTROPY_SOURCE_FAILED;
+    }
+    read_len = fread(output, 1, len, file);
+    if (read_len != len) {
+        fclose(file);
+        return MBEDTLS_ERR_ENTROPY_SOURCE_FAILED;
+    }
+    fclose(file);
+    *olen = len;
+    return 0;
+#endif /* HAVE_SYSCTL_ARND */
+#endif /* XBOX360_ENABLED */
+}"""
     )
 
     # FATX names are limited to 42 characters. Godot's optional backup-save

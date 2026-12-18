@@ -82,7 +82,7 @@ def get_flags():
         ("builtin_squish", True),
         ("builtin_zlib", True),
         ("builtin_zstd", True),
-        ("module_mbedtls_enabled", False),
+        ("module_mbedtls_enabled", True),
         ("module_upnp_enabled", False),
         ("module_enet_enabled", False),
         ("module_gdnative_enabled", False),
