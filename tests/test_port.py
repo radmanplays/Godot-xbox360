@@ -217,6 +217,15 @@ class PortTests(unittest.TestCase):
         self.assertIn("software 2D/3D display initialized", renderer)
         self.assertIn('("disable_3d", False)', detector)
 
+    def test_sidecar_pck_path_host_unit_test(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            exe = Path(temp_dir) / "sidecar_path_test"
+            subprocess.check_call([
+                "c++", "-std=c++11", "-Wall", "-Wextra", "-Werror",
+                "-I", str(PORT), str(ROOT / "tests/test_sidecar_path.cpp"), "-o", str(exe)
+            ])
+            subprocess.check_call([str(exe)])
+
     def test_software_3d_host_unit_test(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             exe = Path(temp_dir) / "software_3d_test"
