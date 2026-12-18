@@ -33,7 +33,8 @@ Status is based on the source currently in this branch. A checked item means the
 - [x] Keep sticks as raw normalized axes and triggers as linear [-1,1] axes; Godot InputMap owns action deadzones. Add host tests for button press/release edges, axis noise thresholds and endpoint/trigger normalization.
 - [x] Make audio-driver initialization idempotently finish any previous worker/device state before reinitializing; collect xsdk played/silent/queue-wait statistics and count frame timeouts/errors at shutdown.
 - [x] Test stereo and six-channel interleaved-to-planar mapping against xsdk's FL/FR/C/LFE/BL/BR order.
-- [ ] Complete audio queue recovery policy and host audio-stream lifecycle fixtures.
+- [x] Classify xsdk audio queue-ready, timeout, unexpected-error, device-closed and shutdown outcomes; stop the feeder on a closed handle and avoid counting shutdown races as runtime failures (host helper tests).
+- [ ] Add host audio-stream lifecycle fixtures for restart, sustained queue underrun, and close while idle; current host tests validate the wait-state helper and source wiring, not the xsdk callback lifecycle.
 - [x] Integrate Godot's POSIX TCP/UDP and IP/DNS sources behind Xbox-specific guards, with IPv4-only addressing, unsupported multicast rejection and an explicit no-`ioctl` byte-count fallback. IPv6/System Link remain unsupported; PowerPC CI validates the current source head.
 - [ ] Audit every registered OS service, including system directories, process/dynamic-library/signal paths and Guide/XAM UI lifecycle; implement supported services or return explicit unsupported results.
 
