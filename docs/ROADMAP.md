@@ -1,6 +1,6 @@
 # Roadmap — code and CI scope
 
-This roadmap tracks work that can be implemented or validated through source changes, host-side tests, reproducible builds and GitHub Actions. It intentionally excludes console/emulator execution and hardware-only validation.
+This roadmap tracks work that can be implemented or validated through source changes, host-side tests, reproducible builds and GitHub Actions. It intentionally excludes console/emulator execution and hardware-only validation. Engine services and rendering are the active priority; exporter distribution and release automation are deferred until those areas reach their code/CI gates. See [Engine Services and Rendering Research](ENGINE_SERVICES_RENDERING_RESEARCH.md) for the source/API audit and implementation order.
 
 Status is based on the source currently in this branch. A checked item means the code or automated build exists; it does not imply full Godot feature parity.
 
@@ -23,12 +23,12 @@ Status is based on the source currently in this branch. A checked item means the
 - [x] Translate XAM controller state into Godot joypad events.
 - [x] Add the xsdk 48 kHz audio output driver and host-side sample conversion tests.
 - [x] Derive the sidecar PCK filename from the loaded XEX path.
-- [ ] Implement a persistent per-title user-data backend and map Godot `user://` paths to it.
-- [ ] Complete filesystem semantics: path normalization, directory creation/removal, metadata, access errors, and consistent `res://`, `user://` and `game:` behavior.
+- [x] Add an XAM per-title content-save mount and map `user://` to `save:/` when mounted; flush and unmount during OS core finalization (PowerPC CI validation pending).
+- [ ] Complete filesystem semantics over xsdk's POSIX/FATX layer: path normalization, directory creation/removal, metadata, access errors, save-package lifetime and consistent `res://`, `user://` and `game:` behavior.
 - [ ] Implement controller connection-state handling, dead-zone policy, vibration API mapping and safe teardown.
 - [ ] Complete audio queue lifecycle, channel-layout conversion, underrun handling and deterministic shutdown.
-- [ ] Define and implement the supported networking surface, or explicitly disable unsupported Godot networking classes/features at registration/build time rather than leaving ambiguous partial support.
-- [ ] Audit every registered OS service and replace accidental desktop/POSIX assumptions with an Xbox implementation or an explicit unsupported result.
+- [ ] Re-enable Godot's POSIX socket/IP sources where their syscall requirements match xsdk; add compile/link probes and explicitly scope out unsupported IPv6/System Link behavior.
+- [ ] Audit every registered OS service, including system directories, process/dynamic-library/signal paths and Guide/XAM UI lifecycle; implement supported services or return explicit unsupported results.
 
 ## Stage 2 — 2D rendering
 
@@ -37,7 +37,7 @@ Status is based on the source currently in this branch. A checked item means the
 - [x] Add supported vertex-colour interpolation, gradient lines, clipping and straight-alpha blending.
 - [x] Add host-side unit tests for the implemented raster operations and pixel conversion.
 - [ ] Implement the remaining common CanvasItem commands and draw modes, including nine-patches, texture regions/flags, modulation, blend modes and consistent filtering.
-- [ ] Add CanvasItem material/shader handling or clearly reject unsupported shader materials.
+- [ ] Add CanvasItem material/shader handling or clearly reject unsupported shader materials; cover modulation, blend modes, nine-patches, mesh/multimesh and particle commands.
 - [ ] Add independent Viewport/render-target storage and ViewportTexture support.
 - [ ] Expand font, text, clipping and transform behavior to cover the common Godot 3.5 UI/control use cases.
 - [ ] Add deterministic host image tests for representative 2D scenes and rendering edge cases.
@@ -51,15 +51,17 @@ Status is based on the source currently in this branch. A checked item means the
 - [x] Add basic SpatialMaterial albedo colour/texture support and directional, omni and spot diffuse lighting.
 - [x] Add ambient environment colour, solid backgrounds and an approximate transparent-triangle pass.
 - [x] Add host-side tests for depth, interpolation, alpha and texture sampling.
-- [ ] Complete material state: texture filtering/mipmaps, normal maps, specular/metallic/roughness, emission, alpha modes, overlays and next passes.
+- [ ] Complete material state: bilinear/mipmapped sampling, normal maps, specular/metallic/roughness, emission, alpha-scissor/depth behavior, overlays and next passes.
 - [ ] Implement skeleton deformation, blend shapes, multimeshes, particles, LOD and immediate geometry.
 - [ ] Implement shadow maps, reflection probes, GI probes, sky/environment effects and post-processing, or expose clear feature exclusions.
 - [ ] Add independent render targets/Viewports and ViewportTexture integration.
 - [ ] Improve transparent ordering beyond average triangle depth and cover intersecting/cyclic geometry.
 - [ ] Add host reference-image tests for the supported 3D feature matrix.
-- [ ] Design and implement a Xenos GPU backend, shader translation/compilation and GPU resource lifecycle; retain the CPU renderer as a fallback/reference path.
+- [ ] Design and implement a Xenos GPU backend, shader translation/compilation and GPU resource lifecycle; begin with CanvasItem and a basic textured mesh, then expand coverage. Retain the CPU renderer as a fallback/reference path.
 
-## Stage 4 — native editor exporter and templates
+## Stage 4 — deferred: native editor exporter and templates
+
+These tasks remain in the PR but should not displace engine-service or renderer work until Stages 1–3 reach their code/CI gates.
 
 - [x] Add a native Godot 3.5.3 `EditorExportPlatform` for Xbox 360.
 - [x] Use SCons' platform-exporter discovery to compile the exporter and generate its registration call in the custom editor.
@@ -74,7 +76,9 @@ Status is based on the source currently in this branch. A checked item means the
 - [ ] Wire export-preset title metadata into the XEX packaging step, with validated title ID/name/version fields.
 - [ ] Add CI artifact manifests, checksums and a release packaging script for the editor plus templates.
 
-## Stage 5 — compatibility, diagnostics and maintainability
+## Stage 5 — deferred: compatibility, diagnostics and maintainability
+
+Continue this stage alongside later integration only after the active engine-service and rendering milestones are stable.
 
 - [x] Add host regression tests for platform helpers, software raster primitives, audio conversion and sidecar path handling.
 - [x] Add host validation and PowerPC build workflows.
@@ -87,4 +91,4 @@ Status is based on the source currently in this branch. A checked item means the
 
 ## Completion criteria for this repository
 
-The port's code/CI milestone is complete when a clean CI job can install the pinned sources, build the PowerPC runtime, build the host editor with the Xbox 360 exporter, build debug/release templates, export a representative Godot project to a matching XEX/PCK pair, and run the host regression/compatibility suite. Unsupported Godot features must be documented and rejected predictably rather than silently pretending to work.
+The engine-services/rendering milestone is complete when a clean CI job installs the pinned sources, builds the PowerPC runtime, validates persistent `user://` storage and the supported filesystem/network/input/audio paths, exercises independent Viewports, and passes host reference fixtures for the documented 2D/3D feature matrix. Exporter/template distribution is a later milestone. Unsupported Godot features must be documented and rejected predictably rather than silently pretending to work.
