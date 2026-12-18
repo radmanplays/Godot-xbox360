@@ -375,6 +375,12 @@ void OS_Xbox360::run() {
     main_loop->finish();
 }
 
+void OS_Xbox360::debug_break() {
+    /* POSIX signal delivery is not available in xsdk. Do not inherit the
+     * Unix SIGTRAP path; keep the diagnostic in the title log instead. */
+    xsdk_log_write("godot: debug break requested; POSIX SIGTRAP is unavailable on Xbox 360");
+}
+
 void OS_Xbox360::alert(const String &p_alert, const String &p_title) {
     xsdk_log_write("Godot alert [%s]: %s", p_title.utf8().get_data(), p_alert.utf8().get_data());
 }

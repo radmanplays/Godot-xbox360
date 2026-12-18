@@ -59,6 +59,7 @@ protected:
 
 public:
     virtual void alert(const String &p_alert, const String &p_title = "ALERT!");
+    virtual void debug_break();
     virtual Error dialog_show(String p_title, String p_description, Vector<String> p_buttons,
             Object *p_obj, String p_callback);
     virtual Error dialog_input_text(String p_title, String p_description, String p_partial,

@@ -662,6 +662,16 @@ class PortTests(unittest.TestCase):
             "Point2 OS_Xbox360::get_mouse_position", 1)[0]
         self.assertIn("return String();", stdin)
 
+    def test_debug_break_does_not_use_posix_signal_delivery(self):
+        header = (PORT / "os_xbox360.h").read_text(encoding="utf-8")
+        source = (PORT / "os_xbox360.cpp").read_text(encoding="utf-8")
+        self.assertIn("virtual void debug_break();", header)
+        method = source.split("void OS_Xbox360::debug_break()", 1)[1].split(
+            "void OS_Xbox360::alert", 1)[0]
+        self.assertIn("xsdk_log_write(", method)
+        self.assertNotIn("raise(", method)
+        self.assertNotIn("SIGTRAP", method.split("xsdk_log_write", 1)[0])
+
     def test_os_uses_unix_core_lifecycle(self):
         header = (ROOT / "godot-port/platform/xbox360/os_xbox360.h").read_text()
         source = (ROOT / "godot-port/platform/xbox360/os_xbox360.cpp").read_text()
