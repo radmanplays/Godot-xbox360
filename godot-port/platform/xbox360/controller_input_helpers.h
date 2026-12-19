@@ -23,6 +23,12 @@ static inline bool xbox360_button_transition(uint16_t previous, uint16_t current
     return true;
 }
 
+static inline int xbox360_trigger_axis_index(int trigger_index) {
+    if (trigger_index == 0) return 4;
+    if (trigger_index == 1) return 5;
+    return -1;
+}
+
 enum Xbox360ControllerConnectionTransition {
     XBOX360_CONTROLLER_CONNECTION_UNCHANGED,
     XBOX360_CONTROLLER_CONNECTED,

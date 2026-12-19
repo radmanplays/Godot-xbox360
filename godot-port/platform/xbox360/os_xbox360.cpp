@@ -325,7 +325,7 @@ void OS_Xbox360::release_controller_state(int p_device) {
         }
     }
     for (int i = 0; i < 6; i++) {
-        if (last_axes[p_device][i] != 0.0f) send_axis(p_device, i < 4 ? i : i + 2, 0.0f);
+        if (last_axes[p_device][i] != 0.0f) send_axis(p_device, i < 4 ? i : xbox360_trigger_axis_index(i - 4), 0.0f);
         last_axes[p_device][i] = 0.0f;
     }
     last_buttons[p_device] = 0;
@@ -411,7 +411,8 @@ void OS_Xbox360::poll_controller() {
             xbox360_trigger_to_float(state.gamepad.left_trigger),
             xbox360_trigger_to_float(state.gamepad.right_trigger),
         };
-        const int godot_axes[6] = { JOY_AXIS_0, JOY_AXIS_1, JOY_AXIS_2, JOY_AXIS_3, JOY_AXIS_6, JOY_AXIS_7 };
+        const int godot_axes[6] = { JOY_AXIS_0, JOY_AXIS_1, JOY_AXIS_2, JOY_AXIS_3,
+                xbox360_trigger_axis_index(0), xbox360_trigger_axis_index(1) };
         for (int i = 0; i < 6; i++) {
             if (xbox360_axis_needs_event(last_axes[device][i], axes[i])) {
                 send_axis(device, godot_axes[i], axes[i]);

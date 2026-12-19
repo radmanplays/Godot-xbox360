@@ -56,6 +56,9 @@ int main() {
     assert(xbox360_stick_axis_to_godot(INT16_MAX, false) == 1.0f);
     assert(xbox360_stick_axis_to_godot(INT16_MIN, true) == 1.0f);
     assert(xbox360_stick_axis_to_godot(INT16_MAX, true) == -1.0f);
+    assert(xbox360_trigger_axis_index(0) == 4);
+    assert(xbox360_trigger_axis_index(1) == 5);
+    assert(xbox360_trigger_axis_index(2) == -1);
     assert(xbox360_trigger_to_float(0) == -1.0f);
     assert(xbox360_trigger_to_float(127) < 0.0f);
     assert(xbox360_trigger_to_float(128) > 0.0f);
