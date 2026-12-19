@@ -251,6 +251,7 @@ class PortTests(unittest.TestCase):
             )
             (source / "drivers/unix/net_socket_posix.cpp").write_text(
                 '#include <sys/ioctl.h>\n'
+                '#include <fcntl.h>\n'
                 '#include <netinet/tcp.h>\n'
                 '#define SOCK_IOCTL ioctl\n'
                 'size_t NetSocketPosix::_set_addr_storage(struct sockaddr_storage *p_addr, const IP_Address &p_ip, uint16_t p_port, IP::Type p_ip_type) { return 0; }\n'
@@ -259,6 +260,10 @@ class PortTests(unittest.TestCase):
                 'bool NetSocketPosix::_can_use_ip(const IP_Address &p_ip, const bool p_for_bind) const { return true; }\n'
                 '_FORCE_INLINE_ Error NetSocketPosix::_change_multicast_group(IP_Address p_ip, String p_if_name, bool p_add) { return OK; }\n'
                 'void NetSocketPosix::_set_socket(SOCKET_TYPE p_sock, IP::Type p_ip_type, bool p_is_stream) {}\n'
+                'void NetSocketPosix::_set_close_exec_enabled(bool p_enabled) {\n'
+                '\tint opts = fcntl(_sock, F_GETFD);\n'
+                '\tfcntl(_sock, F_SETFD, opts | FD_CLOEXEC);\n'
+                '}\n'
                 'Error NetSocketPosix::open(Type p_sock_type, IP::Type &ip_type) { return OK; }\n'
                 'void NetSocketPosix::close() {}\n'
                 'Error NetSocketPosix::recvfrom(uint8_t *p_buffer, int p_len, int &r_read, IP_Address &r_ip, uint16_t &r_port, bool p_peek) { return OK; }\n'
@@ -269,11 +274,26 @@ class PortTests(unittest.TestCase):
                 '\tr_sent = ::sendto(_sock, SOCK_CBUF(p_buffer), p_len, 0, (struct sockaddr *)&addr, addr_size);\n'
                 '\treturn OK;\n'
                 '}\n'
-                'Error NetSocketPosix::set_broadcasting_enabled(bool p_enabled) { return OK; }\n'
+                'Error NetSocketPosix::set_broadcasting_enabled(bool p_enabled) {\n'
+                '\tint par = p_enabled ? 1 : 0;\n'
+                '\treturn setsockopt(_sock, SOL_SOCKET, SO_BROADCAST, SOCK_CBUF(&par), sizeof(int)) != 0 ? FAILED : OK;\n'
+                '}\n'
+                'void NetSocketPosix::set_blocking_enabled(bool p_enabled) {\n'
+                '\tint opts = fcntl(_sock, F_GETFL);\n'
+                '\tif (p_enabled) fcntl(_sock, F_SETFL, opts & ~O_NONBLOCK);\n'
+                '\telse fcntl(_sock, F_SETFL, opts | O_NONBLOCK);\n'
+                '}\n'
                 'void NetSocketPosix::set_ipv6_only_enabled(bool p_enabled) {}\n'
                 'void NetSocketPosix::set_reuse_port_enabled(bool p_enabled) {}\n'
                 'bool NetSocketPosix::is_open() const { return false; }\n'
-                'void NetSocketPosix::set_tcp_no_delay_enabled(bool p_enabled) {}\n'
+                'void NetSocketPosix::set_tcp_no_delay_enabled(bool p_enabled) {\n'
+                '\tint par = p_enabled ? 1 : 0;\n'
+                '\tsetsockopt(_sock, IPPROTO_TCP, TCP_NODELAY, SOCK_CBUF(&par), sizeof(int));\n'
+                '}\n'
+                'void NetSocketPosix::set_reuse_address_enabled(bool p_enabled) {\n'
+                '\tint par = p_enabled ? 1 : 0;\n'
+                '\tsetsockopt(_sock, SOL_SOCKET, SO_REUSEADDR, SOCK_CBUF(&par), sizeof(int));\n'
+                '}\n'
                 'int NetSocketPosix::get_available_bytes() const { return 0; }\n'
                 'Error NetSocketPosix::poll(PollType p_type, int p_timeout) const {\n'
                 '\tif (ret < 0 || pfd.revents & POLLERR) {\n'
@@ -409,6 +429,19 @@ class PortTests(unittest.TestCase):
             net_socket = (source / "drivers/unix/net_socket_posix.cpp").read_text(encoding="utf-8")
             ip_unix = (source / "drivers/unix/ip_unix.cpp").read_text(encoding="utf-8")
             self.assertIn("ip_type = IP::TYPE_IPV4;", net_socket)
+            close_exec = net_socket.split("void NetSocketPosix::_set_close_exec_enabled", 1)[1].split(
+                "Error NetSocketPosix::open", 1)[0]
+            self.assertIn("F_GETFD", close_exec)
+            self.assertIn("F_SETFD", close_exec)
+            self.assertIn("FD_CLOEXEC", close_exec)
+            blocking = net_socket.split("void NetSocketPosix::set_blocking_enabled", 1)[1].split(
+                "void NetSocketPosix::set_ipv6_only_enabled", 1)[0]
+            self.assertIn("F_GETFL", blocking)
+            self.assertIn("F_SETFL", blocking)
+            self.assertIn("O_NONBLOCK", blocking)
+            self.assertIn("SO_BROADCAST", net_socket)
+            self.assertIn("TCP_NODELAY", net_socket)
+            self.assertIn("SO_REUSEADDR", net_socket)
             sendto_block = net_socket.split("Error NetSocketPosix::sendto(", 1)[1].split(
                 "Error NetSocketPosix::set_broadcasting_enabled(", 1)[0]
             self.assertIn("_can_use_ip(p_ip, false)", sendto_block)
