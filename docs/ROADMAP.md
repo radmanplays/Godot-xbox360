@@ -24,6 +24,7 @@ Status is based on the source currently in this branch. A checked item means the
 - [x] Add the xsdk 48 kHz audio output driver and host-side sample conversion tests.
 - [x] Derive the sidecar PCK filename from the loaded XEX path.
 - [x] Add an XAM per-title content-save mount and map `user://` to `save:/` when mounted; flush and unmount during OS core finalization. Explicitly map mount failure to `game:/` instead of Godot's base `.` working-directory fallback; host root-selection test is present.
+- [x] Host-test XAM save wait transitions: start on `ERROR_IO_PENDING`, retry only `ERROR_IO_INCOMPLETE`, and return terminal success/failure statuses without another wait.
 - [x] Route Godot's global data/config/cache directory APIs to the same title-scoped user-data root instead of inheriting the base `.` directory. The latest observed PowerPC run failed during the debug template build at commit `56f7352b138a7261467a368633ee00e0d45770ee`; the two subsequent header/test commits are not yet cross-build-validated. Actual XAM save read-back is not host-validated.
 - [x] Audit xsdk path normalization and FATX constraints against the pinned source: slash/backslash and drive roots, dot/dot-dot normalization, 549-byte resolved-path buffer and 42-character filename-component limit.
 - [x] Keep Godot's optional `.tmp` backup-save suffix within FATX's 42-character component limit; longer valid final names use direct writes, without backup-save atomicity.

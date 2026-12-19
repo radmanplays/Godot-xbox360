@@ -94,16 +94,19 @@ static const uint16_t XBOX360_USER_DATA_DISPLAY_NAME[] = {
 };
 
 static uint32_t xbox360_wait_for_save(XsdkSave *p_save, uint32_t p_status) {
-    if (p_status != ERROR_IO_PENDING) return p_status;
+    if (xbox360_save_wait_action(p_status, ERROR_IO_PENDING, ERROR_IO_INCOMPLETE, false) !=
+            XBOX360_SAVE_WAIT_START) return p_status;
     uint32_t wait_intervals = 0;
     do {
         p_status = xsdk_save_wait(p_save, 30000);
-        if (p_status == ERROR_IO_INCOMPLETE) {
+        if (xbox360_save_wait_action(p_status, ERROR_IO_PENDING, ERROR_IO_INCOMPLETE, true) ==
+                XBOX360_SAVE_WAIT_AGAIN) {
             ++wait_intervals;
             xsdk_log_write("godot: XAM save operation remains pending after %u seconds",
                     (unsigned)(wait_intervals * 30U));
         }
-    } while (p_status == ERROR_IO_INCOMPLETE);
+    } while (xbox360_save_wait_action(p_status, ERROR_IO_PENDING, ERROR_IO_INCOMPLETE, true) ==
+            XBOX360_SAVE_WAIT_AGAIN);
     return p_status;
 }
 
