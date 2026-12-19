@@ -1,6 +1,6 @@
 # Godot Xbox 360 + xsdk development kit
 
-**Status: experimental Godot 3.5.3 Xbox 360 runtime port with restricted CPU-based 2D and basic 3D rendering. Pinned PowerPC cross-build and XEX packaging pass in CI; emulator/console runtime validation is still outstanding.**
+**Status: experimental Godot 3.5.3 Xbox 360 runtime port with restricted CPU-based 2D and basic 3D rendering. An earlier pinned PowerPC cross-build and XEX packaging succeeded; the latest observed branch build failed during host regression validation and the debug PowerPC template build. Two later source/test commits are awaiting fresh workflow results. Runtime validation remains outstanding.**
 
 The platform overlay includes a Godot entry point, `OS_Xbox360`, Xbox controller input, xsdk audio output, a CPU software 2D CanvasItem renderer, a first CPU 3D mesh renderer, and SCons-to-XEX packaging. The 3D path supports indexed and unindexed triangles/strips/fans, a depth buffer, near/far clipping, perspective-correct interpolation, vertex colours/normals, basic albedo colours/textures and directional/omni/spot diffuse lights. The software renderer uploads its CPU framebuffer to xsdk's 720p display surface.
 
