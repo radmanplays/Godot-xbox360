@@ -24,12 +24,26 @@ struct Xbox360NinePatchAxisSegment {
     int band;
 };
 
+static inline float xbox360_nine_patch_scale_ratio(float source_width, float source_height,
+        float destination_width, float destination_height) {
+    if (!(source_width > 0.0f) || !(source_height > 0.0f) ||
+            !(destination_width > 0.0f) || !(destination_height > 0.0f) ||
+            source_width > FLT_MAX || source_height > FLT_MAX ||
+            destination_width > FLT_MAX || destination_height > FLT_MAX) {
+        return 1.0f;
+    }
+    float ratio = source_width / destination_width;
+    const float vertical_ratio = source_height / destination_height;
+    if (vertical_ratio > ratio) ratio = vertical_ratio;
+    return ratio > 1.0f ? ratio : 1.0f;
+}
+
 /* Returns -1 for invalid arguments or capacity overflow, otherwise the number
  * of non-empty segments written. The center band follows Godot 3.5's canvas
  * shader semantics: stretch, source-sized tiles, or rounded tile-fit count. */
 static inline int xbox360_nine_patch_build_axis(float destination_extent,
         float source_extent, float margin_begin, float margin_end, int axis_mode,
-        Xbox360NinePatchAxisSegment *segments, int capacity) {
+        Xbox360NinePatchAxisSegment *segments, int capacity, float scale_ratio = 1.0f) {
     if (!segments || capacity <= 0 ||
             !(destination_extent == destination_extent) ||
             !(source_extent == source_extent) ||
@@ -37,26 +51,23 @@ static inline int xbox360_nine_patch_build_axis(float destination_extent,
             destination_extent > FLT_MAX || destination_extent < -FLT_MAX ||
             source_extent > FLT_MAX || source_extent < -FLT_MAX ||
             margin_begin > FLT_MAX || margin_begin < -FLT_MAX ||
-            margin_end > FLT_MAX || margin_end < -FLT_MAX) {
+            margin_end > FLT_MAX || margin_end < -FLT_MAX ||
+            !(scale_ratio > 0.0f) || scale_ratio > FLT_MAX) {
         return -1;
     }
     if (destination_extent <= 0.0f || source_extent <= 0.0f) return 0;
 
-    if (margin_begin < 0.0f) margin_begin = 0.0f;
-    if (margin_begin > source_extent) margin_begin = source_extent;
-    if (margin_end < 0.0f) margin_end = 0.0f;
-    if (margin_end > source_extent - margin_begin) {
-        margin_end = source_extent - margin_begin;
-    }
-
-    /* Border pixels retain their source-pixel size. If the destination is
-     * smaller than both borders combined, the leading border owns the overlap
-     * just as Godot's axis mapping does. */
-    const float destination_begin_margin =
-            margin_begin < destination_extent ? margin_begin : destination_extent;
+    /* Godot's default ninepatch scaling mode divides the screen-space
+     * border widths by a shared ratio while retaining their source extents.
+     * Fixed mode passes scale_ratio=1. If margins overlap, the leading border
+     * wins exactly as in the upstream shader's if/else-if mapping. */
+    const float scaled_margin_begin = margin_begin / scale_ratio;
+    const float scaled_margin_end = margin_end / scale_ratio;
+    const float destination_begin_margin = scaled_margin_begin > 0.0f ?
+            (scaled_margin_begin < destination_extent ? scaled_margin_begin : destination_extent) : 0.0f;
     const float destination_end_available = destination_extent - destination_begin_margin;
-    const float destination_end_margin =
-            margin_end < destination_end_available ? margin_end : destination_end_available;
+    const float destination_end_margin = scaled_margin_end > 0.0f ?
+            (scaled_margin_end < destination_end_available ? scaled_margin_end : destination_end_available) : 0.0f;
 
     int count = 0;
     if (destination_begin_margin > 0.0f) {
@@ -64,7 +75,7 @@ static inline int xbox360_nine_patch_build_axis(float destination_extent,
         segments[count].destination_begin = 0.0f;
         segments[count].destination_end = destination_begin_margin;
         segments[count].source_begin = 0.0f;
-        segments[count].source_end = destination_begin_margin;
+        segments[count].source_end = destination_begin_margin * scale_ratio;
         segments[count].band = XBOX360_NINE_PATCH_LEFT;
         ++count;
     }
@@ -133,7 +144,7 @@ static inline int xbox360_nine_patch_build_axis(float destination_extent,
         if (count >= capacity) return -1;
         segments[count].destination_begin = destination_extent - destination_end_margin;
         segments[count].destination_end = destination_extent;
-        segments[count].source_begin = source_extent - destination_end_margin;
+        segments[count].source_begin = source_extent - destination_end_margin * scale_ratio;
         segments[count].source_end = source_extent;
         segments[count].band = XBOX360_NINE_PATCH_RIGHT;
         ++count;

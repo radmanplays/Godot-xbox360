@@ -547,6 +547,16 @@ class PortTests(unittest.TestCase):
         self.assertIn("texture_size_with_proxy(RID p_texture) const", header)
         self.assertIn("return &storage_xbox360;", source)
 
+    def test_nine_patch_honors_godot_default_scaling_mode(self):
+        renderer = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
+        helper = (PORT / "nine_patch_helpers.h").read_text(encoding="utf-8")
+        self.assertIn('get("rendering/2d/options/ninepatch_mode")', renderer)
+        self.assertIn("xbox360_nine_patch_scale_ratio", renderer)
+        self.assertIn("margin_begin / scale_ratio", helper)
+        self.assertIn("margin_end / scale_ratio", helper)
+        self.assertIn("source_extent - destination_end_margin * scale_ratio", helper)
+
+
     def test_canvas_command_dispatch_covers_pinned_godot_enum(self):
         renderer = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
         header = (PORT / "rasterizer_xbox360.h").read_text(encoding="utf-8")

@@ -13,6 +13,7 @@
 #include "viewport_helpers.h"
 
 #include "core/print_string.h"
+#include "core/project_settings.h"
 #include "core/os/mutex.h"
 #include "xsdk/display.h"
 #include "xsdk/gpu.h"
@@ -244,10 +245,19 @@ static void draw_nine_patch(Xbox360SoftwareCanvas &canvas, const Transform2D &tr
         return;
     }
 
+    /* Godot 3.5 defaults rendering/2d/options/ninepatch_mode to 1
+     * (scaling). Mode 0 preserves fixed source-pixel border widths. */
+    int ninepatch_mode = 1;
+    if (ProjectSettings::get_singleton()) {
+        ninepatch_mode = (int)ProjectSettings::get_singleton()->get("rendering/2d/options/ninepatch_mode");
+    }
+    const float scale_ratio = ninepatch_mode == 1 ?
+            xbox360_nine_patch_scale_ratio(source.size.x, source.size.y,
+                    rect.size.x, rect.size.y) : 1.0f;
     const int x_count = xbox360_nine_patch_build_axis(rect.size.x, source.size.x,
-            margins[0], margins[2], axis_x, x_segments, max_segments);
+            margins[0], margins[2], axis_x, x_segments, max_segments, scale_ratio);
     const int y_count = xbox360_nine_patch_build_axis(rect.size.y, source.size.y,
-            margins[1], margins[3], axis_y, y_segments, max_segments);
+            margins[1], margins[3], axis_y, y_segments, max_segments, scale_ratio);
     if (x_count <= 0 || y_count <= 0) {
         memdelete_arr(x_segments);
         memdelete_arr(y_segments);

@@ -56,5 +56,29 @@ int main() {
     assert(xbox360_nine_patch_build_axis(
             100.0f, 100.0f, -10.0f, 10.0f,
             XBOX360_NINE_PATCH_STRETCH, segments, 16) == 2);
+
+    /* Godot's default ninepatch mode (1) scales border widths by the maximum
+     * source/destination ratio across both axes. Fixed mode uses ratio 1. */
+    assert(xbox360_nine_patch_scale_ratio(40.0f, 20.0f, 20.0f, 10.0f) == 2.0f);
+    assert(xbox360_nine_patch_scale_ratio(20.0f, 10.0f, 40.0f, 20.0f) == 1.0f);
+    assert(xbox360_nine_patch_scale_ratio(0.0f, 10.0f, 20.0f, 10.0f) == 1.0f);
+    Xbox360NinePatchAxisSegment scaled_segments[4];
+    const int scaled_count = xbox360_nine_patch_build_axis(
+            20.0f, 40.0f, 8.0f, 8.0f, XBOX360_NINE_PATCH_STRETCH,
+            scaled_segments, 4, 2.0f);
+    assert(scaled_count == 3);
+    assert(scaled_segments[0].destination_begin == 0.0f);
+    assert(scaled_segments[0].destination_end == 4.0f);
+    assert(scaled_segments[0].source_begin == 0.0f);
+    assert(scaled_segments[0].source_end == 8.0f);
+    assert(scaled_segments[1].destination_begin == 4.0f);
+    assert(scaled_segments[1].destination_end == 16.0f);
+    assert(scaled_segments[1].source_begin == 8.0f);
+    assert(scaled_segments[1].source_end == 32.0f);
+    assert(scaled_segments[2].destination_begin == 16.0f);
+    assert(scaled_segments[2].destination_end == 20.0f);
+    assert(scaled_segments[2].source_begin == 32.0f);
+    assert(scaled_segments[2].source_end == 40.0f);
+
     return 0;
 }
