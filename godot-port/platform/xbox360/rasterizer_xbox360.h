@@ -107,6 +107,7 @@ class RasterizerStorageXbox360 : public RasterizerStorageDummy {
 
     Vector<TextureRevision> texture_revisions;
     void bump_texture_revision(RID p_texture);
+    uint32_t unsupported_texture_flags_logged = 0;
     mutable RID_Owner<LightData> light_owner;
     mutable RID_Owner<ShaderData> shader_owner;
     mutable RID_Owner<MaterialData> material_owner;
@@ -119,6 +120,7 @@ public:
     virtual RID shader_create();
     virtual void shader_set_code(RID p_shader, const String &p_code);
     virtual String shader_get_code(RID p_shader) const;
+    void report_unsupported_texture_flags(uint32_t p_flags);
 
     virtual void texture_allocate(RID p_texture, int p_width, int p_height, int p_depth_3d,
             Image::Format p_format, VisualServer::TextureType p_type = VS::TEXTURE_TYPE_2D,
@@ -260,11 +262,12 @@ class RasterizerSceneXbox360 : public RasterizerSceneDummy {
         int width;
         int height;
         bool repeat;
+        bool mirrored_repeat;
         bool filter;
         bool has_alpha;
         PoolVector<uint8_t> rgba;
         TextureCacheEntry() : revision(0), last_used_frame(0), byte_size(0), width(0), height(0),
-                repeat(false), filter(false), has_alpha(false) {}
+                repeat(false), mirrored_repeat(false), filter(false), has_alpha(false) {}
     };
 
     struct TransparentTriangle {
@@ -273,9 +276,10 @@ class RasterizerSceneXbox360 : public RasterizerSceneDummy {
         float depth;
         bool use_texture;
         bool texture_repeat;
+        bool texture_mirrored_repeat;
         bool texture_filter;
         bool perspective_correct;
-        TransparentTriangle() : depth(0.0f), use_texture(false), texture_repeat(true),
+        TransparentTriangle() : depth(0.0f), use_texture(false), texture_repeat(true), texture_mirrored_repeat(false),
                 texture_filter(false), perspective_correct(true) {}
     };
 
@@ -364,10 +368,11 @@ class RasterizerCanvasXbox360 : public RasterizerCanvasDummy {
         int width;
         int height;
         bool repeat;
+        bool mirrored_repeat;
         bool filter;
         PoolVector<uint8_t> rgba;
         TextureCacheEntry() : revision(0), last_used_frame(0), byte_size(0),
-                width(0), height(0), repeat(false), filter(false) {}
+                width(0), height(0), repeat(false), mirrored_repeat(false), filter(false) {}
     };
 
     Xbox360SoftwareCanvas canvas;

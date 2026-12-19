@@ -688,8 +688,8 @@ class PortTests(unittest.TestCase):
         header = (PORT / "rasterizer_xbox360.h").read_text(encoding="utf-8")
         self.assertIn("bool texture_repeat = false", renderer)
         self.assertIn("const bool repeat_uv = tile || texture_repeat", renderer)
-        self.assertEqual(renderer.count("packed_modulate, repeat_uv, filter, clip_uv"), 2)
-        self.assertIn("texture->filter, texture->repeat", renderer)
+        self.assertEqual(renderer.count("packed_modulate, repeat_uv, filter, mirrored_repeat, clip_uv"), 2)
+        self.assertIn("texture->filter, texture->repeat, texture->mirrored_repeat", renderer)
         self.assertIn("region ? fabsf(source.size.x) : fabsf(rect.size.x)", renderer)
         self.assertIn("region ? fabsf(source.size.y) : fabsf(rect.size.y)", renderer)
         self.assertIn("bool repeat;", header)
@@ -720,9 +720,9 @@ class PortTests(unittest.TestCase):
         scene = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
         self.assertIn("bool texture_filter = false", renderer)
         self.assertIn("bool filter)", renderer)
-        self.assertIn("entry.filter = (storage->texture_get_flags", scene)
+        self.assertIn("entry.mirrored_repeat = (texture_flags & VS::TEXTURE_FLAG_MIRRORED_REPEAT)", scene)
         self.assertIn("triangle.texture_filter", scene)
-        self.assertIn("texture_repeat, texture_filter", scene)
+        self.assertIn("texture_repeat, texture_filter, texture_mirrored_repeat", scene)
 
     def test_canvas_multimesh_storage_and_2d_instancing(self):
         renderer = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
@@ -1062,6 +1062,17 @@ class PortTests(unittest.TestCase):
         free_method = source.split("bool RasterizerStorageXbox360::free", 1)[1].split("RID RasterizerStorageXbox360::_multimesh_create", 1)[0]
         self.assertIn("shader_owner.owns(p_rid)", free_method)
         self.assertIn("shader_owner.free(p_rid)", free_method)
+
+
+    def test_texture_wrap_helpers(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            binary = Path(temp_dir) / "texture_helpers_test"
+            subprocess.check_call([
+                "c++", "-std=c++11", "-Wall", "-Wextra", "-Werror",
+                "-I", str(PORT), str(ROOT / "tests/test_texture_helpers.cpp"),
+                "-o", str(binary),
+            ])
+            subprocess.check_call([str(binary)])
 
 
     def test_material_cull_mode_helper(self):

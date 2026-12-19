@@ -163,7 +163,7 @@ static float transformed_line_width(const Transform2D &transform,
 static void draw_textured_quad(Xbox360SoftwareCanvas &canvas, const Transform2D &transform,
         const Rect2 &rect, const Rect2 &source, uint8_t flags, const Color &modulate,
         const uint8_t *rgba, int image_width, int image_height, bool filter = false,
-        bool texture_repeat = false) {
+        bool texture_repeat = false, bool mirrored_repeat = false) {
     if (!rgba || image_width <= 0 || image_height <= 0) return;
 
     const bool region = (flags & RasterizerCanvas::CANVAS_RECT_REGION) != 0;
@@ -224,15 +224,16 @@ static void draw_textured_quad(Xbox360SoftwareCanvas &canvas, const Transform2D 
     const Xbox360Point d = transform_point(transform, points[3]);
     const uint32_t packed_modulate = color_to_argb(modulate);
     canvas.fill_textured_triangle(a, b, c, uv0, uv1, uv2, rgba, image_width, image_height,
-            packed_modulate, repeat_uv, filter, clip_uv, clip_min_u, clip_max_u, clip_min_v, clip_max_v);
+            packed_modulate, repeat_uv, filter, mirrored_repeat, clip_uv, clip_min_u, clip_max_u, clip_min_v, clip_max_v);
     canvas.fill_textured_triangle(a, c, d, uv0, uv2, uv3, rgba, image_width, image_height,
-            packed_modulate, repeat_uv, filter, clip_uv, clip_min_u, clip_max_u, clip_min_v, clip_max_v);
+            packed_modulate, repeat_uv, filter, mirrored_repeat, clip_uv, clip_min_u, clip_max_u, clip_min_v, clip_max_v);
 }
 
 static void draw_nine_patch(Xbox360SoftwareCanvas &canvas, const Transform2D &transform,
         const Rect2 &rect, const Rect2 &requested_source, const float margins[4],
         int axis_x, int axis_y, bool draw_center, const Color &modulate,
-        const uint8_t *rgba, int image_width, int image_height, bool filter) {
+        const uint8_t *rgba, int image_width, int image_height, bool filter,
+        bool texture_repeat, bool mirrored_repeat) {
     if (!rgba || image_width <= 0 || image_height <= 0 ||
             !(rect.size.x > 0.0f) || !(rect.size.y > 0.0f)) return;
 
@@ -304,7 +305,7 @@ static void draw_nine_patch(Xbox360SoftwareCanvas &canvas, const Transform2D &tr
                     source_width, source_height);
             draw_textured_quad(canvas, transform, destination, source_patch,
                     RasterizerCanvas::CANVAS_RECT_REGION, modulate,
-                    rgba, image_width, image_height, filter);
+                    rgba, image_width, image_height, filter, texture_repeat, mirrored_repeat);
         }
     }
 
@@ -345,8 +346,11 @@ RasterizerCanvasXbox360::TextureCacheEntry *RasterizerCanvasXbox360::get_texture
     entry.last_used_frame = cache_frame;
     entry.width = image->get_width();
     entry.height = image->get_height();
-    entry.repeat = (platform_storage->texture_get_flags(texture) & VS::TEXTURE_FLAG_REPEAT) != 0;
-    entry.filter = (platform_storage->texture_get_flags(texture) & VS::TEXTURE_FLAG_FILTER) != 0;
+    const uint32_t texture_flags = platform_storage->texture_get_flags(texture);
+    platform_storage->report_unsupported_texture_flags(texture_flags);
+    entry.repeat = (texture_flags & (VS::TEXTURE_FLAG_REPEAT | VS::TEXTURE_FLAG_MIRRORED_REPEAT)) != 0;
+    entry.mirrored_repeat = (texture_flags & VS::TEXTURE_FLAG_MIRRORED_REPEAT) != 0;
+    entry.filter = (texture_flags & VS::TEXTURE_FLAG_FILTER) != 0;
     if (entry.width <= 0 || entry.height <= 0) return NULL;
     if ((size_t)entry.width > SIZE_MAX / (size_t)entry.height / 4) return NULL;
     const size_t required_bytes = (size_t)entry.width * (size_t)entry.height * 4;
@@ -451,7 +455,7 @@ void RasterizerCanvasXbox360::draw_mesh(RID p_mesh, const Transform2D &p_transfo
                         Xbox360Point(uv_read[ib].x, uv_read[ib].y),
                         Xbox360Point(uv_read[ic].x, uv_read[ic].y),
                         texture_pixels.ptr(), texture->width, texture->height,
-                        color_a, color_b, color_c, texture->repeat, texture->filter);
+                        color_a, color_b, color_c, texture->repeat, texture->filter, texture->mirrored_repeat);
             } else {
                 canvas.fill_colored_triangle(a, b, c, color_a, color_b, color_c);
             }
@@ -525,7 +529,7 @@ void RasterizerCanvasXbox360::canvas_render_items(Item *item, int p_z, const Col
                         if (texture) {
                             PoolVector<uint8_t>::Read pixels = texture->rgba.read();
                             draw_textured_quad(canvas, item_transform, rect->rect, rect->source, rect->flags,
-                                    modulate, pixels.ptr(), texture->width, texture->height, texture->filter, texture->repeat);
+                                    modulate, pixels.ptr(), texture->width, texture->height, texture->filter, texture->repeat, texture->mirrored_repeat);
                         }
                     } else {
                         draw_quad(canvas, item_transform, rect->rect, color_to_argb(modulate));
@@ -543,7 +547,7 @@ void RasterizerCanvasXbox360::canvas_render_items(Item *item, int p_z, const Col
                         draw_nine_patch(canvas, item_transform, patch->rect, patch->source,
                                 patch->margin, (int)patch->axis_x, (int)patch->axis_y,
                                 patch->draw_center, modulate, pixels.ptr(),
-                                texture->width, texture->height, texture->filter);
+                                texture->width, texture->height, texture->filter, texture->repeat, texture->mirrored_repeat);
                     }
                 } break;
 
@@ -643,7 +647,7 @@ void RasterizerCanvasXbox360::canvas_render_items(Item *item, int p_z, const Col
                                     Xbox360Point(primitive->uvs[i].x, primitive->uvs[i].y),
                                     Xbox360Point(primitive->uvs[i + 1].x, primitive->uvs[i + 1].y),
                                     texture_pixels.ptr(), texture->width, texture->height,
-                                    color_a, color_b, color_c, texture->repeat, texture->filter);
+                                    color_a, color_b, color_c, texture->repeat, texture->filter, texture->mirrored_repeat);
                         } else {
                             canvas.fill_colored_triangle(first, b, c, color_a, color_b, color_c);
                         }
@@ -686,7 +690,7 @@ void RasterizerCanvasXbox360::canvas_render_items(Item *item, int p_z, const Col
                                     Xbox360Point(polygon->uvs[b].x, polygon->uvs[b].y),
                                     Xbox360Point(polygon->uvs[c].x, polygon->uvs[c].y),
                                     texture_pixels.ptr(), texture->width, texture->height,
-                                    color_a, color_b, color_c, texture->repeat, texture->filter);
+                                    color_a, color_b, color_c, texture->repeat, texture->filter, texture->mirrored_repeat);
                         } else {
                             canvas.fill_colored_triangle(pa, pb, pc, color_a, color_b, color_c);
                         }
@@ -1096,6 +1100,25 @@ void RasterizerStorageXbox360::shader_set_code(RID p_shader, const String &p_cod
 String RasterizerStorageXbox360::shader_get_code(RID p_shader) const {
     const ShaderData *shader = shader_owner.getornull(p_shader);
     return shader ? shader->code : String();
+}
+
+void RasterizerStorageXbox360::report_unsupported_texture_flags(uint32_t p_flags) {
+    const uint32_t flags[] = {
+        VS::TEXTURE_FLAG_MIPMAPS,
+        VS::TEXTURE_FLAG_ANISOTROPIC_FILTER,
+        VS::TEXTURE_FLAG_CONVERT_TO_LINEAR
+    };
+    const char *messages[] = {
+        "mipmapped texture sampling is unavailable; base level is used",
+        "anisotropic texture filtering is unavailable; selected filter is used",
+        "sRGB-to-linear texture conversion is unavailable; stored texels are sampled directly"
+    };
+    for (int i = 0; i < 3; ++i) {
+        if ((p_flags & flags[i]) && !(unsupported_texture_flags_logged & flags[i])) {
+            unsupported_texture_flags_logged |= flags[i];
+            xsdk_log_write("godot texture: %s", messages[i]);
+        }
+    }
 }
 
 RID RasterizerStorageXbox360::material_create() {
@@ -1767,8 +1790,11 @@ RasterizerSceneXbox360::TextureCacheEntry *RasterizerSceneXbox360::get_texture_c
     const size_t required_bytes = (size_t)entry.width * (size_t)entry.height * 4;
     if ((size_t)entry.rgba.size() < required_bytes) return NULL;
     entry.byte_size = (uint64_t)required_bytes;
-    entry.repeat = (storage->texture_get_flags(p_texture) & VS::TEXTURE_FLAG_REPEAT) != 0;
-    entry.filter = (storage->texture_get_flags(p_texture) & VS::TEXTURE_FLAG_FILTER) != 0;
+    const uint32_t texture_flags = storage->texture_get_flags(p_texture);
+    storage->report_unsupported_texture_flags(texture_flags);
+    entry.repeat = (texture_flags & (VS::TEXTURE_FLAG_REPEAT | VS::TEXTURE_FLAG_MIRRORED_REPEAT)) != 0;
+    entry.mirrored_repeat = (texture_flags & VS::TEXTURE_FLAG_MIRRORED_REPEAT) != 0;
+    entry.filter = (texture_flags & VS::TEXTURE_FLAG_FILTER) != 0;
     PoolVector<uint8_t>::Read alpha_read = entry.rgba.read();
     for (size_t i = 3; i < required_bytes; i += 4) {
         if (alpha_read[i] != 255u) {
@@ -1922,6 +1948,7 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
         const int texture_height = use_texture ? texture_entry->height : 0;
         const bool texture_repeat = use_texture ? texture_entry->repeat : true;
         const bool texture_filter = use_texture && texture_entry->filter;
+        const bool texture_mirrored_repeat = use_texture && texture_entry->mirrored_repeat;
         const bool texture_has_alpha = use_texture && texture_entry->has_alpha;
 
         const int element_count = indices.size() > 0 ? indices.size() : vertex_count;
@@ -2055,6 +2082,7 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
                         pending.texture = use_texture ? albedo_texture : RID();
                         pending.use_texture = use_texture;
                         pending.texture_repeat = texture_repeat;
+                        pending.texture_mirrored_repeat = texture_mirrored_repeat;
                         pending.texture_filter = texture_filter;
                         pending.perspective_correct = perspective_correct;
                         pending.depth = (screen[0].depth + screen[1].depth + screen[2].depth) / 3.0f;
@@ -2063,7 +2091,7 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
                         renderer.draw_triangle(screen[0], screen[1], screen[2], perspective_correct,
                                 use_texture ? texture_read.ptr() : NULL,
                                 use_texture ? texture_width : 0,
-                                use_texture ? texture_height : 0, texture_repeat, texture_filter);
+                                use_texture ? texture_height : 0, texture_repeat, texture_filter, texture_mirrored_repeat);
                     }
                 }
             }
@@ -2200,7 +2228,8 @@ void RasterizerSceneXbox360::render_scene(const Transform &p_cam_transform,
         renderer.draw_triangle(triangle.vertices[0], triangle.vertices[1], triangle.vertices[2],
                 triangle.perspective_correct, texture_entry ? texture_read.ptr() : NULL,
                 texture_entry ? texture_entry->width : 0,
-                texture_entry ? texture_entry->height : 0, triangle.texture_repeat, triangle.texture_filter);
+                texture_entry ? texture_entry->height : 0, triangle.texture_repeat, triangle.texture_filter,
+                triangle.texture_mirrored_repeat);
     }
     transparent_triangles.clear();
     prune_texture_cache();

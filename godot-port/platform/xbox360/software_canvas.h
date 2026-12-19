@@ -6,6 +6,7 @@
 #include <stddef.h>
 #include <float.h>
 #include <math.h>
+#include "texture_helpers.h"
 
 /* Small host-testable ARGB software drawing target used by the first Xbox 360
  * canvas renderer. Coordinates are screen pixels; all primitives are clipped.
@@ -428,10 +429,10 @@ public:
             const Xbox360Point &c, const Xbox360Point &uv_a, const Xbox360Point &uv_b,
             const Xbox360Point &uv_c, const uint8_t *rgba, int texture_width,
             int texture_height, uint32_t modulate, bool repeat_uv = false, bool filter = false,
-            bool clip_uv = false, float clip_min_u = 0.0f, float clip_max_u = 1.0f,
+            bool mirrored_repeat = false, bool clip_uv = false, float clip_min_u = 0.0f, float clip_max_u = 1.0f,
             float clip_min_v = 0.0f, float clip_max_v = 1.0f) {
         fill_textured_triangle(a, b, c, uv_a, uv_b, uv_c, rgba, texture_width,
-                texture_height, modulate, modulate, modulate, repeat_uv, filter,
+                texture_height, modulate, modulate, modulate, repeat_uv, filter, mirrored_repeat,
                 clip_uv, clip_min_u, clip_max_u, clip_min_v, clip_max_v);
     }
 
@@ -440,7 +441,7 @@ public:
             const Xbox360Point &input_uv_b, const Xbox360Point &input_uv_c,
             const uint8_t *rgba, int texture_width, int texture_height,
             uint32_t modulate_a, uint32_t modulate_b, uint32_t modulate_c,
-            bool repeat_uv = false, bool filter = false, bool clip_uv = false,
+            bool repeat_uv = false, bool filter = false, bool mirrored_repeat = false, bool clip_uv = false,
             float clip_min_u = 0.0f, float clip_max_u = 1.0f,
             float clip_min_v = 0.0f, float clip_max_v = 1.0f) {
         if (!valid_clip() || !rgba || texture_width <= 0 || texture_height <= 0 ||
@@ -493,13 +494,8 @@ public:
                     u = xbox360_clamp_uv_component(u, clip_min_u, clip_max_u);
                     v = xbox360_clamp_uv_component(v, clip_min_v, clip_max_v);
                 }
-                if (repeat_uv) {
-                    u -= floorf(u);
-                    v -= floorf(v);
-                } else {
-                    if (u < 0.0f) u = 0.0f; else if (u > 1.0f) u = 1.0f;
-                    if (v < 0.0f) v = 0.0f; else if (v > 1.0f) v = 1.0f;
-                }
+                u = xbox360_texture_wrap_coordinate(u, repeat_uv, mirrored_repeat);
+                v = xbox360_texture_wrap_coordinate(v, repeat_uv, mirrored_repeat);
                 uint8_t sampled[4];
                 if (!filter) {
                     int tx = (int)(u * texture_width);
@@ -520,7 +516,7 @@ public:
                     const float fx = tex_x - (float)raw_x0;
                     const float fy = tex_y - (float)raw_y0;
                     int x0 = raw_x0, x1 = raw_x1, y0 = raw_y0, y1 = raw_y1;
-                    if (repeat_uv) {
+                    if (repeat_uv && !mirrored_repeat) {
                         if (x0 < 0) x0 += texture_width;
                         if (x1 >= texture_width) x1 -= texture_width;
                         if (y0 < 0) y0 += texture_height;

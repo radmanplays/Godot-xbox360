@@ -2,6 +2,7 @@
 #define GODOT_XBOX360_SOFTWARE_3D_H
 
 #include <math.h>
+#include "texture_helpers.h"
 #include <stddef.h>
 #include <stdint.h>
 
@@ -91,19 +92,12 @@ class Xbox360Software3D {
     }
 
     static uint32_t sample_rgba8(const uint8_t *texture, int width, int height,
-            double u, double v, bool repeat, bool filter) {
+            double u, double v, bool repeat, bool mirrored_repeat, bool filter) {
         if (!texture || width <= 0 || height <= 0 || u != u || v != v ||
                 u > 1.7976931348623157e+308 || u < -1.7976931348623157e+308 ||
                 v > 1.7976931348623157e+308 || v < -1.7976931348623157e+308) return 0xFFFFFFFFu;
-        if (repeat) {
-            u -= floor(u);
-            v -= floor(v);
-        } else {
-            if (u < 0.0) u = 0.0;
-            if (v < 0.0) v = 0.0;
-            if (u > 1.0) u = 1.0;
-            if (v > 1.0) v = 1.0;
-        }
+        u = xbox360_texture_wrap_coordinate_double(u, repeat, mirrored_repeat);
+        v = xbox360_texture_wrap_coordinate_double(v, repeat, mirrored_repeat);
         if (filter) {
             /* Normalized GPU linear sampling uses a half-texel offset. */
             const double tex_x = u * width - 0.5;
@@ -112,7 +106,7 @@ class Xbox360Software3D {
             const int rx1 = rx0 + 1, ry1 = ry0 + 1;
             const double fx = tex_x - rx0, fy = tex_y - ry0;
             int x0 = rx0, x1 = rx1, y0 = ry0, y1 = ry1;
-            if (repeat) {
+            if (repeat && !mirrored_repeat) {
                 if (x0 < 0) x0 += width;
                 if (x1 >= width) x1 -= width;
                 if (y0 < 0) y0 += height;
@@ -192,7 +186,8 @@ public:
             const Xbox360Software3DVertex &input_b,
             const Xbox360Software3DVertex &input_c, bool perspective_correct = true,
             const uint8_t *texture = 0, int texture_width = 0, int texture_height = 0,
-            bool texture_repeat = true, bool texture_filter = false) {
+            bool texture_repeat = true, bool texture_filter = false,
+            bool texture_mirrored_repeat = false) {
         if (!pixels || !depth_buffer || width <= 0 || height <= 0) return false;
         if (!finite(input_a.x) || !finite(input_a.y) || !finite(input_a.depth) ||
                 !finite(input_b.x) || !finite(input_b.y) || !finite(input_b.depth) ||
@@ -310,7 +305,7 @@ public:
                                     v = (double)wa * a.v + (double)wb * b.v + (double)wc * c.v;
                                 }
                                 color = modulate(color, sample_rgba8(texture, texture_width,
-                                        texture_height, u, v, texture_repeat, texture_filter));
+                                        texture_height, u, v, texture_repeat, texture_mirrored_repeat, texture_filter));
                             }
                             const uint32_t alpha = color >> 24;
                             /* Transparent fragments do not write depth. The
