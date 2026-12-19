@@ -1,4 +1,6 @@
-# Engine services and rendering research The Xbox OS layer also overrides `OS::debug_break()` to log a diagnostic instead of inheriting a Unix `SIGTRAP`/signal path; xsdk signal delivery and debugger break semantics are not used by this port.
+# Engine services and rendering research
+
+The Xbox OS layer also overrides `OS::debug_break()` to log a diagnostic instead of inheriting a Unix `SIGTRAP`/signal path; xsdk signal delivery and debugger break semantics are not used by this port.
 
 Research baseline: Godot 3.5.3 commit `6c814135b69d4e703956bacc2073b4b179ff5a00` and xsdk commit `9e6de98f6b5d737bce0fecd2864edae94bdd2637`. This document records the source/API findings that should drive the next implementation stages. The associated roadmap is limited to code changes, host-side validation, reproducible builds and GitHub Actions.
 
@@ -70,13 +72,11 @@ Primary networking references: pinned xsdk `include/xsdk/net.h`, `src/netdb.c`, 
 **xsdk capability.** The pinned kernel interface exposes `XamInputGetState` and `XamInputSetState`; the latter accepts 16-bit left/right motor speeds. xsdk documents controller indices 0–3. Godot 3.5's `InputDefault` stores vibration magnitudes, duration and a monotonic timestamp; the platform polls those values from its main loop.
 
 **Remaining direction.**
-- Make stick dead-zone policy and trigger normalization explicit and cover both with host unit tests.
-- Add host-testable controller state transition helpers for reconnect, button release and axis release.
-- Add diagnostics for controller API failures without logging every frame.
+- Stick axes preserve the full normalized range; Godot InputMap action deadzones remain the configurable filtering layer. Trigger normalization maps XAM's 0–255 range to Godot's -1..1 rest/pressed convention.
+- Host-testable poll-result and connection-transition helpers cover reconnect/disconnect classification. Button and axis releases are emitted only on an explicit disconnected result.
+- Remaining: add dedicated host tests for stick/trigger endpoints and vibration motor mapping; target behavior remains unvalidated.
 
-### 2.3 Controller input
-
-The pinned xsdk `XamInputGetState` contract distinguishes `ERROR_DEVICE_NOT_CONNECTED` (`0x48F`) from other failures. Polling disconnects and releases a pad only for that explicit result; transient/other errors are logged once per distinct code and preserve the last known button/axis state until the next successful poll. A host helper test covers success, disconnect, transient failure and connection transitions. XAM input and vibration still require runtime validation.
+**Pinned XAM error handling.** `XamInputGetState` reports `ERROR_DEVICE_NOT_CONNECTED` (`0x48F`) for an absent controller; other errors are not evidence of physical disconnection. The poller releases button/axis/vibration state only for the explicit disconnected result. Other read errors are logged once per distinct code while preserving the last known state. Failed `XamInputSetState` vibration writes are likewise logged once per distinct code and retried on subsequent frames. Host helper tests cover poll-result classification and connection transitions; XAM input and vibration still require runtime validation.
 
 ### 2.4 Audio
 

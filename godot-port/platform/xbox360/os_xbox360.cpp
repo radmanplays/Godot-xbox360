@@ -140,6 +140,7 @@ OS_Xbox360::OS_Xbox360() {
     for (int device = 0; device < 4; ++device) {
         controller_connected[device] = false;
         controller_last_error[device] = 0;
+        controller_vibration_last_error[device] = 0;
         last_buttons[device] = 0;
         last_vibration_timestamp[device] = 0;
         last_vibration_left[device] = 0;
@@ -362,10 +363,15 @@ void OS_Xbox360::update_controller_vibration(int p_device) {
     INPUT_VIBRATION vibration;
     vibration.left_motor_speed = left_motor;
     vibration.right_motor_speed = right_motor;
-    if (XamInputSetState((uint32_t)p_device, 0, &vibration) == ERROR_SUCCESS) {
+    const uint32_t result = XamInputSetState((uint32_t)p_device, 0, &vibration);
+    if (result == ERROR_SUCCESS) {
         last_vibration_timestamp[p_device] = timestamp;
         last_vibration_left[p_device] = left_motor;
         last_vibration_right[p_device] = right_motor;
+        controller_vibration_last_error[p_device] = ERROR_SUCCESS;
+    } else if (controller_vibration_last_error[p_device] != result) {
+        xsdk_log_write("godot input: XamInputSetState(%d) failed: 0x%08X", p_device, result);
+        controller_vibration_last_error[p_device] = result;
     }
 }
 
