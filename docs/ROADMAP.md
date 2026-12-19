@@ -19,7 +19,7 @@ Status is based on the source currently in this branch. A checked item means the
 
 - [x] Add the Godot platform entry point, SCons platform detector and build target.
 - [x] Add the `OS_Xbox360` singleton using supported Unix core services.
-- [x] Add system/GPU clock bridging and overflow-safe tick conversion helpers.
+- [x] Use xsdk `CLOCK_MONOTONIC` as the elapsed-time baseline, bridge the GPU clock to that epoch, and clamp ticks across GPU reset/teardown; host-test timespec conversion and monotonic arithmetic.
 - [x] Translate XAM controller state into Godot joypad events.
 - [x] Add the xsdk 48 kHz audio output driver and host-side sample conversion tests.
 - [x] Derive the sidecar PCK filename from the loaded XEX path.
@@ -30,8 +30,8 @@ Status is based on the source currently in this branch. A checked item means the
 - [x] Enumerate xsdk-mounted directory roots in Godot's directory browser instead of advertising Unix `/` and `$HOME`; probe media/save roots with `stat()` and retain `game:/` as a fallback (installer regression test).
 - [ ] Complete remaining FATX path and filesystem semantics: access/error mapping, case-insensitive names, 42-byte component behavior on all operations, metadata limitations, save-package lifetime and consistent `res://`, `user://` and `game:` behavior.
 - [ ] Give each exported project a unique XEX title ID so XAM content saves are isolated; the current template default ID is shared and the editor exporter does not yet set project-specific IDs.
-- [x] Poll all four XAM controller slots, track connection state per device, release stale input on disconnect, and map Godot vibration strength/duration to XAM motor output (host motor conversion tests added).
-- [x] Keep sticks as raw normalized axes and triggers as linear [-1,1] axes; Godot InputMap owns action deadzones. Add host tests for button press/release edges, axis noise thresholds and endpoint/trigger normalization.
+- [x] Poll all four XAM controller slots, track connection state per device, release stale input on disconnect, and map Godot vibration strength/duration to XAM motor output (host motor-conversion and connect/disconnect-transition tests added).
+- [x] Keep sticks as raw normalized axes and triggers as linear [-1,1] axes; Godot InputMap owns action deadzones. Host tests cover button press/release edges, axis noise thresholds, endpoint/trigger normalization and four-slot connection transitions.
 - [x] Make audio-driver initialization idempotently finish any previous worker/device state before reinitializing; collect xsdk played/silent/queue-wait statistics and count frame timeouts/errors at shutdown.
 - [x] Test stereo and six-channel interleaved-to-planar mapping against xsdk's FL/FR/C/LFE/BL/BR order.
 - [x] Classify xsdk audio queue-ready, timeout, unexpected-error, device-closed and shutdown outcomes; stop the feeder on a closed handle and avoid counting shutdown races as runtime failures (host helper tests).

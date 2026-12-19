@@ -91,6 +91,8 @@ The pinned xsdk contract is explicit: `xsdk_audio_next_frame()` waits for a free
 
 ### 2.5 Time, threads and OS lifecycle
 
+**Pinned clock audit (`xsdk` `src/time.c`).** `CLOCK_MONOTONIC` and `CLOCK_MONOTONIC_RAW` read the CPU time base at 49.875 MHz; `CLOCK_REALTIME` reads `KeQuerySystemTime` and has a documented 1 ms step. Godot's elapsed-tick API must therefore use the monotonic clock, not the wall clock. `OS_Xbox360::get_ticks_usec()` now anchors its fallback epoch to `clock_gettime(CLOCK_MONOTONIC)` and bridges the reset-at-open GPU clock to that epoch. It clamps every returned value against the last tick, including after GPU teardown or clock reset. Host helper coverage exercises timespec conversion, elapsed subtraction and monotonic clamping.
+
 **xsdk capability.** The pinned xsdk documents monotonic and wall clocks, sleeps, pthreads, mutexes, condition variables, read/write locks, semaphores, and thread placement. It does not provide general process creation, `fork/exec`, shared libraries/`dlopen`, or POSIX signal delivery. The current platform already disables or stubs desktop-only process and dynamic-library paths.
 
 **Implementation direction.**

@@ -158,7 +158,7 @@ The 3D backend is deliberately constrained. It supports ordinary `MeshInstance` 
 
 ## Runtime controls
 
-The platform adapter maps Xbox controller buttons and thumb/trigger axes into Godot `InputEventJoypadButton` and `InputEventJoypadMotion` events. Trigger axes use Godot's conventional -1-at-rest / +1-fully-pressed range. Local date/time offsets come from XAM's time-zone API; the zone label is currently generic. **Start + Back** is reserved as an exit chord; both button events are sent before the loop exits.
+The platform adapter maps Xbox controller buttons and thumb/trigger axes into Godot `InputEventJoypadButton` and `InputEventJoypadMotion` events. Trigger axes use Godot's conventional -1-at-rest / +1-fully-pressed range. Local date/time offsets come from XAM's time-zone API; the zone label is currently generic. Elapsed ticks use xsdk's monotonic CPU timebase and preserve monotonicity when the GPU clock resets or becomes unavailable. **Start + Back** is reserved as an exit chord; both button events are sent before the loop exits.
 
 The xsdk audio adapter targets 48 kHz and uses the SDK's stereo/surround speaker configuration. Verify channel order, clipping, latency, thread scheduling and actual output on hardware. The software renderer's 1280×720 ARGB framebuffer is CPU-rasterized for both its supported 2D and basic 3D paths, then copied through xsdk texture upload helpers. The upload converts ARGB words to the byte order required by the PowerPC/Xenos scan-out buffer; it is not Xenos GPU accelerated.
 
