@@ -25,12 +25,16 @@ else
     [[ "${GODOT_ALLOW_UNPINNED:-0}" == "1" ]] || fail "Expected a Godot 3.5.3 source tree (set GODOT_ALLOW_UNPINNED=1 only for an intentional port)."
   fi
 fi
-[[ -f "$XSDK_ROOT/build/libxsdk.a" ]] || fail "xsdk library missing: $XSDK_ROOT/build/libxsdk.a"
-[[ -f "$XSDK_ROOT/src/xsdk.ld" ]] || fail "xsdk linker script missing: $XSDK_ROOT/src/xsdk.ld"
-[[ -f "$XSDK_ROOT/tools/elf2xex.py" ]] || fail "xsdk XEX packer missing: $XSDK_ROOT/tools/elf2xex.py"
+[[ -f "$XSDK_ROOT/Makefile" && -f "$XSDK_ROOT/src/audio.c" ]] || fail "xsdk source checkout with Makefile and src/audio.c is required: $XSDK_ROOT"
 for tool in gcc g++ ar ranlib; do
   [[ -x "$XSDK_TOOLCHAIN/bin/powerpc-xsdk-elf-$tool" ]] || fail "xsdk toolchain is missing executable $tool under $XSDK_TOOLCHAIN"
 done
+command -v make >/dev/null 2>&1 || fail "make is required to rebuild the patched xsdk runtime."
+python3 "$ROOT_DIR/scripts/patch_xsdk_audio.py" --root "$XSDK_ROOT"
+make -C "$XSDK_ROOT" -j"$JOBS" build/libxsdk.a TOOLCHAIN="$XSDK_TOOLCHAIN/bin/powerpc-xsdk-elf-"
+[[ -f "$XSDK_ROOT/build/libxsdk.a" ]] || fail "xsdk library missing after patched rebuild: $XSDK_ROOT/build/libxsdk.a"
+[[ -f "$XSDK_ROOT/src/xsdk.ld" ]] || fail "xsdk linker script missing: $XSDK_ROOT/src/xsdk.ld"
+[[ -f "$XSDK_ROOT/tools/elf2xex.py" ]] || fail "xsdk XEX packer missing: $XSDK_ROOT/tools/elf2xex.py"
 TARGET_TRIPLE="$("$XSDK_TOOLCHAIN/bin/powerpc-xsdk-elf-g++" -dumpmachine)" || fail "Unable to query xsdk compiler target."
 [[ "$TARGET_TRIPLE" == "powerpc-xsdk-elf" ]] || fail "Expected powerpc-xsdk-elf compiler, got '$TARGET_TRIPLE'."
 command -v scons >/dev/null 2>&1 || fail "SCons is required on the host."

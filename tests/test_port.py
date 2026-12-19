@@ -543,7 +543,7 @@ class PortTests(unittest.TestCase):
             root = Path(temp_dir)
             (root / "src").mkdir()
             source = """#include "xsdk/thread.h"
-typedef struct { uint32_t driver; uint32_t frames_ahead; uint32_t slots; } Audio;
+typedef struct {\n\tuint32_t driver;\n\tuint32_t frames_ahead;\n\tuint32_t slots;\n} Audio;
 static Audio audio;
 static float *slot_frame(uint32_t slot) { return 0; }
 static uint32_t time_base(void) { return 0; }
