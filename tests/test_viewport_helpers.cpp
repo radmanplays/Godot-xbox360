@@ -4,6 +4,10 @@
 #include <stdint.h>
 
 int main() {
+    assert(xbox360_viewport_target_sampleable(false, 1280, 720));
+    assert(!xbox360_viewport_target_sampleable(true, 1280, 720));
+    assert(!xbox360_viewport_target_sampleable(false, 0, 720));
+    assert(!xbox360_viewport_target_sampleable(false, 1280, 0));
     assert(xbox360_viewport_sample_coordinate(0, 0.0f, 4.0f, 2, false) == 0);
     assert(xbox360_viewport_sample_coordinate(1, 0.0f, 4.0f, 2, false) == 0);
     assert(xbox360_viewport_sample_coordinate(2, 0.0f, 4.0f, 2, false) == 1);

@@ -876,6 +876,7 @@ void RasterizerStorageXbox360::render_target_set_size(RID p_render_target, int p
         target->depth = NULL;
         target->width = 0;
         target->height = 0;
+        target->used = false;
         texture_allocate(target->texture, 1, 1, 1, Image::FORMAT_RGBA8);
         return;
     }
@@ -906,6 +907,7 @@ void RasterizerStorageXbox360::render_target_set_size(RID p_render_target, int p
     target->depth = new_depth;
     target->width = p_width;
     target->height = p_height;
+    target->used = false;
     texture_allocate(target->texture, p_width, p_height, 1, Image::FORMAT_RGBA8);
 }
 
@@ -914,7 +916,9 @@ RID RasterizerStorageXbox360::render_target_get_texture(RID p_render_target) con
      * visible draw sampled it. texture_get_revision() marks the target when a
      * CanvasItem or 3D texture cache actually consumes the backing texture. */
     const RenderTargetData *target = render_target_get_data(p_render_target);
-    if (!target || (target->flags & (1u << RENDER_TARGET_NO_SAMPLING))) return RID();
+    if (!target || !xbox360_viewport_target_sampleable(
+            (target->flags & (1u << RENDER_TARGET_NO_SAMPLING)) != 0,
+            target->width, target->height)) return RID();
     return target->texture;
 }
 
@@ -937,8 +941,20 @@ void RasterizerStorageXbox360::render_target_set_flag(RID p_render_target,
     ERR_FAIL_NULL(target);
     if ((unsigned int)p_flag >= (unsigned int)RENDER_TARGET_FLAG_MAX) return;
     const uint32_t mask = 1u << (unsigned int)p_flag;
+    const bool was_enabled = (target->flags & mask) != 0;
     if (p_value) target->flags |= mask;
     else target->flags &= ~mask;
+    if (p_flag == RENDER_TARGET_NO_SAMPLING && was_enabled != p_value) {
+        target->used = false;
+        if (p_value) {
+            /* Blank the old backing RID too: an already-cached handle must not
+             * retain the last visible frame after NO_SAMPLING is enabled. */
+            texture_allocate(target->texture, 1, 1, 1, Image::FORMAT_RGBA8);
+        } else if (target->width > 0 && target->height > 0) {
+            texture_allocate(target->texture, target->width, target->height, 1, Image::FORMAT_RGBA8);
+            render_target_update_texture(p_render_target);
+        }
+    }
 }
 
 bool RasterizerStorageXbox360::render_target_was_used(RID p_render_target) {
@@ -974,7 +990,8 @@ void RasterizerStorageXbox360::render_target_set_sharpen_intensity(RID p_render_
 void RasterizerStorageXbox360::render_target_update_texture(RID p_render_target) {
     RenderTargetData *target = render_target_get_data(p_render_target);
     if (!target || !target->texture.is_valid() || !target->pixels ||
-            target->width <= 0 || target->height <= 0) return;
+            target->width <= 0 || target->height <= 0 ||
+            (target->flags & (1u << RENDER_TARGET_NO_SAMPLING))) return;
     const uint64_t byte_count_64 = (uint64_t)target->width * (uint64_t)target->height * 4u;
     if (byte_count_64 > (uint64_t)INT_MAX) return;
     PoolVector<uint8_t> bytes;
@@ -1023,7 +1040,10 @@ uint32_t RasterizerStorageXbox360::texture_get_revision(RID p_texture) const {
         const RID render_target = texture_revisions[i].render_target;
         if (render_target.is_valid()) {
             RenderTargetData *target = render_target_owner.getornull(render_target);
-            if (target) target->used = true;
+            if (!target || !xbox360_viewport_target_sampleable(
+                    (target->flags & (1u << RENDER_TARGET_NO_SAMPLING)) != 0,
+                    target->width, target->height)) return 0;
+            target->used = true;
         }
         return texture_revisions[i].revision;
     }

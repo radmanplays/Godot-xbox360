@@ -889,6 +889,22 @@ class PortTests(unittest.TestCase):
         self.assertNotIn("target->used = true;", select_path)
         self.assertNotIn("(void)p_render_target;\n}", source[source.index("void RasterizerXbox360::set_current_render_target"):source.index("void RasterizerXbox360::clear_render_target")])
 
+    def test_no_sampling_viewport_targets_do_not_publish_or_mark_used(self):
+        source = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
+        helper = (PORT / "viewport_helpers.h").read_text(encoding="utf-8")
+        get_texture = source.split("RID RasterizerStorageXbox360::render_target_get_texture", 1)[1].split(
+            "uint32_t RasterizerStorageXbox360::render_target_get_depth_texture_id", 1)[0]
+        revision = source.split("uint32_t RasterizerStorageXbox360::texture_get_revision", 1)[1].split(
+            "void RasterizerStorageXbox360::texture_allocate", 1)[0]
+        update = source.split("void RasterizerStorageXbox360::render_target_update_texture", 1)[1].split(
+            "void RasterizerStorageXbox360::bump_texture_revision", 1)[0]
+        self.assertIn("xbox360_viewport_target_sampleable", helper)
+        self.assertIn("xbox360_viewport_target_sampleable", get_texture)
+        self.assertIn("xbox360_viewport_target_sampleable", revision)
+        self.assertIn("RENDER_TARGET_NO_SAMPLING", update)
+        self.assertIn("target->used = false", source)
+
+
     def test_viewport_helpers(self):
         helper = PORT / "viewport_helpers.h"
         self.assertTrue(helper.is_file())

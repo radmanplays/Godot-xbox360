@@ -24,6 +24,12 @@ static inline int xbox360_viewport_sample_coordinate(int destination_coordinate,
     return sample;
 }
 
+/* A ViewportTexture is sampleable only when it has a real surface and the
+ * engine has not set RENDER_TARGET_NO_SAMPLING. */
+static inline bool xbox360_viewport_target_sampleable(bool no_sampling, int width, int height) {
+    return !no_sampling && width > 0 && height > 0;
+}
+
 /* Straight-alpha source-over composition for ARGB8888 software targets. */
 static inline uint32_t xbox360_argb_source_over(uint32_t source, uint32_t destination) {
     const uint32_t source_alpha = source >> 24;
