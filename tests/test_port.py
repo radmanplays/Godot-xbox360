@@ -964,6 +964,19 @@ class PortTests(unittest.TestCase):
             ])
             subprocess.check_call([str(binary)])
 
+    def test_xam_dialog_utf16_helpers(self):
+        helper = PORT / "xam_dialog_helpers.h"
+        self.assertTrue(helper.is_file())
+        with tempfile.TemporaryDirectory() as temp_dir:
+            binary = Path(temp_dir) / "xam_dialog_helpers_test"
+            subprocess.check_call([
+                "c++", "-std=c++11", "-Wall", "-Wextra", "-Werror",
+                "-I", str(PORT), str(ROOT / "tests/test_xam_dialog_helpers.cpp"),
+                "-o", str(binary),
+            ])
+            subprocess.check_call([str(binary)])
+
+
     def test_xam_save_wait_reports_long_pending_operations(self):
         source = (PORT / "os_xbox360.cpp").read_text(encoding="utf-8")
         wait = source.split("static uint32_t xbox360_wait_for_save", 1)[1].split(
