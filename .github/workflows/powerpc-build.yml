@@ -77,7 +77,9 @@ jobs:
 
 
       - name: Patch pinned xsdk audio callback lifecycle
-        run: python3 scripts/patch_xsdk_audio.py --root "$XSDK_ROOT"
+        run: |
+          python3 scripts/patch_xsdk_audio.py --root "$XSDK_ROOT"
+          python3 scripts/patch_xsdk_fatx_paths.py --root "$XSDK_ROOT"
 
       - name: Build xsdk runtime library and packaging tools
         run: |

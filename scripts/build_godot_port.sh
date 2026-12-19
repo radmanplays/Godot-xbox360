@@ -31,6 +31,7 @@ for tool in gcc g++ ar ranlib; do
 done
 command -v make >/dev/null 2>&1 || fail "make is required to rebuild the patched xsdk runtime."
 python3 "$ROOT_DIR/scripts/patch_xsdk_audio.py" --root "$XSDK_ROOT"
+python3 "$ROOT_DIR/scripts/patch_xsdk_fatx_paths.py" --root "$XSDK_ROOT"
 make -C "$XSDK_ROOT" -j"$JOBS" build/libxsdk.a TOOLCHAIN="$XSDK_TOOLCHAIN/bin/powerpc-xsdk-elf-"
 [[ -f "$XSDK_ROOT/build/libxsdk.a" ]] || fail "xsdk library missing after patched rebuild: $XSDK_ROOT/build/libxsdk.a"
 [[ -f "$XSDK_ROOT/src/xsdk.ld" ]] || fail "xsdk linker script missing: $XSDK_ROOT/src/xsdk.ld"
