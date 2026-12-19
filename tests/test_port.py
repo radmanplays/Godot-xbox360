@@ -1890,6 +1890,15 @@ int xsdk_path_resolve(int dir_fd, const char *path, char resolved[XSDK_PATH_BYTE
         self.assertIn('title_id = os.environ.get("XBOX360_TITLE_ID", "474F4432")', source)
         self.assertIn('"--title-id", shlex.quote(title_id)', source)
 
+    def test_xex_build_writes_pinned_checksum_manifest(self):
+        build = (ROOT / "scripts/build_godot_port.sh").read_text(encoding="utf-8")
+        manifest = (ROOT / "scripts/write_build_manifest.py").read_text(encoding="utf-8")
+        self.assertIn("scripts/write_build_manifest.py", build)
+        self.assertIn('"$ROOT_DIR/godot-port/$XBOX360_XEX_NAME"', build)
+        self.assertIn("PINNED_GODOT_COMMIT = \"6c814135b69d4e703956bacc2073b4b179ff5a00\"", manifest)
+        self.assertIn("PINNED_XSDK_COMMIT = \"9e6de98f6b5d737bce0fecd2864edae94bdd2637\"", manifest)
+        self.assertIn('"sha256": sha256_file(xex_path)', manifest)
+
     def test_xex_title_metadata_validation_is_wired_into_build(self):
         helper = PORT / "title_metadata.py"
         self.assertTrue(helper.is_file())

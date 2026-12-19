@@ -56,4 +56,7 @@ if [[ -n "${GODOT_PCK:-}" ]]; then
     GODOT_PCK="$GODOT_PCK" \
     bash "$ROOT_DIR/scripts/package_game.sh" "$ROOT_DIR/dist"
 fi
-echo "NOTICE: This build uses experimental CPU 2D and basic 3D renderers; Xenos-accelerated draws, viewport targets, shaders and many CanvasItem/3D features are unsupported."
+python3 "$ROOT_DIR/scripts/write_build_manifest.py" \
+  "$ROOT_DIR/godot-port/$XBOX360_XEX_NAME" "$GODOT_SOURCE" "$XSDK_ROOT" \
+  "$GODOT_BUILD_TARGET" "$XBOX360_TITLE_ID" "$XBOX360_TITLE_NAME" "$XBOX360_TITLE_VERSION"
+echo "NOTICE: This build uses experimental CPU 2D and basic 3D renderers; Xenos-accelerated draws, advanced target flags, shader bodies and many CanvasItem/3D features are unsupported."
