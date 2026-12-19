@@ -1839,6 +1839,12 @@ void RasterizerSceneXbox360::report_unsupported_environment_effect(uint32_t p_fl
     xsdk_log_write("godot 3D: environment %s is unsupported; ambient and background rendering remain active", p_name);
 }
 
+void RasterizerSceneXbox360::report_unsupported_scene_instance(uint32_t p_flag, const char *p_name) {
+    if (unsupported_scene_instances_logged & p_flag) return;
+    unsupported_scene_instances_logged |= p_flag;
+    xsdk_log_write("godot 3D: %s instances are unsupported by the CPU scene renderer", p_name);
+}
+
 void RasterizerSceneXbox360::environment_set_sky(RID p_env, RID p_sky) {
     (void)p_env;
     if (p_sky.is_valid() && !unsupported_sky_logged) {
@@ -2316,6 +2322,22 @@ void RasterizerSceneXbox360::render_scene(const Transform &p_cam_transform,
                 continue;
             }
 
+            switch (instance->base_type) {
+                case VS::INSTANCE_IMMEDIATE:
+                    report_unsupported_scene_instance(UNSUPPORTED_INSTANCE_IMMEDIATE, "immediate geometry");
+                    continue;
+                case VS::INSTANCE_PARTICLES:
+                    report_unsupported_scene_instance(UNSUPPORTED_INSTANCE_PARTICLES, "3D particle");
+                    continue;
+                case VS::INSTANCE_GI_PROBE:
+                    report_unsupported_scene_instance(UNSUPPORTED_INSTANCE_GI_PROBE, "GI probe");
+                    continue;
+                case VS::INSTANCE_LIGHTMAP_CAPTURE:
+                    report_unsupported_scene_instance(UNSUPPORTED_INSTANCE_LIGHTMAP_CAPTURE, "lightmap capture");
+                    continue;
+                default:
+                    break;
+            }
             if (instance->base_type != VS::INSTANCE_MULTIMESH || !storage) continue;
             const RID mesh = storage->multimesh_get_mesh(instance->base);
             if (!mesh.is_valid()) continue;

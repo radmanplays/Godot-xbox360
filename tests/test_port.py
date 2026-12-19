@@ -681,6 +681,15 @@ NTSTATUS xsdk_audio_speakers(void) { return STATUS_SUCCESS; }
         self.assertIn("unsupported_environment_effects_logged", header)
         self.assertIn("unsupported_shadows_logged", header)
         self.assertIn("unsupported_reflections_logged", header)
+        self.assertIn("UNSUPPORTED_INSTANCE_IMMEDIATE", header)
+        self.assertIn("UNSUPPORTED_INSTANCE_PARTICLES", header)
+        self.assertIn("UNSUPPORTED_INSTANCE_GI_PROBE", header)
+        self.assertIn("UNSUPPORTED_INSTANCE_LIGHTMAP_CAPTURE", header)
+        self.assertIn("VS::INSTANCE_IMMEDIATE", renderer)
+        self.assertIn("VS::INSTANCE_PARTICLES", renderer)
+        self.assertIn("VS::INSTANCE_GI_PROBE", renderer)
+        self.assertIn("VS::INSTANCE_LIGHTMAP_CAPTURE", renderer)
+        self.assertIn("report_unsupported_scene_instance", renderer)
         self.assertIn("unsupported_sky_logged", header)
 
 

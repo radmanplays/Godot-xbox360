@@ -325,6 +325,7 @@ private:
     bool unsupported_mesh_topology_logged;
     bool unsupported_tangent_logged;
     bool unsupported_skinning_logged;
+    uint32_t unsupported_scene_instances_logged;
 
     enum UnsupportedEnvironmentEffect {
         UNSUPPORTED_ENV_FOG = 1u << 0,
@@ -337,7 +338,14 @@ private:
         UNSUPPORTED_ENV_SKY_FOV = 1u << 7,
         UNSUPPORTED_ENV_SKY_ORIENTATION = 1u << 8
     };
+    enum UnsupportedSceneInstance {
+        UNSUPPORTED_INSTANCE_IMMEDIATE = 1u << 0,
+        UNSUPPORTED_INSTANCE_PARTICLES = 1u << 1,
+        UNSUPPORTED_INSTANCE_GI_PROBE = 1u << 2,
+        UNSUPPORTED_INSTANCE_LIGHTMAP_CAPTURE = 1u << 3
+    };
     void report_unsupported_environment_effect(uint32_t p_flag, const char *p_name);
+    void report_unsupported_scene_instance(uint32_t p_flag, const char *p_name);
     void prune_texture_cache();
     static uint32_t pack_color(const Color &color);
     TextureCacheEntry *get_texture_cache(RID p_texture);
