@@ -576,7 +576,9 @@ class PortTests(unittest.TestCase):
         self.assertIn("shadow maps and shadow receiving are unsupported", renderer)
         self.assertIn("reflection probes and reflection atlases are unsupported", renderer)
         self.assertIn("sky environment rendering is unsupported", renderer)
-        self.assertIn("unsupported_culling_logged", header)
+        self.assertIn("unsupported_shadows_logged", header)
+        self.assertIn("unsupported_reflections_logged", header)
+        self.assertIn("unsupported_sky_logged", header)
 
 
     def test_canvas_renderer_reports_unsupported_lights_materials_and_effects(self):
