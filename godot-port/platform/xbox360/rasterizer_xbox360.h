@@ -352,8 +352,7 @@ private:
         UNSUPPORTED_ENV_SKY_ORIENTATION = 1u << 8,
         UNSUPPORTED_ENV_CAMERA_FEED = 1u << 9,
         UNSUPPORTED_ENV_KEEP_BACKGROUND = 1u << 10,
-        UNSUPPORTED_ENV_DEBUG_DRAW = 1u << 11,
-        UNSUPPORTED_ENV_SKY_CONTRIBUTION = 1u << 12
+        UNSUPPORTED_ENV_DEBUG_DRAW = 1u << 11
     };
     enum UnsupportedSceneInstance {
         UNSUPPORTED_INSTANCE_IMMEDIATE = 1u << 0,

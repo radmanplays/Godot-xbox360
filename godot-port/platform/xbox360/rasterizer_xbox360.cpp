@@ -2004,8 +2004,7 @@ void RasterizerSceneXbox360::environment_set_ambient_light(RID p_env, const Colo
     ERR_FAIL_NULL(environment);
     environment->ambient_color = p_color;
     environment->ambient_energy = MAX(0.0f, p_energy);
-    if (p_sky_contribution > 0.0001f)
-        report_unsupported_environment_effect(UNSUPPORTED_ENV_SKY_CONTRIBUTION, "ambient sky contribution");
+    (void)p_sky_contribution; /* No sky contribution exists without sky rendering. */
 }
 
 void RasterizerSceneXbox360::set_debug_draw_mode(VS::ViewportDebugDraw p_debug_draw) {

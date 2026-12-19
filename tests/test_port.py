@@ -678,8 +678,6 @@ NTSTATUS xsdk_audio_speakers(void) { return STATUS_SUCCESS; }
         self.assertIn('xsdk_log_write("godot 3D: environment %s is unsupported', renderer)
         self.assertIn("environment_set_glow", header)
         self.assertIn("screen-space ambient occlusion", renderer)
-        self.assertIn("ambient sky contribution", renderer)
-        self.assertIn("UNSUPPORTED_ENV_SKY_CONTRIBUTION", header)
         self.assertIn("non-default tone mapping and auto exposure", renderer)
         self.assertIn("unsupported_environment_effects_logged", header)
         self.assertIn("ENV_BG_COLOR_SKY", renderer)
