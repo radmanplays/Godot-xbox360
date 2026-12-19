@@ -446,6 +446,9 @@ class PortTests(unittest.TestCase):
                 "Portable usleep helper", 1)[0]
             net_poll_xbox = net_poll.split("#ifdef XBOX360_ENABLED", 1)[1].split("#else", 1)[0]
             self.assertIn("poll(&descriptor, 1, wait_ms)", net_poll_xbox)
+            self.assertIn("xbox360_poll_timeout_remaining_ms", net_poll_xbox)
+            self.assertIn("clock_gettime(CLOCK_MONOTONIC", net_poll_xbox)
+            self.assertIn("errno == EINTR", net_poll_xbox)
             self.assertNotIn("select(", net_poll_xbox)
             self.assertNotIn("check_fd(fd, 1)", net_poll_xbox)
             self.assertIn("(POLLIN | POLLHUP)", net_poll_xbox)
@@ -453,7 +456,10 @@ class PortTests(unittest.TestCase):
                 "Write at most 'len' characters", 1)[0]
             recv_timeout_xbox = recv_timeout.split("#ifdef XBOX360_ENABLED", 1)[1].split("#else", 1)[0]
             self.assertIn("poll(&descriptor, 1, wait_ms)", recv_timeout_xbox)
-            self.assertIn("timeout == 0 ? -1", recv_timeout_xbox)
+            self.assertIn("xbox360_poll_timeout_remaining_ms", recv_timeout_xbox)
+            self.assertIn("clock_gettime(CLOCK_MONOTONIC", recv_timeout_xbox)
+            self.assertIn("timeout != 0", recv_timeout_xbox)
+            self.assertIn("errno == EINTR", recv_timeout_xbox)
             self.assertNotIn("select(", recv_timeout_xbox)
             self.assertNotIn("check_fd(fd, 1)", recv_timeout_xbox)
             file_access = (source / "drivers/unix/file_access_unix.cpp").read_text(encoding="utf-8")
@@ -1569,6 +1575,17 @@ int main(void) {
         self.assertIn("ticks_start_usec", header)
         self.assertIn("xbox360_monotonic_clamp_usec", source)
         self.assertIn("xbox360_timespec_to_usec", helpers)
+
+
+    def test_poll_timeout_remaining_milliseconds(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            binary = Path(temp_dir) / "poll_timeout_helpers_test"
+            subprocess.check_call([
+                "c++", "-std=c++11", "-Wall", "-Wextra", "-Werror",
+                "-I", str(PORT), str(ROOT / "tests/test_poll_timeout_helpers.cpp"),
+                "-o", str(binary),
+            ])
+            subprocess.check_call([str(binary)])
 
 
     def test_controller_connection_transitions_drive_xam_polling(self):
