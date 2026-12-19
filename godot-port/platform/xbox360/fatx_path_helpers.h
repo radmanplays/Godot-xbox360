@@ -27,7 +27,7 @@ static inline bool xbox360_fatx_path_supported(const char *p_path) {
     for (const unsigned char *cursor = (const unsigned char *)p_path;; ++cursor) {
         const unsigned char value = *cursor;
         if (value && (value < 0x20 || value > 0x7E)) return false;
-        if (value == '/' || value == '\\\\' || value == 0) {
+        if (value == '/' || value == '\\' || value == 0) {
             const size_t length = (size_t)((const char *)cursor - component);
             if (length > XBOX360_FATX_MAX_COMPONENT_BYTES) return false;
             component = (const char *)cursor + 1;

@@ -1265,19 +1265,19 @@ NTSTATUS xsdk_audio_speakers(void) { return STATUS_SUCCESS; }
             source = """#include <errno.h>
 #include <stddef.h>
 static int append_names(char resolved[260], const char *path) {
-    size_t root = 1;
-    size_t length = 1;
-    size_t name_bytes = 4;
-    if (name_bytes > 0 && path[name_bytes - 1] == ':') {
-        return 0;
-    } else if (name_bytes == 2 && path[0] == '.' && path[1] == '.') {
-        return 0;
-    } else if (name_bytes > 0 && !(name_bytes == 1 && path[0] == '.')) {
-        const size_t separator_bytes = length > root ? 1 : 0;
-        if (length + separator_bytes + name_bytes >= 260) return ENAMETOOLONG;
-        return 0;
-    }
-    return 0;
+\tsize_t root = 1;
+\tsize_t length = 1;
+\tsize_t name_bytes = 4;
+\tif (name_bytes > 0 && path[name_bytes - 1] == ':') {
+\t\treturn 0;
+\t} else if (name_bytes == 2 && path[0] == '.' && path[1] == '.') {
+\t\treturn 0;
+\t} else if (name_bytes > 0 && !(name_bytes == 1 && path[0] == '.')) {
+\t\tconst size_t separator_bytes = length > root ? 1 : 0;
+\t\tif (length + separator_bytes + name_bytes >= 260) return ENAMETOOLONG;
+\t\treturn 0;
+\t}
+\treturn 0;
 }
 """
             path_file = root / "src" / "path.c"
