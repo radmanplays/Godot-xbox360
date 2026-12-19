@@ -7,7 +7,7 @@
 /* xsdk_audio_next_frame() has a narrow result contract: success with a frame
  * ready to fill, timeout when no queue slot became free, and invalid handle
  * after the device closed. Keep those conditions distinct from a generic
- * device error so the feeder can recover or terminate deterministically. */
+ * device error so the feeder can terminate on an unexpected wait failure instead of retrying forever. */
 enum Xbox360AudioFrameWaitAction {
     XBOX360_AUDIO_FRAME_READY,
     XBOX360_AUDIO_FRAME_TIMEOUT,

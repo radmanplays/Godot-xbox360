@@ -103,18 +103,20 @@ void AudioDriverXsdk::thread_func(void *p_userdata) {
                 continue;
             case XBOX360_AUDIO_FRAME_ERROR:
                 ++driver->frame_error_count;
-                OS::get_singleton()->delay_usec(1000);
-                continue;
+                xsdk_log_write("godot audio: xsdk frame wait failed: 0x%08X", (unsigned)status);
+                return;
             case XBOX360_AUDIO_FRAME_READY:
                 break;
         }
 
+        if (driver->exit_thread.is_set()) return;
         driver->lock();
         driver->start_counting_ticks();
         driver->audio_server_process(XSDK_AUDIO_FRAME_SAMPLES, driver->samples);
         driver->stop_counting_ticks();
         driver->unlock();
 
+        if (driver->exit_thread.is_set()) return;
         godot_interleaved_to_xsdk_planar(
                 driver->samples, (uint32_t)driver->channels, frame, XSDK_AUDIO_FRAME_SAMPLES);
         xsdk_audio_queue_frame();
@@ -134,11 +136,19 @@ float AudioDriverXsdk::get_latency() { return (float)XSDK_AUDIO_FRAMES_AHEAD_DEF
 void AudioDriverXsdk::finish() {
     active.clear();
     exit_thread.set();
+    const bool close_audio = audio_opened;
+    if (close_audio) {
+        const NTSTATUS close_status = xsdk_audio_close();
+        audio_opened = false;
+        if (close_status != STATUS_SUCCESS) {
+            xsdk_log_write("godot audio: xsdk_audio_close failed: 0x%08X", (unsigned)close_status);
+        }
+    }
     if (thread_started) {
         thread.wait_to_finish();
         thread_started = false;
     }
-    if (audio_opened) {
+    if (close_audio) {
         XsdkAudioStats stats;
         memset(&stats, 0, sizeof(stats));
         xsdk_audio_stats(&stats);
@@ -147,8 +157,6 @@ void AudioDriverXsdk::finish() {
                 (unsigned)stats.played, (unsigned)stats.silent,
                 (unsigned)stats.fewest_queued, (unsigned)stats.longest_wait_us,
                 (unsigned)frame_timeout_count, (unsigned)frame_error_count);
-        xsdk_audio_close();
-        audio_opened = false;
     }
     if (samples) {
         memdelete_arr(samples);
