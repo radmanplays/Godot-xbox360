@@ -229,7 +229,7 @@ else:
     replace_once(
         mbedtls_net_sockets,
         '#include "common.h"',
-        '#include "common.h"\n#ifdef XBOX360_ENABLED\n#include <errno.h>\n#include <poll.h>\n#include <time.h>\n#include "../../../platform/xbox360/poll_timeout_helpers.h"\n#include "../../../platform/xbox360/timer_helpers.h"\n#endif'
+        '#include "common.h"\n#ifdef XBOX360_ENABLED\n#include <errno.h>\n#include <stdbool.h>\n#include <poll.h>\n#include <time.h>\n#include "../../../platform/xbox360/poll_timeout_helpers.h"\n#include "../../../platform/xbox360/timer_helpers.h"\n#endif'
     )
 
     wrap_function(
@@ -268,7 +268,7 @@ else:
         "\t\tif (finite_timeout) {\n"
         "\t\t\tstruct timespec now;\n"
         "\t\t\tif (clock_gettime(CLOCK_MONOTONIC, &now) != 0) return MBEDTLS_ERR_NET_POLL_FAILED;\n"
-        "\t\t\twait_ms = xbox360_poll_timeout_remaining_ms(start_usec, timeout,\n"
+        "\t\t\twait_ms = xbox360_poll_timeout_remaining_ms(start_usec, timeout, (uint32_t)-1,\n"
         "\t\t\t\txbox360_timespec_to_usec(now.tv_sec, now.tv_nsec));\n"
         "\t\t\tif (wait_ms == 0) { ret = 0; break; }\n\t\t}\n"
         "\t\tret = poll(&descriptor, 1, wait_ms);\n"
@@ -276,7 +276,7 @@ else:
         "\t\tif (ret == 0 && finite_timeout) {\n"
         "\t\t\tstruct timespec now;\n"
         "\t\t\tif (clock_gettime(CLOCK_MONOTONIC, &now) != 0) return MBEDTLS_ERR_NET_POLL_FAILED;\n"
-        "\t\t\tif (xbox360_poll_timeout_remaining_ms(start_usec, timeout,\n"
+        "\t\t\tif (xbox360_poll_timeout_remaining_ms(start_usec, timeout, (uint32_t)-1,\n"
         "\t\t\t\t\txbox360_timespec_to_usec(now.tv_sec, now.tv_nsec)) > 0) continue;\n\t\t}\n"
         "\t\tbreak;\n\t}\n"
         "\tif (ret < 0) return MBEDTLS_ERR_NET_POLL_FAILED;\n"
@@ -307,7 +307,7 @@ else:
         "\t\tif (finite_timeout) {\n"
         "\t\t\tstruct timespec now;\n"
         "\t\t\tif (clock_gettime(CLOCK_MONOTONIC, &now) != 0) return MBEDTLS_ERR_NET_RECV_FAILED;\n"
-        "\t\t\twait_ms = xbox360_poll_timeout_remaining_ms(start_usec, timeout,\n"
+        "\t\t\twait_ms = xbox360_poll_timeout_remaining_ms(start_usec, timeout, 0,\n"
         "\t\t\t\txbox360_timespec_to_usec(now.tv_sec, now.tv_nsec));\n"
         "\t\t\tif (wait_ms == 0) return MBEDTLS_ERR_SSL_TIMEOUT;\n\t\t}\n"
         "\t\tret = poll(&descriptor, 1, wait_ms);\n"
@@ -317,7 +317,7 @@ else:
         "\t\tif (ret == 0 && finite_timeout) {\n"
         "\t\t\tstruct timespec now;\n"
         "\t\t\tif (clock_gettime(CLOCK_MONOTONIC, &now) != 0) return MBEDTLS_ERR_NET_RECV_FAILED;\n"
-        "\t\t\tif (xbox360_poll_timeout_remaining_ms(start_usec, timeout,\n"
+        "\t\t\tif (xbox360_poll_timeout_remaining_ms(start_usec, timeout, 0,\n"
         "\t\t\t\t\txbox360_timespec_to_usec(now.tv_sec, now.tv_nsec)) > 0) continue;\n\t\t}\n"
         "\t\tbreak;\n\t}\n"
         "\tif (ret == 0) return MBEDTLS_ERR_SSL_TIMEOUT;\n"

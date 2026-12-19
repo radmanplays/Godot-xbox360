@@ -4,11 +4,12 @@
 #include <stdint.h>
 
 /* Convert a monotonic elapsed interval into poll()'s signed millisecond
- * timeout. UINT32_MAX represents the infinite-wait sentinel. Round positive
+ * timeout. The caller supplies the API-specific infinite-wait sentinel:
+ * net_poll uses UINT32_MAX, while net_recv_timeout uses zero. Round positive
  * fractions up so poll() does not time out before the requested deadline. */
 static inline int xbox360_poll_timeout_remaining_ms(uint64_t p_start_usec,
-        uint32_t p_timeout_ms, uint64_t p_now_usec) {
-    if (p_timeout_ms == UINT32_MAX) return -1;
+        uint32_t p_timeout_ms, uint32_t p_infinite_timeout, uint64_t p_now_usec) {
+    if (p_timeout_ms == p_infinite_timeout) return -1;
     const uint64_t timeout_usec = (uint64_t)p_timeout_ms * 1000ULL;
     const uint64_t elapsed_usec = p_now_usec >= p_start_usec ?
             p_now_usec - p_start_usec : 0;
