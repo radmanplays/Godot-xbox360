@@ -332,6 +332,7 @@ void OS_Xbox360::release_controller_state(int p_device) {
     }
     last_buttons[p_device] = 0;
     input->stop_joy_vibration(p_device);
+    controller_vibration_last_error[p_device] = ERROR_SUCCESS;
     INPUT_VIBRATION vibration = {};
     XamInputSetState((uint32_t)p_device, 0, &vibration);
     last_vibration_timestamp[p_device] = input->get_joy_vibration_timestamp(p_device);
