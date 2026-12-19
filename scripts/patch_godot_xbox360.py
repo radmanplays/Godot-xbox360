@@ -410,6 +410,25 @@ else:
     )
     wrap_function(
         net_socket,
+        "Error NetSocketPosix::sendto(",
+        "Error NetSocketPosix::set_broadcasting_enabled(",
+        "\tr_sent = 0;\n"
+        "\tERR_FAIL_COND_V(!is_open(), ERR_UNCONFIGURED);\n"
+        "\tERR_FAIL_COND_V(!_can_use_ip(p_ip, false), ERR_INVALID_PARAMETER);\n"
+        "\tstruct sockaddr_storage addr;\n"
+        "\tsize_t addr_size = _set_addr_storage(&addr, p_ip, p_port, _ip_type);\n"
+        "\tERR_FAIL_COND_V(addr_size == 0, ERR_INVALID_PARAMETER);\n"
+        "\tr_sent = ::sendto(_sock, SOCK_CBUF(p_buffer), p_len, 0, (struct sockaddr *)&addr, addr_size);\n"
+        "\tif (r_sent < 0) {\n"
+        "\t\tNetError err = _get_socket_error();\n"
+        "\t\tif (err == ERR_NET_WOULD_BLOCK) return ERR_BUSY;\n"
+        "\t\tif (err == ERR_NET_BUFFER_TOO_SMALL) return ERR_OUT_OF_MEMORY;\n"
+        "\t\treturn FAILED;\n\t}\n"
+        "\treturn OK;"
+    )
+
+    wrap_function(
+        net_socket,
         "void NetSocketPosix::set_ipv6_only_enabled(",
         "void NetSocketPosix::set_tcp_no_delay_enabled(",
         "\t(void)p_enabled;\n"

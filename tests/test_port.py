@@ -26,6 +26,12 @@ Error NetSocketPosix::open(Type p_sock_type, IP::Type &ip_type) { return OK; }
 void NetSocketPosix::close() {}
 Error NetSocketPosix::recvfrom(uint8_t *p_buffer, int p_len, int &r_read, IP_Address &r_ip, uint16_t &r_port, bool p_peek) { return OK; }
 Error NetSocketPosix::send(const uint8_t *p_buffer, int p_len, int &r_sent) { return OK; }
+Error NetSocketPosix::sendto(const uint8_t *p_buffer, int p_len, int &r_sent, IP_Address p_ip, uint16_t p_port) {
+	struct sockaddr_storage addr;
+	size_t addr_size = _set_addr_storage(&addr, p_ip, p_port, _ip_type);
+	r_sent = ::sendto(_sock, SOCK_CBUF(p_buffer), p_len, 0, (struct sockaddr *)&addr, addr_size);
+	return OK;
+}
 void NetSocketPosix::set_ipv6_only_enabled(bool p_enabled) {}
 void NetSocketPosix::set_reuse_port_enabled(bool p_enabled) {}
 bool NetSocketPosix::is_open() const { return false; }
@@ -241,6 +247,12 @@ class PortTests(unittest.TestCase):
                 'void NetSocketPosix::close() {}\n'
                 'Error NetSocketPosix::recvfrom(uint8_t *p_buffer, int p_len, int &r_read, IP_Address &r_ip, uint16_t &r_port, bool p_peek) { return OK; }\n'
                 'Error NetSocketPosix::send(const uint8_t *p_buffer, int p_len, int &r_sent) { return OK; }\n'
+                'Error NetSocketPosix::sendto(const uint8_t *p_buffer, int p_len, int &r_sent, IP_Address p_ip, uint16_t p_port) {\n'
+                '\tstruct sockaddr_storage addr;\n'
+                '\tsize_t addr_size = _set_addr_storage(&addr, p_ip, p_port, _ip_type);\n'
+                '\tr_sent = ::sendto(_sock, SOCK_CBUF(p_buffer), p_len, 0, (struct sockaddr *)&addr, addr_size);\n'
+                '\treturn OK;\n'
+                '}\n'
                 'void NetSocketPosix::set_ipv6_only_enabled(bool p_enabled) {}\n'
                 'void NetSocketPosix::set_reuse_port_enabled(bool p_enabled) {}\n'
                 'bool NetSocketPosix::is_open() const { return false; }\n'
@@ -368,6 +380,12 @@ class PortTests(unittest.TestCase):
             net_socket = (source / "drivers/unix/net_socket_posix.cpp").read_text(encoding="utf-8")
             ip_unix = (source / "drivers/unix/ip_unix.cpp").read_text(encoding="utf-8")
             self.assertIn("ip_type = IP::TYPE_IPV4;", net_socket)
+            sendto_block = net_socket.split("Error NetSocketPosix::sendto(", 1)[1].split(
+                "Error NetSocketPosix::set_broadcasting_enabled(", 1)[0]
+            self.assertIn("_can_use_ip(p_ip, false)", sendto_block)
+            self.assertIn("addr_size == 0", sendto_block)
+            self.assertLess(sendto_block.index("_can_use_ip(p_ip, false)"),
+                    sendto_block.index("::sendto("))
             self.assertIn("return ERR_UNAVAILABLE;", net_socket)
             self.assertIn("xsdk does not expose FIONREAD/ioctl", net_socket)
             reuse_port = net_socket.split("void NetSocketPosix::set_reuse_port_enabled", 1)[1].split(
