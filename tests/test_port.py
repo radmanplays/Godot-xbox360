@@ -32,6 +32,7 @@ Error NetSocketPosix::sendto(const uint8_t *p_buffer, int p_len, int &r_sent, IP
 	r_sent = ::sendto(_sock, SOCK_CBUF(p_buffer), p_len, 0, (struct sockaddr *)&addr, addr_size);
 	return OK;
 }
+Error NetSocketPosix::set_broadcasting_enabled(bool p_enabled) { return OK; }
 void NetSocketPosix::set_ipv6_only_enabled(bool p_enabled) {}
 void NetSocketPosix::set_reuse_port_enabled(bool p_enabled) {}
 bool NetSocketPosix::is_open() const { return false; }
@@ -253,6 +254,7 @@ class PortTests(unittest.TestCase):
                 '\tr_sent = ::sendto(_sock, SOCK_CBUF(p_buffer), p_len, 0, (struct sockaddr *)&addr, addr_size);\n'
                 '\treturn OK;\n'
                 '}\n'
+                'Error NetSocketPosix::set_broadcasting_enabled(bool p_enabled) { return OK; }\n'
                 'void NetSocketPosix::set_ipv6_only_enabled(bool p_enabled) {}\n'
                 'void NetSocketPosix::set_reuse_port_enabled(bool p_enabled) {}\n'
                 'bool NetSocketPosix::is_open() const { return false; }\n'
