@@ -89,7 +89,7 @@ This is enough to attempt simple 2D and basic 3D scenes, not enough to claim bro
 - `os_xbox360.*`: OS singleton layered on `OS_Unix` core services, XAM content-save lifecycle for `user://`, monotonic CPU/GPU tick bridging, XAM time-zone offset, four-controller event translation, raw normalized stick axes, linear triggers, XAM vibration output and main loop. InputMap retains responsibility for action deadzones. Controller connection/disconnection transitions are isolated in a host-tested helper.
 - `timer_helpers.h`: overflow-safe GPU-clock conversion, monotonic timespec conversion/epoch clamping, and testable Windows/XAM time-zone bias conversion.
 - `audio_driver_xsdk.*`: asynchronous 48 kHz audio output using xsdk's audio queue, with reinitialization cleanup and shutdown queue statistics.
-- `audio_frame_converter.h`: unit-testable Q31-to-planar-float and controller-axis conversion.
+- `audio_frame_converter.h`: unit-testable Q31-to-planar-float and controller-axis conversion. Godot 5.1 output uses three stereo-pair buffers (six interleaved channels); the adapter maps those indices into xsdk's six planar slots. Host tests validate conversion layout, not physical speaker routing.
 - `software_canvas.h`, `software_3d.h`, `rasterizer_xbox360.*`: the CPU CanvasItem and basic mesh rasterizers, texture/material/light storage and xsdk display presenter.
 
 ## Export workflow

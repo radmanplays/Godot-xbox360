@@ -869,6 +869,17 @@ class PortTests(unittest.TestCase):
             subprocess.check_call([str(binary)])
 
 
+    def test_audio_driver_matches_godot_channel_pairs_and_xsdk_frame_layout(self):
+        driver = (PORT / "audio_driver_xsdk.cpp").read_text(encoding="utf-8")
+        converter = (PORT / "audio_frame_converter.h").read_text(encoding="utf-8")
+        self.assertIn("channels = 6;", driver)
+        self.assertIn("speaker_mode = SPEAKER_SURROUND_51;", driver)
+        self.assertIn("audio_server_process(XSDK_AUDIO_FRAME_SAMPLES, driver->samples)", driver)
+        self.assertIn("driver->samples, (uint32_t)driver->channels, frame, XSDK_AUDIO_FRAME_SAMPLES", driver)
+        self.assertIn("channel * frame_samples + sample", converter)
+        self.assertIn("source[sample * source_channels + channel]", converter)
+
+
     def test_audio_worker_handles_queue_timeout_and_closed_device(self):
         source = (PORT / "audio_driver_xsdk.cpp").read_text(encoding="utf-8")
         self.assertIn("xbox360_audio_frame_wait_action(", source)
