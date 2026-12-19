@@ -112,6 +112,12 @@ int main() {
     assert(renderer.draw_triangle(ta, tb, tc, false, rgba, 2, 2, true));
     assert(pixel_at(pixels, 16, 3, 3) == 0xFFFF0000u); // wrapped to texel (0,0)
 
+    /* Mirrored repeat reflects u=1.25 to 0.75, selecting the green top-right texel. */
+    for (size_t i = 0; i < 16 * 16; ++i) pixels[i] = 0xFF000000u;
+    renderer.clear_depth();
+    assert(renderer.draw_triangle(ta, tb, tc, false, rgba, 2, 2, true, false, true));
+    assert(pixel_at(pixels, 16, 3, 3) == 0xFF00FF00u);
+
     /* The 3D material sampler honors TEXTURE_FLAG_FILTER; the normalized
      * center coordinate bilinearly averages all four 2x2 texels. */
     for (size_t i = 0; i < 16 * 16; ++i) pixels[i] = 0xFF000000u;
