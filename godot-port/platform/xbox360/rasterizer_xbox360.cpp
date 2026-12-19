@@ -930,6 +930,7 @@ RID RasterizerStorageXbox360::render_target_get_texture(RID p_render_target) con
 
 uint32_t RasterizerStorageXbox360::render_target_get_depth_texture_id(RID p_render_target) const {
     (void)p_render_target;
+    report_unsupported_render_target_effect(UNSUPPORTED_RT_DEPTH_TEXTURE, "depth-texture export");
     return 0;
 }
 
@@ -939,6 +940,8 @@ void RasterizerStorageXbox360::render_target_set_external_texture(RID p_render_t
     ERR_FAIL_NULL(target);
     target->external_texture = p_texture_id;
     target->external_depth = p_depth_id;
+    if (p_texture_id || p_depth_id)
+        report_unsupported_render_target_effect(UNSUPPORTED_RT_EXTERNAL_TEXTURE, "external render-target textures");
 }
 
 void RasterizerStorageXbox360::render_target_set_flag(RID p_render_target,
@@ -975,22 +978,24 @@ void RasterizerStorageXbox360::render_target_clear_used(RID p_render_target) {
 
 void RasterizerStorageXbox360::render_target_set_msaa(RID p_render_target, VS::ViewportMSAA p_msaa) {
     (void)p_render_target;
-    (void)p_msaa;
+    if (p_msaa != VS::VIEWPORT_MSAA_DISABLED)
+        report_unsupported_render_target_effect(UNSUPPORTED_RT_MSAA, "multisample antialiasing");
 }
 
 void RasterizerStorageXbox360::render_target_set_use_fxaa(RID p_render_target, bool p_fxaa) {
     (void)p_render_target;
-    (void)p_fxaa;
+    if (p_fxaa) report_unsupported_render_target_effect(UNSUPPORTED_RT_FXAA, "FXAA");
 }
 
 void RasterizerStorageXbox360::render_target_set_use_debanding(RID p_render_target, bool p_debanding) {
     (void)p_render_target;
-    (void)p_debanding;
+    if (p_debanding) report_unsupported_render_target_effect(UNSUPPORTED_RT_DEBANDING, "debanding");
 }
 
 void RasterizerStorageXbox360::render_target_set_sharpen_intensity(RID p_render_target, float p_intensity) {
     (void)p_render_target;
-    (void)p_intensity;
+    if (p_intensity != 0.0f)
+        report_unsupported_render_target_effect(UNSUPPORTED_RT_SHARPEN, "render-target sharpening");
 }
 
 void RasterizerStorageXbox360::render_target_update_texture(RID p_render_target) {
@@ -1101,6 +1106,12 @@ void RasterizerStorageXbox360::shader_set_code(RID p_shader, const String &p_cod
 String RasterizerStorageXbox360::shader_get_code(RID p_shader) const {
     const ShaderData *shader = shader_owner.getornull(p_shader);
     return shader ? shader->code : String();
+}
+
+void RasterizerStorageXbox360::report_unsupported_render_target_effect(uint32_t p_flag, const char *p_name) const {
+    if (unsupported_render_target_effects_logged & p_flag) return;
+    unsupported_render_target_effects_logged |= p_flag;
+    xsdk_log_write("godot viewport: %s is unsupported by the CPU render-target path", p_name);
 }
 
 void RasterizerStorageXbox360::report_unsupported_texture_flags(uint32_t p_flags) {

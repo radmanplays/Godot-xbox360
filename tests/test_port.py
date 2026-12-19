@@ -1079,6 +1079,18 @@ NTSTATUS xsdk_audio_speakers(void) { return STATUS_SUCCESS; }
         self.assertIn("target->used = false", source)
 
 
+    def test_viewport_unsupported_flags_are_reported(self):
+        header = (PORT / "rasterizer_xbox360.h").read_text(encoding="utf-8")
+        renderer = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
+        for flag in (
+                "UNSUPPORTED_RT_MSAA", "UNSUPPORTED_RT_FXAA", "UNSUPPORTED_RT_DEBANDING",
+                "UNSUPPORTED_RT_SHARPEN", "UNSUPPORTED_RT_DEPTH_TEXTURE", "UNSUPPORTED_RT_EXTERNAL_TEXTURE"):
+            self.assertIn(flag, header)
+        self.assertIn("multisample antialiasing", renderer)
+        self.assertIn("depth-texture export", renderer)
+        self.assertIn("external render-target textures", renderer)
+        self.assertIn("report_unsupported_render_target_effect", renderer)
+
     def test_viewport_helpers(self):
         helper = PORT / "viewport_helpers.h"
         self.assertTrue(helper.is_file())

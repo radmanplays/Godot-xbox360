@@ -108,6 +108,15 @@ class RasterizerStorageXbox360 : public RasterizerStorageDummy {
     Vector<TextureRevision> texture_revisions;
     void bump_texture_revision(RID p_texture);
     uint32_t unsupported_texture_flags_logged = 0;
+    enum UnsupportedRenderTargetEffect {
+        UNSUPPORTED_RT_MSAA = 1u << 0,
+        UNSUPPORTED_RT_FXAA = 1u << 1,
+        UNSUPPORTED_RT_DEBANDING = 1u << 2,
+        UNSUPPORTED_RT_SHARPEN = 1u << 3,
+        UNSUPPORTED_RT_DEPTH_TEXTURE = 1u << 4,
+        UNSUPPORTED_RT_EXTERNAL_TEXTURE = 1u << 5
+    };
+    mutable uint32_t unsupported_render_target_effects_logged = 0;
     mutable RID_Owner<LightData> light_owner;
     mutable RID_Owner<ShaderData> shader_owner;
     mutable RID_Owner<MaterialData> material_owner;
@@ -121,6 +130,7 @@ public:
     virtual void shader_set_code(RID p_shader, const String &p_code);
     virtual String shader_get_code(RID p_shader) const;
     void report_unsupported_texture_flags(uint32_t p_flags);
+    void report_unsupported_render_target_effect(uint32_t p_flag, const char *p_name) const;
 
     virtual void texture_allocate(RID p_texture, int p_width, int p_height, int p_depth_3d,
             Image::Format p_format, VisualServer::TextureType p_type = VS::TEXTURE_TYPE_2D,
