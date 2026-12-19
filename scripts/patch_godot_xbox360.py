@@ -368,6 +368,35 @@ else:
         "\tpath = fix_path(p_path);\n",
         "\tpath = fix_path(p_path);\n#ifdef XBOX360_ENABLED\n\tif (!xbox360_fatx_path_supported(path.utf8().get_data())) {\n\t\tlast_error = ERR_FILE_BAD_PATH;\n\t\treturn last_error;\n\t}\n#endif\n"
     )
+    # xsdk may reject the complete resolved path even when every FATX
+    # component is valid. Preserve Godot's bad-path result for those resolver
+    # failures instead of collapsing them into the generic open error.
+    replace_once(
+        file_access,
+        """\t\tswitch (errno) {
+\t\t\tcase ENOENT: {
+\t\t\t\tlast_error = ERR_FILE_NOT_FOUND;
+\t\t\t} break;
+\t\t\tdefault: {
+\t\t\t\tlast_error = ERR_FILE_CANT_OPEN;
+\t\t\t} break;
+\t\t}""",
+        """\t\tswitch (errno) {
+\t\t\tcase ENOENT: {
+\t\t\t\tlast_error = ERR_FILE_NOT_FOUND;
+\t\t\t} break;
+#ifdef XBOX360_ENABLED
+\t\t\tcase ENAMETOOLONG:
+\t\t\tcase EILSEQ: {
+\t\t\t\tlast_error = ERR_FILE_BAD_PATH;
+\t\t\t} break;
+#endif
+\t\t\tdefault: {
+\t\t\t\tlast_error = ERR_FILE_CANT_OPEN;
+\t\t\t} break;
+\t\t}""",
+    )
+
     replace_once(
         file_access,
         """\tif (is_backup_save_enabled() && (p_mode_flags & WRITE) && !(p_mode_flags & READ)) {

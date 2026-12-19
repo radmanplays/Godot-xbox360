@@ -80,7 +80,18 @@ def write_mock_filesystem_sources(source):
         '#include "file_access_unix.h"\n'
         'Error FileAccessUnix::_open(const String &p_path, int p_mode_flags) {\n'
         '\tpath = fix_path(p_path);\n'
-        '\tif (is_backup_save_enabled() && (p_mode_flags & WRITE) && !(p_mode_flags & READ)) {\n'
+        '\tif (f == nullptr) {\\n'
+        '\\tswitch (errno) {\\n'
+        '\\t\\tcase ENOENT: {\\n'
+        '\\t\\t\\tlast_error = ERR_FILE_NOT_FOUND;\\n'
+        '\\t\\t} break;\\n'
+        '\\t\\tdefault: {\\n'
+        '\\t\\t\\tlast_error = ERR_FILE_CANT_OPEN;\\n'
+        '\\t\\t} break;\\n'
+        '\\t}\\n'
+        '\\treturn last_error;\\n'
+        '}\\n'
+        '\\tif (is_backup_save_enabled() && (p_mode_flags & WRITE) && !(p_mode_flags & READ)) {\n'
         '\t\tsave_path = path;\n'
         '\t\tpath = path + ".tmp";\n'
         '\t}\n'
@@ -520,6 +531,9 @@ class PortTests(unittest.TestCase):
             self.assertIn("xbox360_fatx_backup_path_fits(path.utf8().get_data())", file_access)
             self.assertIn("xbox360_fatx_path_supported(path.utf8().get_data())", file_access)
             self.assertIn("last_error = ERR_FILE_BAD_PATH;", file_access)
+            self.assertIn("case ENAMETOOLONG:", file_access)
+            self.assertIn("case EILSEQ:", file_access)
+            self.assertIn("#ifdef XBOX360_ENABLED\\n\\t\\t\\tcase ENAMETOOLONG:", file_access)
             self.assertIn("return last_error;", file_access)
             self.assertIn("writing directly.", file_access)
             dir_access = (source / "drivers/unix/dir_access_unix.cpp").read_text(encoding="utf-8")
