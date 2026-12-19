@@ -688,6 +688,7 @@ class PortTests(unittest.TestCase):
         header = (PORT / "rasterizer_xbox360.h").read_text(encoding="utf-8")
         self.assertIn("bool texture_repeat = false", renderer)
         self.assertIn("const bool repeat_uv = tile || texture_repeat", renderer)
+        self.assertIn("const bool use_mirrored_repeat = mirrored_repeat && !tile", renderer)
         self.assertEqual(renderer.count("packed_modulate, repeat_uv, filter, mirrored_repeat, clip_uv"), 2)
         self.assertIn("texture->filter, texture->repeat, texture->mirrored_repeat", renderer)
         self.assertIn("region ? fabsf(source.size.x) : fabsf(rect.size.x)", renderer)

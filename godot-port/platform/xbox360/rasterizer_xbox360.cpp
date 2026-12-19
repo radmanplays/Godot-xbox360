@@ -184,6 +184,7 @@ static void draw_textured_quad(Xbox360SoftwareCanvas &canvas, const Transform2D 
         v1 = v0 + xbox360_tiled_uv_extent(tile_source_height, image_height);
     }
     const bool repeat_uv = tile || texture_repeat;
+    const bool use_mirrored_repeat = mirrored_repeat && !tile;
     if (flip_h) { const float temp = u0; u0 = u1; u1 = temp; }
     if (flip_v) { const float temp = v0; v0 = v1; v1 = temp; }
 
@@ -224,9 +225,9 @@ static void draw_textured_quad(Xbox360SoftwareCanvas &canvas, const Transform2D 
     const Xbox360Point d = transform_point(transform, points[3]);
     const uint32_t packed_modulate = color_to_argb(modulate);
     canvas.fill_textured_triangle(a, b, c, uv0, uv1, uv2, rgba, image_width, image_height,
-            packed_modulate, repeat_uv, filter, mirrored_repeat, clip_uv, clip_min_u, clip_max_u, clip_min_v, clip_max_v);
+            packed_modulate, repeat_uv, filter, use_mirrored_repeat, clip_uv, clip_min_u, clip_max_u, clip_min_v, clip_max_v);
     canvas.fill_textured_triangle(a, c, d, uv0, uv2, uv3, rgba, image_width, image_height,
-            packed_modulate, repeat_uv, filter, mirrored_repeat, clip_uv, clip_min_u, clip_max_u, clip_min_v, clip_max_v);
+            packed_modulate, repeat_uv, filter, use_mirrored_repeat, clip_uv, clip_min_u, clip_max_u, clip_min_v, clip_max_v);
 }
 
 static void draw_nine_patch(Xbox360SoftwareCanvas &canvas, const Transform2D &transform,
