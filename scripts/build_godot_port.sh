@@ -59,4 +59,5 @@ fi
 python3 "$ROOT_DIR/scripts/write_build_manifest.py" \
   "$ROOT_DIR/godot-port/$XBOX360_XEX_NAME" "$GODOT_SOURCE" "$XSDK_ROOT" \
   "$GODOT_BUILD_TARGET" "$XBOX360_TITLE_ID" "$XBOX360_TITLE_NAME" "$XBOX360_TITLE_VERSION"
+python3 "$ROOT_DIR/scripts/verify_build_manifest.py" "$ROOT_DIR/godot-port/$XBOX360_XEX_NAME"
 echo "NOTICE: This build uses experimental CPU 2D and basic 3D renderers; Xenos-accelerated draws, advanced target flags, shader bodies and many CanvasItem/3D features are unsupported."
