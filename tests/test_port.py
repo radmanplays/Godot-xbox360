@@ -557,6 +557,18 @@ class PortTests(unittest.TestCase):
         self.assertIn("source_extent - destination_end_margin * scale_ratio", helper)
 
 
+    def test_canvas_renderer_reports_unsupported_lights_materials_and_effects(self):
+        renderer = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
+        header = (PORT / "rasterizer_xbox360.h").read_text(encoding="utf-8")
+        self.assertIn("if (p_light)", renderer)
+        self.assertIn("ci->material.is_valid() || ci->material_owner", renderer)
+        self.assertIn("normal_map.is_valid()", renderer)
+        self.assertIn("line->antialiased", renderer)
+        self.assertIn("polygon->bones.size() || polygon->weights.size()", renderer)
+        self.assertIn("log_canvas_unsupported_once", renderer)
+        self.assertIn("unsupported_canvas_lights_logged", header)
+
+
     def test_canvas_command_dispatch_covers_pinned_godot_enum(self):
         renderer = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
         header = (PORT / "rasterizer_xbox360.h").read_text(encoding="utf-8")

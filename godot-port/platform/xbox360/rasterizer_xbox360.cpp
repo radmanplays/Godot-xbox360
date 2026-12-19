@@ -33,6 +33,12 @@ static const uint32_t PRESENT_TIMEOUT_MS = 1000;
 static Mutex global_gpu_ready_mutex;
 static bool global_gpu_ready = false;
 
+static void log_canvas_unsupported_once(bool &p_logged, const char *p_feature) {
+    if (p_logged) return;
+    p_logged = true;
+    xsdk_log_write("godot canvas: unsupported feature: %s", p_feature);
+}
+
 static bool get_global_gpu_ready() {
     global_gpu_ready_mutex.lock();
     const bool ready = global_gpu_ready;
@@ -473,11 +479,16 @@ void RasterizerCanvasXbox360::canvas_render_items(Item *item, int p_z, const Col
         Light *p_light, const Transform2D &p_transform) {
     typedef Item::Command Command;
     (void)p_z;
-    (void)p_light;
     (void)p_transform;
+    if (p_light) {
+        log_canvas_unsupported_once(unsupported_canvas_lights_logged, "2D canvas lights");
+    }
 
     for (Item *ci = item; ci; ci = ci->next) {
         if (!ci->visible) continue;
+        if (ci->material.is_valid() || ci->material_owner) {
+            log_canvas_unsupported_once(unsupported_canvas_material_logged, "CanvasItem materials/shaders");
+        }
         const Color item_modulate = ci->final_modulate * p_modulate;
         if (item_modulate.a <= 0.001f) continue;
 
@@ -496,6 +507,7 @@ void RasterizerCanvasXbox360::canvas_render_items(Item *item, int p_z, const Col
             switch (base->type) {
                 case Command::TYPE_LINE: {
                     Item::CommandLine *line = static_cast<Item::CommandLine *>(base);
+                    if (line->antialiased) log_canvas_unsupported_once(unsupported_canvas_antialias_logged, "antialiased canvas lines");
                     const Xbox360Point from = transform_point(item_transform, line->from);
                     const Xbox360Point to = transform_point(item_transform, line->to);
                     const Color color = item_modulate * line->color;
@@ -505,6 +517,7 @@ void RasterizerCanvasXbox360::canvas_render_items(Item *item, int p_z, const Col
 
                 case Command::TYPE_RECT: {
                     Item::CommandRect *rect = static_cast<Item::CommandRect *>(base);
+                    if (rect->normal_map.is_valid()) log_canvas_unsupported_once(unsupported_canvas_normal_map_logged, "2D canvas normal maps");
                     const Color modulate = item_modulate * rect->modulate;
                     if (rect->texture.is_valid()) {
                         TextureCacheEntry *texture = get_texture_cache(rect->texture);
@@ -520,6 +533,7 @@ void RasterizerCanvasXbox360::canvas_render_items(Item *item, int p_z, const Col
 
                 case Command::TYPE_NINEPATCH: {
                     Item::CommandNinePatch *patch = static_cast<Item::CommandNinePatch *>(base);
+                    if (patch->normal_map.is_valid()) log_canvas_unsupported_once(unsupported_canvas_normal_map_logged, "2D canvas normal maps");
                     TextureCacheEntry *texture = patch->texture.is_valid() ?
                             get_texture_cache(patch->texture) : NULL;
                     if (texture) {
@@ -534,12 +548,14 @@ void RasterizerCanvasXbox360::canvas_render_items(Item *item, int p_z, const Col
 
                 case Command::TYPE_MESH: {
                     Item::CommandMesh *mesh = static_cast<Item::CommandMesh *>(base);
+                    if (mesh->normal_map.is_valid()) log_canvas_unsupported_once(unsupported_canvas_normal_map_logged, "2D canvas normal maps");
                     draw_mesh(mesh->mesh, item_transform * mesh->transform,
                             item_modulate * mesh->modulate, mesh->texture);
                 } break;
 
                 case Command::TYPE_MULTIMESH: {
                     Item::CommandMultiMesh *multimesh = static_cast<Item::CommandMultiMesh *>(base);
+                    if (multimesh->normal_map.is_valid()) log_canvas_unsupported_once(unsupported_canvas_normal_map_logged, "2D canvas normal maps");
                     draw_multimesh(multimesh->multimesh, item_transform, item_modulate, multimesh->texture);
                 } break;
 
@@ -551,6 +567,7 @@ void RasterizerCanvasXbox360::canvas_render_items(Item *item, int p_z, const Col
 
                 case Command::TYPE_POLYLINE: {
                     Item::CommandPolyLine *polyline = static_cast<Item::CommandPolyLine *>(base);
+                    if (polyline->antialiased) log_canvas_unsupported_once(unsupported_canvas_antialias_logged, "antialiased canvas polylines");
                     if (polyline->triangles.size() >= 3) {
                         /* CommandPolyLine::triangles is a triangle strip, not
                          * a triangle list. fill_triangle normalizes winding. */
@@ -585,6 +602,7 @@ void RasterizerCanvasXbox360::canvas_render_items(Item *item, int p_z, const Col
 
                 case Command::TYPE_PRIMITIVE: {
                     Item::CommandPrimitive *primitive = static_cast<Item::CommandPrimitive *>(base);
+                    if (primitive->normal_map.is_valid()) log_canvas_unsupported_once(unsupported_canvas_normal_map_logged, "2D canvas normal maps");
                     const int point_count = primitive->points.size();
                     if (point_count == 1) {
                         const Xbox360Point point = transform_point(item_transform, primitive->points[0]);
@@ -633,6 +651,9 @@ void RasterizerCanvasXbox360::canvas_render_items(Item *item, int p_z, const Col
 
                 case Command::TYPE_POLYGON: {
                     Item::CommandPolygon *polygon = static_cast<Item::CommandPolygon *>(base);
+                    if (polygon->normal_map.is_valid()) log_canvas_unsupported_once(unsupported_canvas_normal_map_logged, "2D canvas normal maps");
+                    if (polygon->antialiased) log_canvas_unsupported_once(unsupported_canvas_antialias_logged, "antialiased canvas polygons");
+                    if (polygon->bones.size() || polygon->weights.size()) log_canvas_unsupported_once(unsupported_canvas_skinning_logged, "2D canvas polygon skinning");
                     if (polygon->points.size() < 3) break;
                     TextureCacheEntry *texture = polygon->texture.is_valid() ? get_texture_cache(polygon->texture) : NULL;
                     PoolVector<uint8_t>::Read texture_pixels;
