@@ -666,6 +666,7 @@ NTSTATUS xsdk_audio_speakers(void) { return STATUS_SUCCESS; }
         self.assertIn("reflection probes and reflection atlases are unsupported", renderer)
         self.assertIn("sky environment rendering is unsupported", renderer)
         self.assertIn("environment_set_fog_depth", header)
+        self.assertIn("if (p_enable || p_transmit)", renderer)
         self.assertIn("environment_set_sky_custom_fov", header)
         self.assertIn("environment_set_sky_orientation", header)
         self.assertIn("p_orientation.is_equal_approx(Basis())", renderer)

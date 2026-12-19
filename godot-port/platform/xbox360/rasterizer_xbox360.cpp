@@ -1948,8 +1948,9 @@ void RasterizerSceneXbox360::environment_set_fog(RID p_env, bool p_enable, const
 
 void RasterizerSceneXbox360::environment_set_fog_depth(RID p_env, bool p_enable, float p_depth_begin,
         float p_depth_end, float p_depth_curve, bool p_transmit, float p_transmit_curve) {
-    (void)p_env; (void)p_enable; (void)p_depth_begin; (void)p_depth_end; (void)p_depth_curve;
-    (void)p_transmit; (void)p_transmit_curve;
+    (void)p_env; (void)p_depth_begin; (void)p_depth_end; (void)p_depth_curve; (void)p_transmit_curve;
+    if (p_enable || p_transmit)
+        report_unsupported_environment_effect(UNSUPPORTED_ENV_FOG, "fog and fog gradients");
 }
 
 void RasterizerSceneXbox360::environment_set_fog_height(RID p_env, bool p_enable, float p_min_height,
