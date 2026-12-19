@@ -1222,6 +1222,21 @@ NTSTATUS xsdk_audio_speakers(void) { return STATUS_SUCCESS; }
         self.assertNotIn("JOY_AXIS_6, JOY_AXIS_7", source)
         self.assertIn("XBOX360_CONTROLLER_DISCONNECTED", source)
         self.assertIn("XBOX360_CONTROLLER_CONNECTED", source)
+        for mapping in (
+                "{ INPUT_GAMEPAD_A, JOY_XBOX_A }",
+                "{ INPUT_GAMEPAD_B, JOY_XBOX_B }",
+                "{ INPUT_GAMEPAD_X, JOY_XBOX_X }",
+                "{ INPUT_GAMEPAD_Y, JOY_XBOX_Y }",
+                "{ INPUT_GAMEPAD_LEFT_SHOULDER, JOY_L }",
+                "{ INPUT_GAMEPAD_RIGHT_SHOULDER, JOY_R }",
+                "{ INPUT_GAMEPAD_GUIDE, JOY_GUIDE }",
+                "{ INPUT_GAMEPAD_DPAD_UP, JOY_DPAD_UP }",
+                "{ INPUT_GAMEPAD_DPAD_RIGHT, JOY_DPAD_RIGHT }"):
+            self.assertIn(mapping, source)
+        self.assertIn("XamInputGetState((uint32_t)device, 0, &state)", source)
+        self.assertIn("XamInputSetState((uint32_t)p_device, 0, &vibration)", source)
+        self.assertIn("input->stop_joy_vibration(p_device)", source)
+        self.assertIn("xbox360_axis_needs_event(last_axes[device][i], axes[i])", source)
 
 
     def test_os_data_config_and_cache_roots_use_title_user_storage(self):
