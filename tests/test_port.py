@@ -1217,6 +1217,7 @@ NTSTATUS xsdk_audio_speakers(void) { return STATUS_SUCCESS; }
         self.assertIn("xbox360_controller_connection_transition", helper)
         self.assertIn("xbox360_controller_connection_transition(controller_connected[device], state_available)", source)
         self.assertIn("xbox360_trigger_axis_index(0), xbox360_trigger_axis_index(1)", source)
+        self.assertIn("xbox360_vibration_expired(now, timestamp, duration)", source)
         self.assertIn("xbox360_trigger_axis_index(i - 4)", source)
         self.assertNotIn("JOY_AXIS_6, JOY_AXIS_7", source)
         self.assertIn("XBOX360_CONTROLLER_DISCONNECTED", source)

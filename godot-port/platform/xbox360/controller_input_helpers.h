@@ -23,6 +23,11 @@ static inline bool xbox360_button_transition(uint16_t previous, uint16_t current
     return true;
 }
 
+static inline bool xbox360_vibration_expired(uint64_t now_usec, uint64_t start_usec, float duration_seconds) {
+    if (!(duration_seconds > 0.0f) || now_usec < start_usec) return false;
+    return (double)(now_usec - start_usec) >= (double)duration_seconds * 1000000.0;
+}
+
 static inline int xbox360_trigger_axis_index(int trigger_index) {
     if (trigger_index == 0) return 4;
     if (trigger_index == 1) return 5;

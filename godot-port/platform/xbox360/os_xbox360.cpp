@@ -344,8 +344,7 @@ void OS_Xbox360::update_controller_vibration(int p_device) {
     const float duration = input->get_joy_vibration_duration(p_device);
     uint64_t timestamp = input->get_joy_vibration_timestamp(p_device);
     const uint64_t now = get_ticks_usec();
-    if (duration > 0.0f && now >= timestamp &&
-            (double)(now - timestamp) >= (double)duration * 1000000.0) {
+    if (xbox360_vibration_expired(now, timestamp, duration)) {
         input->stop_joy_vibration(p_device);
         strength = Vector2();
         timestamp = input->get_joy_vibration_timestamp(p_device);

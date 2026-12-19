@@ -56,6 +56,12 @@ int main() {
     assert(xbox360_stick_axis_to_godot(INT16_MAX, false) == 1.0f);
     assert(xbox360_stick_axis_to_godot(INT16_MIN, true) == 1.0f);
     assert(xbox360_stick_axis_to_godot(INT16_MAX, true) == -1.0f);
+    assert(!xbox360_vibration_expired(100, 100, 0.0f));
+    assert(!xbox360_vibration_expired(999999, 0, 1.0f));
+    assert(xbox360_vibration_expired(1000000, 0, 1.0f));
+    assert(xbox360_vibration_expired(1000001, 0, 1.0f));
+    assert(!xbox360_vibration_expired(100, 200, 0.1f));
+    assert(!xbox360_vibration_expired(1000000, 0, NAN));
     assert(xbox360_trigger_axis_index(0) == 4);
     assert(xbox360_trigger_axis_index(1) == 5);
     assert(xbox360_trigger_axis_index(2) == -1);
