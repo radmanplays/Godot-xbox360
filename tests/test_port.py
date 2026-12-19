@@ -1350,8 +1350,11 @@ static int append_names(char resolved[XSDK_PATH_BYTES], const char *path)\n{
             self.assertIn("FATX_MAX_COMPONENT_BYTES", patched)
             self.assertIn("return EILSEQ;", patched)
             self.assertIn("if (component_error) return component_error;", patched)
+            fixed_time_ns = 1_600_000_000_000_000_000
+            os.utime(path_file, ns=(fixed_time_ns, fixed_time_ns))
             subprocess.check_call(command)
             self.assertEqual(path_file.read_text(encoding="utf-8"), patched)
+            self.assertEqual(path_file.stat().st_mtime_ns, fixed_time_ns)
 
     def test_fatx_path_helpers(self):
         helper = PORT / "fatx_path_helpers.h"

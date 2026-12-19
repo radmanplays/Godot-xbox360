@@ -20,7 +20,8 @@ def patch_xsdk_paths(root):
     path_file = root / "src" / "path.c"
     if not path_file.is_file():
         raise RuntimeError("xsdk source file is missing: " + str(path_file))
-    text = path_file.read_text(encoding="utf-8")
+    original = path_file.read_text(encoding="utf-8")
+    text = original
     if "#include <errno.h>" not in text:
         raise RuntimeError("Pinned xsdk path resolver lacks errno definitions")
 
@@ -56,7 +57,8 @@ static int xbox360_fatx_component_error(const char *component, size_t length)
         text, old_branch, new_branch,
         "if (component_error) return component_error;",
     )
-    path_file.write_text(text, encoding="utf-8")
+    if text != original:
+        path_file.write_text(text, encoding="utf-8")
 
 
 def main():
