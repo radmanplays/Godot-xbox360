@@ -66,9 +66,9 @@ Status is based on the source currently in this branch. A checked item means the
 - [x] Implement the CanvasItem 2D Mesh triangle-list, triangle-strip and triangle-fan paths, including indexed/unindexed surfaces, per-vertex color/UV and mesh transform/modulation.
 - [x] Add CPU MultiMesh storage for 2D/3D transforms, float/8-bit colors and custom data, bulk updates, visible-instance limits and transformed AABB calculation; render visible 2D instances through CanvasItem MultiMesh commands.
 - [x] Honor `TEXTURE_FLAG_FILTER` with nearest/bilinear CPU sampling and `TEXTURE_FLAG_MIRRORED_REPEAT` with mirrored addressing in both 2D CanvasItem draws and 3D material albedo textures (including sorted transparent triangles); unsupported mipmap, anisotropic and sRGB conversion flags are reported.
-- [ ] Add particle rendering, MultiMesh physics interpolation, blend modes, mipmap selection, anisotropic filtering and sRGB-to-linear conversion.
+- [ ] Add particle rendering, MultiMesh physics interpolation, mipmap selection, anisotropic filtering and sRGB-to-linear conversion. CanvasItemMaterial blend-mode dispatch (mix/add/sub/mul/premultiplied-alpha/disabled) is implemented in the CPU path; shader pixel programs and custom material parameters remain unsupported.
 - [x] Explicitly dispatch all 12 pinned Godot 3.5.3 CanvasItem command types; report unsupported particles and unknown future enum values once rather than silently ignoring them.
-- [ ] Implement CanvasItem material/shader handling, blend modes and particle rendering. Unsupported CanvasItem materials, lights, normal maps, antialiasing and polygon skinning are currently logged; modulation, nine-patches, mesh and MultiMesh paths are implemented with documented CPU limitations.
+- [ ] Implement CanvasItem shader execution and particle rendering. CanvasItemMaterial blend-mode metadata is dispatched; custom shader pixels/parameters, Canvas lights, normal maps, antialiasing and polygon skinning remain unsupported and are reported.
 - [x] Add independent software Viewport color/depth storage, target switching, resize, clear/update support, backing ViewportTextures, transparent/vertical-flip flags, screen compositing and sampled-use tracking.
 - [ ] Complete external XR surfaces, depth texture export, full render-target flag behavior and MSAA/FXAA.
 - [ ] Expand font, text, clipping and transform behavior to cover the common Godot 3.5 UI/control use cases.
@@ -117,7 +117,7 @@ Continue this stage alongside later integration only after the active engine-ser
 
 - [x] Add host regression tests for platform helpers, software raster primitives, audio conversion and sidecar path handling.
 - [x] Add host validation and PowerPC build workflows.
-- [ ] Build a feature-compatibility matrix mapping Godot 3.5 classes/properties to implemented, partial and unsupported behavior.
+- [x] Build a feature-compatibility matrix mapping Godot 3.5 classes/properties to implemented, partial and unsupported behavior in FEATURES.md; keep its entries synchronized with source and tests.
 - [ ] Add CI checks for formatting, patch idempotence, clean installation, source revision pinning and generated-file cleanliness.
 - [ ] Add headless project-import/export fixtures for 2D, basic 3D, audio, input mappings, resource loading and script modes.
 - [ ] Add host-side performance/memory regression benchmarks for the CPU rasterizers and texture caches.

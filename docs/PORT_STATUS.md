@@ -42,6 +42,13 @@ Host tests cover Q31/channel mapping and wait-state classification. The pinned-x
 
 ## Renderer feature slice
 
+### CanvasItem blend-mode dispatch
+
+The CPU CanvasItem renderer resolves the effective material owner and parses the shader render-mode statement only for canvas_item shaders. It dispatches the six pinned Godot blend choices: mix, add, subtract, multiply, premultiplied alpha and disabled. The software canvas applies each mode to its current color buffer. Transparent render targets carry their transparency flag into the blend path; disabled blending on an opaque target falls back to mix, matching the pinned GLES3 state selection. Unknown shader types and absent/unknown render-mode tokens default to mix. Host fixtures cover parser token boundaries/comments and pixel results for the modes and transparent-target alpha behavior.
+
+This does not execute CanvasItem shader programs or evaluate custom material parameters. Canvas lights, particles, screen-copy effects, normal maps, antialiasing and polygon skinning remain unsupported and are diagnosed separately.
+
+
 Implemented in source:
 
 - Solid rectangles transformed by item transforms.
