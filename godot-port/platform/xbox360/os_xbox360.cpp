@@ -139,6 +139,7 @@ OS_Xbox360::OS_Xbox360() {
     force_quit = false;
     for (int device = 0; device < 4; ++device) {
         controller_connected[device] = false;
+        controller_last_error[device] = 0;
         last_buttons[device] = 0;
         last_vibration_timestamp[device] = 0;
         last_vibration_left[device] = 0;
@@ -374,18 +375,30 @@ void OS_Xbox360::poll_controller() {
         INPUT_STATE state;
         memset(&state, 0, sizeof(state));
         const uint32_t result = XamInputGetState((uint32_t)device, 0, &state);
-        const bool state_available = result == ERROR_SUCCESS;
-        const Xbox360ControllerConnectionTransition connection =
-                xbox360_controller_connection_transition(controller_connected[device], state_available);
-        if (!state_available) {
-            if (connection == XBOX360_CONTROLLER_DISCONNECTED) {
+        const Xbox360ControllerPollAction poll_action = xbox360_controller_poll_action(
+                result, ERROR_SUCCESS, ERROR_DEVICE_NOT_CONNECTED);
+        if (poll_action == XBOX360_CONTROLLER_POLL_DISCONNECTED) {
+            if (controller_connected[device]) {
                 release_controller_state(device);
                 input->joy_connection_changed(device, false, "Xbox 360 Controller", "xbox360-xsdk");
                 controller_connected[device] = false;
             }
+            controller_last_error[device] = ERROR_SUCCESS;
             continue;
         }
-
+        if (poll_action == XBOX360_CONTROLLER_POLL_RETRY) {
+            /* Only ERROR_DEVICE_NOT_CONNECTED is a disconnect. A transient
+             * XAM failure must not synthesize button releases or lose the pad. */
+            if (controller_last_error[device] != result) {
+                xsdk_log_write("godot input: XamInputGetState(%d) failed: 0x%08X; retaining controller state",
+                        device, result);
+                controller_last_error[device] = result;
+            }
+            continue;
+        }
+        controller_last_error[device] = ERROR_SUCCESS;
+        const Xbox360ControllerConnectionTransition connection =
+                xbox360_controller_connection_transition(controller_connected[device], true);
         if (connection == XBOX360_CONTROLLER_CONNECTED) {
             input->joy_connection_changed(device, true, "Xbox 360 Controller", "xbox360-xsdk");
             controller_connected[device] = true;

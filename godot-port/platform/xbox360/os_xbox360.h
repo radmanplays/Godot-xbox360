@@ -29,6 +29,7 @@ class OS_Xbox360 : public OS_Unix {
 
     bool force_quit;
     bool controller_connected[4];
+    uint32_t controller_last_error[4];
     uint16_t last_buttons[4];
     float last_axes[4][6];
     uint64_t last_vibration_timestamp[4];

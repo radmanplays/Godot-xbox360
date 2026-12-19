@@ -34,6 +34,19 @@ static inline int xbox360_trigger_axis_index(int trigger_index) {
     return -1;
 }
 
+enum Xbox360ControllerPollAction {
+    XBOX360_CONTROLLER_POLL_STATE,
+    XBOX360_CONTROLLER_POLL_DISCONNECTED,
+    XBOX360_CONTROLLER_POLL_RETRY
+};
+
+static inline Xbox360ControllerPollAction xbox360_controller_poll_action(
+        uint32_t result, uint32_t success_code, uint32_t disconnected_code) {
+    if (result == success_code) return XBOX360_CONTROLLER_POLL_STATE;
+    if (result == disconnected_code) return XBOX360_CONTROLLER_POLL_DISCONNECTED;
+    return XBOX360_CONTROLLER_POLL_RETRY;
+}
+
 enum Xbox360ControllerConnectionTransition {
     XBOX360_CONTROLLER_CONNECTION_UNCHANGED,
     XBOX360_CONTROLLER_CONNECTED,
