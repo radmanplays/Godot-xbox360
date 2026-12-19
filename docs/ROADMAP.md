@@ -25,7 +25,7 @@ Status is based on the source currently in this branch. A checked item means the
 - [x] Derive the sidecar PCK filename from the loaded XEX path.
 - [x] Add an XAM per-title content-save mount and map `user://` to `save:/` when mounted; flush and unmount during OS core finalization. Explicitly map mount failure to `game:/` instead of Godot's base `.` working-directory fallback; host root-selection test is present.
 - [x] Host-test XAM save wait transitions: start on `ERROR_IO_PENDING`, retry only `ERROR_IO_INCOMPLETE`, and return terminal success/failure statuses without another wait.
-- [x] Route Godot's global data/config/cache directory APIs to the same title-scoped user-data root instead of inheriting the base `.` directory. The latest observed PowerPC run failed during the debug template build at commit `56f7352b138a7261467a368633ee00e0d45770ee`; the two subsequent header/test commits are not yet cross-build-validated. Actual XAM save read-back is not host-validated.
+- [x] Route Godot's global data/config/cache directory APIs to the same title-scoped user-data root instead of inheriting the base `.` directory. Actual XAM save read-back still requires console validation.
 - [x] Audit xsdk path normalization and FATX constraints against the pinned source: slash/backslash and drive roots, dot/dot-dot normalization, 549-byte resolved-path buffer and 42-character filename-component limit.
 - [x] Keep Godot's optional `.tmp` backup-save suffix within FATX's 42-character component limit; longer valid final names use direct writes, without backup-save atomicity.
 - [x] Explicitly reject POSIX symlink creation on FATX and report XAM save unmount errors using both close and flush statuses.
@@ -34,7 +34,7 @@ Status is based on the source currently in this branch. A checked item means the
 - [x] Validate drive-qualified prefixes in xsdk's separate resolver branch and filter unsupported ANSI directory-entry names before Godot's UTF-8 decoder; host helper and installer regressions cover the ASCII/42-byte boundary.
 - [x] Match case-insensitive FATX root lookup in Godot's `DirAccessUnix` containment and `get_current_dir()` logic; normalize slash/backslash separators (including the stripped virtual-root suffix) and cover with host helper/installer regressions.
 - [ ] Complete remaining FATX path/resource and save semantics: audit operation coverage for `res://`, `user://` and `game:`, and verify source-visible save-package lifetime/error behavior. Metadata, no-symlink semantics, case-insensitive root matching and component/ANSI limits are now explicitly handled or documented; host logic checks do not claim kernel runtime validation.
-- [ ] Give each exported project a unique XEX title ID so XAM content saves are isolated; the current template default ID is shared and the editor exporter does not yet set project-specific IDs.
+- [ ] Give each exported project a unique XEX title ID so XAM content saves are isolated. **BLOCKED by the ELF/template boundary above:** the editor exporter only copies a prebuilt XEX and cannot change its title identity. Build-specific IDs are configurable and now validated.
 - [x] Poll all four XAM controller slots, track connection state per device, release stale input only on `ERROR_DEVICE_NOT_CONNECTED`, preserve state on transient XAM errors, and map Godot vibration strength/duration to XAM motor output (host tests cover poll classification, axis/trigger endpoints, motor conversion and connection transitions).
 - [x] Match Godot 3.5.3 Windows XInput stick/trigger center thresholds, signed normalization and Y inversion; InputMap owns action-level deadzones. Host tests cover button press/release edges, axis change detection, stick/trigger endpoints and four-slot connection transitions.
 - [x] Make audio-driver initialization idempotently finish any previous worker/device state before reinitializing; collect xsdk played/silent/queue-wait statistics and count frame timeouts/errors at shutdown.
@@ -106,9 +106,9 @@ These tasks remain in the PR but should not displace engine-service or renderer 
 - [ ] Finish the editor CI smoke test: correct the output binary path and verify both debug/release exports using mock XEX templates plus generated PCK files.
 - [ ] Verify preset persistence, include/exclude filters, script export modes and custom template selection in automated project fixtures.
 - [x] Parameterize the runtime build script and SCons packaging target for distinct debug/release XEX filenames; add CI steps to build and upload both named templates (the new workflow run must still pass before the artifacts are considered validated).
-- [ ] Validate both template artifacts and their title metadata in a successful CI run.
+- [ ] Independently build both debug and release templates with the pinned local toolchain and inspect their title metadata; this requires xsdk and the PowerPC compiler.
 - [ ] Add a no-`.tpz` custom editor bundle that includes/configures the matching templates; keep a `.tpz` as an optional convenience package only.
-- [ ] Wire export-preset title metadata into the XEX packaging step, with validated title ID/name/version fields.
+- [ ] Wire export-preset title metadata into XEX packaging. **BLOCKED:** the pinned xsdk elf2xex.py embeds metadata during ELF-to-XEX conversion, while EditorExportPlatformPC exports from a prebuilt XEX template and has no linked ELF to pass back to elf2xex. Build-time title ID/name/version inputs are now validated; per-preset assignment needs an export architecture that builds/repackages an ELF for the selected preset.
 - [ ] Add CI artifact manifests, checksums and a release packaging script for the editor plus templates.
 
 ## Stage 5 — deferred: compatibility, diagnostics and maintainability

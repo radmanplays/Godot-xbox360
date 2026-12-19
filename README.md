@@ -38,7 +38,7 @@ FATX root-prefix comparisons in Godot's Unix directory layer are case-insensitiv
 
 When XAM successfully mounts the per-title content package, Godot's `user://` root is `save:/` and is flushed/unmounted during OS core finalization. If mounting fails, the root is explicitly `game:/` (the title-content drive); this fallback is not guaranteed to persist user data. The selection is covered by a host-side helper test. Host tests and a PowerPC cross-build do not validate actual XAM save read-back.
 
-The pinned xsdk path layer accepts slash/backslash and drive-qualified paths, but FATX limits filename components to 42 characters and has no symbolic links. Godot's optional `.tmp` backup-save suffix is skipped when it would exceed the FATX limit; those longer valid filenames are written directly and do not get the temp-file atomicity guarantee. Open-file rename/removal may fail with `EBUSY`, permission bits are not full POSIX permissions, and file times have two-second granularity. The XAM save package is keyed by the XEX title ID; the template's current default is `0x474F4432`, so projects need distinct title IDs for isolated save data. Set `XBOX360_TITLE_ID` when building a project-specific template; the native exporter does not yet assign project-specific IDs.
+The pinned xsdk path layer accepts slash/backslash and drive-qualified paths, but FATX limits filename components to 42 characters and has no symbolic links. Godot's optional `.tmp` backup-save suffix is skipped when it would exceed the FATX limit; those longer valid filenames are written directly and do not get the temp-file atomicity guarantee. Open-file rename/removal may fail with `EBUSY`, permission bits are not full POSIX permissions, and file times have two-second granularity. The XAM save package is keyed by the XEX title ID; the template default is `0x474F4432`, so independently saved titles need distinct IDs. Set `XBOX360_TITLE_ID`, `XBOX360_TITLE_NAME` and `XBOX360_TITLE_VERSION` when building each project-specific XEX template. The build script validates the 8-digit hexadecimal ID and the version component widths used by the pinned xsdk packer. The native editor exporter copies an already-built XEX and cannot assign project-specific metadata at export time.
 
 ## XAM dialogs
 
@@ -116,7 +116,7 @@ export XSDK_TOOLCHAIN="$HOME/xsdk-gcc"
 JOBS=4 bash scripts/build_godot_port.sh
 ```
 
-The output is `godot-3.5.3/bin/godot_xbox360.xex`. The pinned PowerPC build has completed successfully in GitHub Actions, including engine linking and `elf2xex.py` packaging. The overlay also includes a native editor exporter that Godot 3.5.3's SCons editor build automatically discovers and registers. The host editor build has compiled both `platform/xbox360/export/export.cpp` and the generated exporter registration source. The corrected CI workflow verifies the editor binary and runs an end-to-end export smoke test using mock XEX templates; a successful CI result is still required before treating the editor export workflow as complete.
+The output is `godot-3.5.3/bin/godot_xbox360.xex`. The overlay includes a native editor exporter that the Godot 3.5.3 SCons editor build discovers and registers. It uses Godot's PC resource export pipeline to place a sidecar PCK beside the selected XEX template. The current branch still requires a host-editor build and a reproducible editor export smoke test before the editor workflow can be marked verified.
 
 The XEX title metadata can be set for each build through environment variables. `XBOX360_TITLE_ID` defaults to `474F4432`, `XBOX360_TITLE_NAME` to `Godot Xbox 360`, and `XBOX360_TITLE_VERSION` to `0.1.0.0`. For example:
 
@@ -168,11 +168,11 @@ The xsdk audio adapter targets 48 kHz and uses the SDK's stereo/surround speaker
 bash scripts/run_host_tests.sh
 ```
 
-These are host-side structural/unit checks. They validate 2D/3D geometry helpers, front-buffer byte conversion, audio conversion, SDK-target detection, source wiring and the automated PCK/XEX packaging contract. GitHub Actions runs this suite on pushes and pull requests. A separate PowerPC workflow builds pinned xsdk and Godot 3.5.3 sources and uploads the generated XEX if compilation succeeds. A successful cross-build still does not replace an emulator or physical-console test. `tests/bench_software_3d.cpp` measures only the standalone CPU rasterizer on the host and is not a console-performance result.
+Run `bash scripts/run_host_tests.sh` from the repository root. The host suite checks source and installer invariants and compiles portable C++ helper fixtures, including software rasterization, audio conversion, filesystem paths, timing, input and XEX title metadata validation. It does not compile the complete Godot overlay against the PowerPC SDK, build an XEX, exercise the host editor exporter or validate Xbox hardware behavior. `tests/bench_software_3d.cpp` measures only the standalone CPU rasterizer on the host and is not a console-performance result.
 
 ## Cross-build automation
 
-The **Xbox 360 PowerPC build** GitHub Actions workflow pins xsdk to `9e6de98f6b5d737bce0fecd2864edae94bdd2637` and Godot 3.5.3 to `6c814135b69d4e703956bacc2073b4b179ff5a00`, builds the cross-toolchain and xsdk runtime, installs this overlay and links/packages the engine XEX. The 18 December 2026 run succeeded and uploaded artifact `godot-xbox360-xex` (artifact ID `17214008079`, 13,137,471-byte ZIP; expires 25 December 2026). Download it from [the successful workflow run](https://github.com/radmanplays/Godot-xbox360/actions/runs/50269430528). The workflow does not launch a console or assert graphics/audio behavior.
+Use `scripts/build_godot_port.sh` with the pinned Godot source, xsdk checkout and `powerpc-xsdk-elf` toolchain described above. The script rebuilds the patched xsdk archive, validates the compiler target and build metadata, runs SCons and checks that the requested XEX artifact exists. It can optionally package a PCK alongside the XEX. This procedure is independent of host regression tests; an XEX build does not replace emulator or physical-console runtime validation.
 
 ## Upstream references
 

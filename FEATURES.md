@@ -36,7 +36,8 @@ Status meanings:
 | 3D | PBR, shadows, reflection/GI, sky/fog and post-processing | BLOCKED | No implemented CPU or Xenos pass; requests are diagnosed |
 | Rendering | Xenos GPU-accelerated backend and shader compiler | NOT STARTED | Requires GPU resource/fence/cache lifecycle, a shader-subset probe and staged Canvas/3D backend |
 | Export | Native Xbox 360 editor preset, 32-bit target and sidecar PCK contract | IMPLEMENTED | export/export.cpp; pinned host-editor export smoke test not executed |
-| Export | Per-project title metadata and save namespace assignment | NOT STARTED | XEX metadata is build-time; editor exporter does not set unique per-project title IDs |
+| Export | Build-time XEX title ID/name/version metadata | IMPLEMENTED | SCsub and build_godot_port.sh validate and pass the pinned xsdk elf2xex inputs; host validation tests added, not run here |
+| Export | Per-preset title ID/name/version and isolated save namespace | BLOCKED | elf2xex embeds metadata while converting the linked ELF to XEX; the editor exporter only copies a prebuilt XEX template and has no ELF to repackage |
 | Export | Editor/template distribution bundle, manifests and checksums | NOT STARTED | Not implemented |
 | Validation | Host static/source fixtures and portable C++ helper tests | IMPLEMENTED | run_host_tests.sh and tests; current run not executed in this session |
 | Validation | Current-head PowerPC compile/link/XEX and editor export | IN PROGRESS | Requires pinned xsdk compiler plus host editor; no target build claimed here |
