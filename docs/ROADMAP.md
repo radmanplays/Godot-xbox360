@@ -57,9 +57,9 @@ Status is based on the source currently in this branch. A checked item means the
 - [x] Implement the CanvasItem 2D Mesh triangle-list, triangle-strip and triangle-fan paths, including indexed/unindexed surfaces, per-vertex color/UV and mesh transform/modulation.
 - [x] Add CPU MultiMesh storage for 2D/3D transforms, float/8-bit colors and custom data, bulk updates, visible-instance limits and transformed AABB calculation; render visible 2D instances through CanvasItem MultiMesh commands.
 - [x] Honor `TEXTURE_FLAG_FILTER` with bilinear CPU sampling in both 2D CanvasItem draws and 3D material albedo textures (including sorted transparent triangles); textured CanvasItem quads pass the filter setting to both constituent triangles.
-- [ ] Add MultiMesh physics interpolation and remaining CanvasItem commands, plus blend modes, mipmapping, anisotropic filtering and mirrored-repeat semantics.
-- [x] Log each unsupported CanvasItem command type once from the renderer default path so unsupported operations are observable rather than silently ignored.
-- [ ] Add CanvasItem material/shader handling or clearly reject unsupported shader materials; cover modulation, blend modes, nine-patches, mesh/multimesh and particle commands.
+- [ ] Add particle rendering, MultiMesh physics interpolation, blend modes, mipmapping, anisotropic filtering and mirrored-repeat semantics.
+- [x] Explicitly dispatch all 12 pinned Godot 3.5.3 CanvasItem command types; report unsupported particles and unknown future enum values once rather than silently ignoring them.
+- [ ] Implement CanvasItem material/shader handling, blend modes and particle rendering. Unsupported CanvasItem materials, lights, normal maps, antialiasing and polygon skinning are currently logged; modulation, nine-patches, mesh and MultiMesh paths are implemented with documented CPU limitations.
 - [x] Add independent software Viewport color/depth storage, target switching, resize, clear/update support, backing ViewportTextures, transparent/vertical-flip flags, screen compositing and sampled-use tracking.
 - [ ] Complete external XR surfaces, depth texture export, full render-target flag behavior and MSAA/FXAA.
 - [ ] Expand font, text, clipping and transform behavior to cover the common Godot 3.5 UI/control use cases.

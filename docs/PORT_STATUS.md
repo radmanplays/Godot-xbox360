@@ -42,14 +42,14 @@ Implemented in source:
 - Lines and filled circles.
 - Godot-triangulated polygons and indexed or sequential triangle-array commands, plus triangle-strip polyline fills.
 - Per-vertex colour interpolation for supported triangle commands and gradient line segments.
-- Textured rectangles (including `CANVAS_RECT_CLIP_UV` source-region clamping), nine-patches (stretch/tile/tile-fit per axis, optional center omission) and textured primitive/polygon triangles using CPU nearest or bilinear sampling according to `TEXTURE_FLAG_FILTER`, including basic region, flip and tiled-rectangle flags. Both triangles of a textured CanvasItem quad now receive the same sampler filter setting.
+- Textured rectangles (including per-fragment `CANVAS_RECT_CLIP_UV` source-region clamping), nine-patches (Godot's default scaling mode plus fixed mode, stretch/tile/tile-fit per axis, optional center omission) and textured primitive/polygon triangles using CPU nearest or bilinear sampling according to `TEXTURE_FLAG_FILTER`, including region, flip, transpose, tile and texture-repeat flags. Both triangles of a textured CanvasItem quad receive identical filter, repeat and clip settings.
 - Image-backed public texture dimensions for 2D texture resources, despite reusing Godot's dummy storage implementation for the underlying CPU image retention.
 - Basic clip rectangles and straight-alpha source-over blending.
 - Unindexed triangle-array commands consume sequential vertex triples; Godot-triangulated polygons consume their index list.
 - xsdk GPU/display ownership and front-buffer presentation.
 
 
-Unsupported CanvasItem command types that reach the renderer default branch are now logged once per command type. This makes unsupported commands observable but does not add support for them; CanvasItem particles, material shaders and non-source-over blend modes remain unsupported.
+All 12 pinned Godot 3.5.3 CanvasItem command enum values have explicit dispatch cases. `TYPE_PARTICLES` is explicitly unsupported; unknown future enum values are caught by the default branch. Unsupported command types are logged once per renderer instance. Canvas lights, CanvasItem materials/shaders, normal maps, antialiased edges and polygon skinning are also logged when encountered; these diagnostics do not implement those features.
 ### Basic 3D scene rendering implemented in source
 
 - A custom `RasterizerSceneXbox360` is wired into Godot's `Rasterizer::get_scene()` path; 3D is enabled in the platform feature profile.
@@ -74,7 +74,7 @@ Unsupported CanvasItem command types that reach the renderer default branch are 
 - Exact transparent-object sorting for intersecting/cyclic geometry, per-object sorting semantics, and alpha-scissor modes. The current back-to-front average-depth triangle sort is only an approximation.
 - Advanced render-target behavior remains unsupported: external XR textures, depth texture export, MSAA/FXAA/debanding/sharpening and some update/flag semantics. Independent software color/depth targets, backing ViewportTextures, on-demand-use tracking and screen compositing are implemented in source.
 - High polygon throughput and hardware performance profiling; the CPU path is intended for simple scenes and bring-up only. Vertex transforms are cached per used vertex and converted textures are cached with a memory budget, but there are no Xbox 360 frame-time measurements.
-- CanvasItem 2D Mesh and MultiMesh triangle surfaces/instances now render from CPU storage, including visible-instance limits, instance transforms and colors. CanvasItem particles, material shaders, advanced blend modes, screen-copy effects, all texture flags and all filter modes remain unsupported.
+- CanvasItem 2D Mesh and MultiMesh triangle surfaces/instances now render from CPU storage, including visible-instance limits, instance transforms and colors. CanvasItem particles, material shaders, advanced blend modes, screen-copy effects, mipmapping, anisotropic filtering and mirrored-repeat semantics remain unsupported. Region, flip, transpose, clip-UV, tile, repeat, nearest and bilinear paths are implemented.
 - Arbitrary polygon triangulation inside this renderer, per-vertex colour interpolation on every CanvasItem command, and every texture sampling/wrap/filter mode.
 - Host-editor build and end-to-end validation of the new native Xbox 360 `EditorExportPlatform`; its source is now present and auto-discovered by Godot's SCons exporter scan.
 
