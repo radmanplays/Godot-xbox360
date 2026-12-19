@@ -41,6 +41,21 @@ class OS_Xbox360 : public OS_Unix {
     mutable uint64_t gpu_ticks_offset_usec;
     mutable uint64_t gpu_ticks_last_usec;
 
+    XAM_OVERLAPPED xam_dialog_overlapped;
+    bool xam_dialog_active;
+    bool xam_dialog_is_keyboard;
+    bool xam_dialog_has_callback;
+    uint32_t xam_dialog_pressed;
+    ObjectID xam_dialog_object;
+    StringName xam_dialog_callback;
+    String xam_dialog_keyboard_fallback;
+    Vector<uint16_t> xam_dialog_title;
+    Vector<uint16_t> xam_dialog_description;
+    Vector<uint16_t> xam_dialog_default_text;
+    Vector<uint16_t> xam_dialog_keyboard_text;
+    Vector<Vector<uint16_t> > xam_dialog_buttons;
+    Vector<const uint16_t *> xam_dialog_button_ptrs;
+
     bool mount_user_data();
     void unmount_user_data();
     void poll_controller();
