@@ -5,9 +5,9 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-/* Preserve the full stick range. Godot's InputMap action deadzone is the
- * user-configurable filtering layer, so the platform does not impose a
- * controller-specific radial deadzone that would also alter raw axis reads. */
+/* The axis converter applies Godot 3.5.3's Windows XInput 10-count center
+ * threshold. This helper only detects changed normalized values; InputMap
+ * remains responsible for action-level deadzones. */
 static inline bool xbox360_axis_needs_event(float previous, float current) {
     if (!(previous == previous) || !(current == current)) return false;
     /* XInput's packet number already gates hardware changes; compare the
