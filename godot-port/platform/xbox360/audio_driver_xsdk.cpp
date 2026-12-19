@@ -16,6 +16,14 @@
 
 #include <string.h>
 
+static void close_audio_checked(const char *p_reason) {
+    const NTSTATUS status = xsdk_audio_close();
+    if (status != STATUS_SUCCESS) {
+        xsdk_log_write("godot audio: xsdk_audio_close during %s failed: 0x%08X",
+                p_reason, (unsigned)status);
+    }
+}
+
 AudioDriverXsdk::AudioDriverXsdk() {
     samples = nullptr;
     channels = 2;
@@ -43,6 +51,7 @@ Error AudioDriverXsdk::init() {
 
     const NTSTATUS status = xsdk_audio_open(XSDK_AUDIO_FRAMES_AHEAD_DEFAULT);
     if (!NT_SUCCESS(status)) {
+        xsdk_log_write("godot audio: xsdk_audio_open failed: 0x%08X", (unsigned)status);
         return ERR_UNAVAILABLE;
     }
     audio_opened = true;
@@ -66,14 +75,14 @@ Error AudioDriverXsdk::init() {
 
     samples = memnew_arr(int32_t, XSDK_AUDIO_FRAME_SAMPLES * channels);
     if (!samples) {
-        xsdk_audio_close();
+        close_audio_checked("sample allocation failure");
         audio_opened = false;
         return ERR_OUT_OF_MEMORY;
     }
     memset(samples, 0, sizeof(int32_t) * XSDK_AUDIO_FRAME_SAMPLES * channels);
     thread.start(AudioDriverXsdk::thread_func, this);
     if (!thread.is_started()) {
-        xsdk_audio_close();
+        close_audio_checked("worker creation failure");
         audio_opened = false;
         memdelete_arr(samples);
         samples = nullptr;
@@ -151,11 +160,8 @@ void AudioDriverXsdk::finish() {
     exit_thread.set();
     const bool close_audio = audio_opened;
     if (close_audio) {
-        const NTSTATUS close_status = xsdk_audio_close();
+        close_audio_checked("driver finish");
         audio_opened = false;
-        if (close_status != STATUS_SUCCESS) {
-            xsdk_log_write("godot audio: xsdk_audio_close failed: 0x%08X", (unsigned)close_status);
-        }
     }
     if (thread_started) {
         thread.wait_to_finish();

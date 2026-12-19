@@ -599,6 +599,19 @@ class PortTests(unittest.TestCase):
         self.assertNotIn("clear_depth()", begin_frame)
 
 
+    def test_audio_driver_reports_open_and_cleanup_failures(self):
+        source = (PORT / "audio_driver_xsdk.cpp").read_text(encoding="utf-8")
+        self.assertIn("xsdk_audio_open failed: 0x%08X", source)
+        self.assertIn("close_audio_checked(\"sample allocation failure\")", source)
+        self.assertIn("close_audio_checked(\"worker creation failure\")", source)
+        self.assertIn("close_audio_checked(\"driver finish\")", source)
+        helper = source.split("static void close_audio_checked(", 1)[1].split(
+            "AudioDriverXsdk::AudioDriverXsdk()", 1)[0]
+        self.assertIn("xsdk_audio_close()", helper)
+        self.assertIn("p_reason", helper)
+        self.assertIn("STATUS_SUCCESS", helper)
+
+
     def test_xsdk_audio_callback_patcher_is_idempotent(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
