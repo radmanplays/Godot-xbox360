@@ -109,7 +109,7 @@ def write_mock_filesystem_sources(source):
         '\tString base = _get_root_path();\n'
         '\tif (base != "") {\n'
         '\t\tString bd = current_dir.replace_first(base, "");\n'
-        '\t\tif (bd.begins_with("/")) {\n'
+        '\t\tif (bd.begins_with("/") || bd.begins_with("\\")) {\n'
         '\t\t\treturn _get_root_string() + bd.substr(1, bd.length());\n'
         '\t\t} else {\n'
         '\t\t\treturn _get_root_string() + bd;\n'
@@ -574,6 +574,7 @@ class PortTests(unittest.TestCase):
             self.assertIn("xbox360_fatx_path_prefix_case_insensitive(try_dir.utf8().get_data(), base.utf8().get_data())", dir_access)
             self.assertIn("xbox360_fatx_path_prefix_case_insensitive(new_dir.utf8().get_data(), base.utf8().get_data())", dir_access)
             self.assertIn("bd = current_dir.substr(base.length());", dir_access)
+            self.assertIn('bd.begins_with("/") || bd.begins_with("\\\\")', dir_access)
             self.assertIn("xbox360_fatx_component_supported(entry->d_name)", dir_access)
             self.assertIn("skipped a directory entry outside the supported FATX ANSI filename subset", dir_access)
             self.assertIn("if (entry == nullptr)", dir_access)
@@ -1785,8 +1786,6 @@ static int append_names(char resolved[XSDK_PATH_BYTES], const char *path)
 	size_t length = 1;
 	size_t name_bytes = 4;
 	if (name_bytes > 0 && path[name_bytes - 1] == ':') {
-		const int drive_error = xbox360_fatx_drive_prefix_error(path, name_bytes - 1);
-		if (drive_error) return drive_error;
 		if (!start_at_drive(resolved, path, name_bytes)) return ENAMETOOLONG;
 		return 0;
 	} else if (name_bytes == 2 && path[0] == '.' && path[1] == '.') {
@@ -1812,11 +1811,11 @@ int xsdk_path_resolve(int dir_fd, const char *path, char resolved[XSDK_PATH_BYTE
             subprocess.check_call(command)
             patched = path_file.read_text(encoding="utf-8")
             self.assertIn("xbox360_fatx_component_error", patched)
-            self.assertIn("xbox360_fatx_drive_error", patched)
+            self.assertIn("const int drive_error = xbox360_fatx_drive_prefix_error(path, name_bytes - 1);", patched)
             self.assertIn("xbox360_fatx_drive_prefix_error", patched)
             self.assertIn("const int initial_drive_error", patched)
             self.assertIn("name_bytes - 1", patched)
-            self.assertIn("if (name_bytes == 1) return EINVAL;", patched)
+            self.assertIn("if (length == 0)", patched)
             self.assertIn("FATX_MAX_COMPONENT_BYTES", patched)
             self.assertIn("return EILSEQ;", patched)
             self.assertIn("if (component_error) return component_error;", patched)

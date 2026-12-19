@@ -60,7 +60,7 @@ static int xbox360_fatx_drive_prefix_error(const char *path, size_t length)
 \t\t\tconst int drive_error = xbox360_fatx_drive_prefix_error(path, name_bytes - 1);
 \t\t\tif (drive_error) return drive_error;
 """,
-        "xbox360_fatx_drive_error",
+        "xbox360_fatx_drive_prefix_error(path, name_bytes - 1)",
     )
 
     old_branch = """\t\t} else if (name_bytes > 0 && !(name_bytes == 1 && path[0] == '.')) {
@@ -69,7 +69,7 @@ static int xbox360_fatx_drive_prefix_error(const char *path, size_t length)
 \t\t\tconst int component_error = xbox360_fatx_component_error(path, name_bytes);
 \t\t\tif (component_error) return component_error;
 \t\t\tconst size_t separator_bytes = length > root ? 1 : 0;"""
-    replace_once(
+    text = replace_once(
         text,
         "\tconst char *rest = start_path(path, base, resolved);",
         "\tconst char *first_end = path;\n"

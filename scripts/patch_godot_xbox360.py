@@ -190,6 +190,11 @@ else:
     )
     replace_once(
         dir_access,
+        "\t\tif (bd.begins_with(\"/\")) {",
+        "\t\tif (bd.begins_with(\"/\") || bd.begins_with(\"\\\\\")) {",
+    )
+    replace_once(
+        dir_access,
         "\t\tString bd = current_dir.replace_first(base, \"\");",
         "\t\tString bd;\n"
         "#ifdef XBOX360_ENABLED\n"
