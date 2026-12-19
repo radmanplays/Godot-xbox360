@@ -1633,6 +1633,17 @@ int main(void) {
         self.assertIn("xbox360_timespec_to_usec", helpers)
 
 
+    def test_timer_helpers_calendar_clock_and_timezone_contracts(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            binary = Path(temp_dir) / "timer_helpers_test"
+            subprocess.check_call([
+                "c++", "-std=c++11", "-Wall", "-Wextra", "-Werror",
+                "-I", str(PORT), str(ROOT / "tests/test_timer_helpers.cpp"),
+                "-o", str(binary),
+            ])
+            subprocess.check_call([str(binary)])
+
+
     def test_poll_timeout_remaining_milliseconds(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             binary = Path(temp_dir) / "poll_timeout_helpers_test"
