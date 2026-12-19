@@ -183,6 +183,7 @@ public:
     virtual void material_set_shader(RID p_material, RID p_shader);
     virtual RID material_get_shader(RID p_material) const;
     int material_get_cull_mode(RID p_material) const;
+    int material_get_canvas_blend_mode(RID p_material) const;
     virtual void material_set_param(RID p_material, const StringName &p_param, const Variant &p_value);
     virtual Variant material_get_param(RID p_material, const StringName &p_param) const;
     virtual Variant material_get_param_default(RID p_material, const StringName &p_param) const;
@@ -431,6 +432,7 @@ class RasterizerCanvasXbox360 : public RasterizerCanvasDummy {
                 width(0), height(0), repeat(false), mirrored_repeat(false), filter(false) {}
     };
 
+    RasterizerStorageXbox360 *storage;
     Xbox360SoftwareCanvas canvas;
     Vector<TextureCacheEntry> texture_cache;
     uint64_t cache_frame;
@@ -449,7 +451,9 @@ class RasterizerCanvasXbox360 : public RasterizerCanvasDummy {
 public:
     void configure(uint32_t *pixels, int width, int height);
     void begin_frame();
-    RasterizerCanvasXbox360() : cache_frame(0), unsupported_command_mask(0), unsupported_unknown_logged(false), unsupported_canvas_lights_logged(false),
+    explicit RasterizerCanvasXbox360(RasterizerStorageXbox360 *p_storage = NULL) :
+            storage(p_storage), cache_frame(0), unsupported_command_mask(0),
+            unsupported_unknown_logged(false), unsupported_canvas_lights_logged(false),
             unsupported_canvas_material_logged(false), unsupported_canvas_normal_map_logged(false),
             unsupported_canvas_antialias_logged(false), unsupported_canvas_skinning_logged(false) {}
     virtual void canvas_render_items(Item *p_item_list, int p_z, const Color &p_modulate, Light *p_light,

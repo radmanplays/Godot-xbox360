@@ -236,6 +236,62 @@ int main() {
     assert(pixel_at(pixels, 8, 0, 4) == 0xFFFFFFFFu);
     assert(pixel_at(pixels, 8, 7, 4) == 0xFFFFFFFFu);
 
+    /* CanvasItemMaterial blend modes are tested against the CPU equations. */
+    canvas.configure(pixels, 8, 8);
+    canvas.set_transparent_target(false);
+    canvas.clear(0xFF202020u);
+    canvas.set_blend_mode(XBOX360_CANVAS_BLEND_ADD);
+    canvas.put_pixel(1, 1, 0x80402010u);
+    assert(pixel_at(pixels, 8, 1, 1) == 0xFF403028u);
+
+    canvas.clear(0xFF808080u);
+    canvas.set_blend_mode(XBOX360_CANVAS_BLEND_SUB);
+    canvas.put_pixel(1, 1, 0x80402010u);
+    assert(pixel_at(pixels, 8, 1, 1) == 0xFF607078u);
+
+    canvas.clear(0xFF808080u);
+    canvas.set_blend_mode(XBOX360_CANVAS_BLEND_MUL);
+    canvas.put_pixel(1, 1, 0x804080C0u);
+    assert(pixel_at(pixels, 8, 1, 1) == 0xFF204060u);
+
+    canvas.clear(0xFF202020u);
+    canvas.set_blend_mode(XBOX360_CANVAS_BLEND_PREMULTIPLIED_ALPHA);
+    canvas.put_pixel(1, 1, 0x80402010u);
+    assert(pixel_at(pixels, 8, 1, 1) == 0xFF302018u);
+
+    canvas.clear(0xFF000000u);
+    canvas.set_blend_mode(XBOX360_CANVAS_BLEND_DISABLED);
+    canvas.put_pixel(1, 1, 0x80FF0000u);
+    assert(pixel_at(pixels, 8, 1, 1) == 0xFF800000u);
+
+    canvas.set_transparent_target(true);
+    canvas.clear(0x40404040u);
+    canvas.set_blend_mode(XBOX360_CANVAS_BLEND_ADD);
+    canvas.put_pixel(1, 1, 0x80402010u);
+    assert(pixel_at(pixels, 8, 1, 1) == 0x80605048u);
+
+    canvas.clear(0x80808080u);
+    canvas.set_blend_mode(XBOX360_CANVAS_BLEND_SUB);
+    canvas.put_pixel(1, 1, 0x80402010u);
+    assert(pixel_at(pixels, 8, 1, 1) == 0x40607078u);
+
+    canvas.clear(0x80808080u);
+    canvas.set_blend_mode(XBOX360_CANVAS_BLEND_MUL);
+    canvas.put_pixel(1, 1, 0x804080C0u);
+    assert(pixel_at(pixels, 8, 1, 1) == 0x40204060u);
+
+    canvas.clear(0x40404040u);
+    canvas.set_blend_mode(XBOX360_CANVAS_BLEND_PREMULTIPLIED_ALPHA);
+    canvas.put_pixel(1, 1, 0x80402010u);
+    assert(pixel_at(pixels, 8, 1, 1) == 0xA0403028u);
+
+    canvas.clear(0xFFFFFFFFu);
+    canvas.set_blend_mode(XBOX360_CANVAS_BLEND_DISABLED);
+    canvas.put_pixel(1, 1, 0x00000000u);
+    assert(pixel_at(pixels, 8, 1, 1) == 0x00000000u);
+    canvas.set_blend_mode(XBOX360_CANVAS_BLEND_MIX);
+    canvas.set_transparent_target(false);
+
     canvas.configure(pixels, -1, 8);
     canvas.clear(0xFFFFFFFFu);
     assert(canvas.get_width() == 0);

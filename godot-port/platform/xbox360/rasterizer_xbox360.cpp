@@ -492,11 +492,19 @@ void RasterizerCanvasXbox360::canvas_render_items(Item *item, int p_z, const Col
 
     for (Item *ci = item; ci; ci = ci->next) {
         if (!ci->visible) continue;
+        Item *material_owner = ci->material_owner ? ci->material_owner : ci;
+        const RID item_material = material_owner->material;
+        const int item_blend_mode = storage && item_material.is_valid() ?
+                storage->material_get_canvas_blend_mode(item_material) :
+                (int)XBOX360_CANVAS_BLEND_MIX;
+        canvas.set_blend_mode((Xbox360CanvasBlendMode)item_blend_mode);
         if (ci->material.is_valid() || ci->material_owner) {
-            log_canvas_unsupported_once(unsupported_canvas_material_logged, "CanvasItem materials/shaders");
+            log_canvas_unsupported_once(unsupported_canvas_material_logged,
+                    "CanvasItem shader pixel execution, custom parameters and lighting");
         }
         const Color item_modulate = ci->final_modulate * p_modulate;
-        if (item_modulate.a <= 0.001f) continue;
+        if (item_modulate.a <= 0.001f && item_blend_mode != XBOX360_CANVAS_BLEND_MUL &&
+                item_blend_mode != XBOX360_CANVAS_BLEND_DISABLED) continue;
 
         canvas.reset_clip();
         if (ci->final_clip_owner) {
@@ -731,6 +739,7 @@ void RasterizerCanvasXbox360::canvas_render_items(Item *item, int p_z, const Col
         }
     }
     canvas.reset_clip();
+    canvas.set_blend_mode(XBOX360_CANVAS_BLEND_MIX);
 }
 
 namespace {
@@ -1169,6 +1178,14 @@ int RasterizerStorageXbox360::material_get_cull_mode(RID p_material) const {
     const String source = shader_get_code(shader);
     const CharString source_utf8 = source.utf8();
     return xbox360_material_cull_mode_from_shader_source(source_utf8.get_data());
+}
+
+int RasterizerStorageXbox360::material_get_canvas_blend_mode(RID p_material) const {
+    const RID shader = material_get_shader(p_material);
+    if (!shader.is_valid()) return XBOX360_CANVAS_BLEND_MIX;
+    const String source = shader_get_code(shader);
+    const CharString source_utf8 = source.utf8();
+    return (int)xbox360_canvas_blend_mode_from_shader_source(source_utf8.get_data());
 }
 
 void RasterizerStorageXbox360::material_set_param(RID p_material,
@@ -2445,7 +2462,8 @@ bool RasterizerSceneXbox360::free(RID p_rid) {
     return RasterizerSceneDummy::free(p_rid);
 }
 
-RasterizerXbox360::RasterizerXbox360() : scene_xbox360(&storage_xbox360) {
+RasterizerXbox360::RasterizerXbox360() :
+        canvas_xbox360(&storage_xbox360), scene_xbox360(&storage_xbox360) {
     framebuffer = 0;
     upload_buffer = 0;
     depthbuffer = 0;
@@ -2634,6 +2652,7 @@ void RasterizerXbox360::configure_current_render_target() {
     current_depthbuffer = depthbuffer;
     current_width = width;
     current_height = height;
+    bool transparent_target = false;
     if (current_render_target.is_valid()) {
         RasterizerStorageXbox360::RenderTargetData *target =
                 storage_xbox360.render_target_get_data(current_render_target);
@@ -2642,10 +2661,13 @@ void RasterizerXbox360::configure_current_render_target() {
             current_depthbuffer = target->depth;
             current_width = (uint32_t)target->width;
             current_height = (uint32_t)target->height;
+            transparent_target = (target->flags &
+                    (1u << RasterizerStorage::RENDER_TARGET_TRANSPARENT)) != 0;
         } else {
             current_render_target = RID();
         }
     }
+    canvas_xbox360.set_transparent_target(transparent_target);
     canvas_xbox360.configure(current_framebuffer, (int)current_width, (int)current_height);
     scene_xbox360.configure(current_framebuffer, current_depthbuffer,
             (int)current_width, (int)current_height);

@@ -7,6 +7,7 @@
 #include <float.h>
 #include <math.h>
 #include "texture_helpers.h"
+#include "material_helpers.h"
 
 /* Small host-testable ARGB software drawing target used by the first Xbox 360
  * canvas renderer. Coordinates are screen pixels; all primitives are clipped.
@@ -136,6 +137,8 @@ static inline bool xbox360_mesh_get_triangle_indices(int primitive_type,
 
 class Xbox360SoftwareCanvas {
     uint32_t *pixels;
+    Xbox360CanvasBlendMode blend_mode;
+    bool transparent_target;
     int width;
     int height;
     int clip_left;
@@ -204,7 +207,8 @@ class Xbox360SoftwareCanvas {
     }
 
 public:
-    Xbox360SoftwareCanvas() : pixels(0), width(0), height(0),
+    Xbox360SoftwareCanvas() : pixels(0), blend_mode(XBOX360_CANVAS_BLEND_MIX),
+            transparent_target(false), width(0), height(0),
             clip_left(0), clip_top(0), clip_right(0), clip_bottom(0) {}
 
     void configure(uint32_t *p_pixels, int p_width, int p_height) {
@@ -219,6 +223,16 @@ public:
         }
         reset_clip();
     }
+
+    void set_blend_mode(Xbox360CanvasBlendMode p_blend_mode) {
+        if (p_blend_mode < XBOX360_CANVAS_BLEND_MIX || p_blend_mode > XBOX360_CANVAS_BLEND_DISABLED) {
+            blend_mode = XBOX360_CANVAS_BLEND_MIX;
+        } else {
+            blend_mode = p_blend_mode;
+        }
+    }
+
+    void set_transparent_target(bool p_transparent) { transparent_target = p_transparent; }
 
     void reset_clip() {
         clip_left = 0;
@@ -242,33 +256,84 @@ public:
 
     void put_pixel(int x, int y, uint32_t source) {
         if (!valid_clip() || x < clip_left || y < clip_top || x >= clip_right || y >= clip_bottom) return;
-        const uint32_t source_alpha = source >> 24;
-        if (source_alpha == 0) return;
         uint32_t &dest = pixels[(size_t)y * (size_t)width + (size_t)x];
-        if (source_alpha == 255) {
+        const uint32_t source_alpha = source >> 24;
+        const uint32_t destination_alpha = dest >> 24;
+        const uint32_t inverse = 255 - source_alpha;
+        Xbox360CanvasBlendMode active_blend = blend_mode;
+
+        /* Godot forces BLEND_MODE_DISABLED to MIX on opaque targets. */
+        if (active_blend == XBOX360_CANVAS_BLEND_DISABLED && !transparent_target) {
+            active_blend = XBOX360_CANVAS_BLEND_MIX;
+        }
+        if (active_blend == XBOX360_CANVAS_BLEND_DISABLED) {
             dest = source;
             return;
         }
+        if (active_blend == XBOX360_CANVAS_BLEND_MIX && source_alpha == 0) return;
+        if ((active_blend == XBOX360_CANVAS_BLEND_ADD ||
+                active_blend == XBOX360_CANVAS_BLEND_SUB ||
+                active_blend == XBOX360_CANVAS_BLEND_PREMULTIPLIED_ALPHA) && source_alpha == 0) return;
 
-        const uint32_t destination_alpha = dest >> 24;
-        const uint32_t inverse = 255 - source_alpha;
-        const uint32_t out_alpha = source_alpha + (destination_alpha * inverse + 127) / 255;
-        if (out_alpha == 0) {
-            dest = 0;
-            return;
-        }
-
-        /* Source-over composition with straight-alpha storage. */
         const uint32_t source_r = (source >> 16) & 255;
         const uint32_t source_g = (source >> 8) & 255;
         const uint32_t source_b = source & 255;
         const uint32_t dest_r = (dest >> 16) & 255;
         const uint32_t dest_g = (dest >> 8) & 255;
         const uint32_t dest_b = dest & 255;
-        const uint32_t denominator = out_alpha * 255;
-        const uint32_t r = (source_r * source_alpha * 255 + dest_r * destination_alpha * inverse + denominator / 2) / denominator;
-        const uint32_t g = (source_g * source_alpha * 255 + dest_g * destination_alpha * inverse + denominator / 2) / denominator;
-        const uint32_t b = (source_b * source_alpha * 255 + dest_b * destination_alpha * inverse + denominator / 2) / denominator;
+        uint32_t r = dest_r, g = dest_g, b = dest_b, out_alpha = destination_alpha;
+
+        switch (active_blend) {
+            case XBOX360_CANVAS_BLEND_MIX: {
+                out_alpha = source_alpha + (destination_alpha * inverse + 127) / 255;
+                if (out_alpha == 0) { dest = 0; return; }
+                const uint32_t denominator = out_alpha * 255;
+                r = (source_r * source_alpha * 255 + dest_r * destination_alpha * inverse + denominator / 2) / denominator;
+                g = (source_g * source_alpha * 255 + dest_g * destination_alpha * inverse + denominator / 2) / denominator;
+                b = (source_b * source_alpha * 255 + dest_b * destination_alpha * inverse + denominator / 2) / denominator;
+            } break;
+            case XBOX360_CANVAS_BLEND_ADD: {
+                r = dest_r + (source_r * source_alpha + 127) / 255;
+                g = dest_g + (source_g * source_alpha + 127) / 255;
+                b = dest_b + (source_b * source_alpha + 127) / 255;
+                if (r > 255) r = 255;
+                if (g > 255) g = 255;
+                if (b > 255) b = 255;
+                if (transparent_target) {
+                    out_alpha = destination_alpha + (source_alpha * source_alpha + 127) / 255;
+                    if (out_alpha > 255) out_alpha = 255;
+                }
+            } break;
+            case XBOX360_CANVAS_BLEND_SUB: {
+                const uint32_t sr = (source_r * source_alpha + 127) / 255;
+                const uint32_t sg = (source_g * source_alpha + 127) / 255;
+                const uint32_t sb = (source_b * source_alpha + 127) / 255;
+                r = dest_r > sr ? dest_r - sr : 0;
+                g = dest_g > sg ? dest_g - sg : 0;
+                b = dest_b > sb ? dest_b - sb : 0;
+                if (transparent_target) {
+                    const uint32_t sa = (source_alpha * source_alpha + 127) / 255;
+                    out_alpha = destination_alpha > sa ? destination_alpha - sa : 0;
+                }
+            } break;
+            case XBOX360_CANVAS_BLEND_MUL: {
+                r = (source_r * dest_r + 127) / 255;
+                g = (source_g * dest_g + 127) / 255;
+                b = (source_b * dest_b + 127) / 255;
+                if (transparent_target) out_alpha = (source_alpha * destination_alpha + 127) / 255;
+            } break;
+            case XBOX360_CANVAS_BLEND_PREMULTIPLIED_ALPHA: {
+                r = (source_r * source_alpha + dest_r * inverse + 127) / 255;
+                g = (source_g * source_alpha + dest_g * inverse + 127) / 255;
+                b = (source_b * source_alpha + dest_b * inverse + 127) / 255;
+                if (transparent_target) {
+                    out_alpha = source_alpha + (destination_alpha * inverse + 127) / 255;
+                    if (out_alpha > 255) out_alpha = 255;
+                }
+            } break;
+            case XBOX360_CANVAS_BLEND_DISABLED:
+            default: break;
+        }
         dest = (out_alpha << 24) | (r << 16) | (g << 8) | b;
     }
 

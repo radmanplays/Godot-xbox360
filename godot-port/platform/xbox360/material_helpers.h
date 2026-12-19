@@ -9,6 +9,15 @@ enum Xbox360MaterialCullMode {
     XBOX360_MATERIAL_CULL_DISABLED = 2
 };
 
+enum Xbox360CanvasBlendMode {
+    XBOX360_CANVAS_BLEND_MIX = 0,
+    XBOX360_CANVAS_BLEND_ADD = 1,
+    XBOX360_CANVAS_BLEND_SUB = 2,
+    XBOX360_CANVAS_BLEND_MUL = 3,
+    XBOX360_CANVAS_BLEND_PREMULTIPLIED_ALPHA = 4,
+    XBOX360_CANVAS_BLEND_DISABLED = 5
+};
+
 static inline bool xbox360_shader_identifier_char(char value) {
     return (value >= 'a' && value <= 'z') || (value >= 'A' && value <= 'Z') ||
             (value >= '0' && value <= '9') || value == '_';
@@ -92,4 +101,25 @@ static inline int xbox360_material_cull_mode_from_shader_source(const char *sour
     if (xbox360_shader_source_has_token(mode_begin, mode_end, "cull_front")) return XBOX360_MATERIAL_CULL_FRONT;
     return XBOX360_MATERIAL_CULL_BACK;
 }
+static inline Xbox360CanvasBlendMode xbox360_canvas_blend_mode_from_shader_source(const char *source) {
+    if (!source) return XBOX360_CANVAS_BLEND_MIX;
+    const char *source_end = source + strlen(source);
+    const char *shader_type = xbox360_shader_find_token(source, source_end, "shader_type");
+    if (!shader_type) return XBOX360_CANVAS_BLEND_MIX;
+    const char *type_end = xbox360_shader_statement_end(shader_type, source_end);
+    if (!xbox360_shader_source_has_token(shader_type, type_end, "canvas_item")) {
+        return XBOX360_CANVAS_BLEND_MIX;
+    }
+    const char *render_mode = xbox360_shader_find_token(type_end, source_end, "render_mode");
+    if (!render_mode) return XBOX360_CANVAS_BLEND_MIX;
+    const char *mode_begin = render_mode + strlen("render_mode");
+    const char *mode_end = xbox360_shader_statement_end(mode_begin, source_end);
+    if (xbox360_shader_source_has_token(mode_begin, mode_end, "blend_disabled")) return XBOX360_CANVAS_BLEND_DISABLED;
+    if (xbox360_shader_source_has_token(mode_begin, mode_end, "blend_add")) return XBOX360_CANVAS_BLEND_ADD;
+    if (xbox360_shader_source_has_token(mode_begin, mode_end, "blend_sub")) return XBOX360_CANVAS_BLEND_SUB;
+    if (xbox360_shader_source_has_token(mode_begin, mode_end, "blend_mul")) return XBOX360_CANVAS_BLEND_MUL;
+    if (xbox360_shader_source_has_token(mode_begin, mode_end, "blend_premul_alpha")) return XBOX360_CANVAS_BLEND_PREMULTIPLIED_ALPHA;
+    return XBOX360_CANVAS_BLEND_MIX;
+}
+
 #endif
