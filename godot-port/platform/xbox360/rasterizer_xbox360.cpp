@@ -155,7 +155,8 @@ static float transformed_line_width(const Transform2D &transform,
 
 static void draw_textured_quad(Xbox360SoftwareCanvas &canvas, const Transform2D &transform,
         const Rect2 &rect, const Rect2 &source, uint8_t flags, const Color &modulate,
-        const uint8_t *rgba, int image_width, int image_height, bool filter = false) {
+        const uint8_t *rgba, int image_width, int image_height, bool filter = false,
+        bool texture_repeat = false) {
     if (!rgba || image_width <= 0 || image_height <= 0) return;
 
     const bool region = (flags & RasterizerCanvas::CANVAS_RECT_REGION) != 0;
@@ -168,11 +169,14 @@ static void draw_textured_quad(Xbox360SoftwareCanvas &canvas, const Transform2D 
     float u1 = region ? (source.position.x + source.size.x) / (float)image_width : 1.0f;
     float v1 = region ? (source.position.y + source.size.y) / (float)image_height : 1.0f;
     if (tile) {
-        /* Tile once per source texel. UVs must span destination-size / image-size
-         * so rectangles larger than one texture actually repeat, not stretch. */
-        u1 = u0 + xbox360_tiled_uv_extent(rect.size.x, image_width);
-        v1 = v0 + xbox360_tiled_uv_extent(rect.size.y, image_height);
+        /* VisualServerCanvas stores the pre-transpose source extent for tiled
+         * rects. Use it rather than the possibly transposed destination size. */
+        const float tile_source_width = region ? fabsf(source.size.x) : fabsf(rect.size.x);
+        const float tile_source_height = region ? fabsf(source.size.y) : fabsf(rect.size.y);
+        u1 = u0 + xbox360_tiled_uv_extent(tile_source_width, image_width);
+        v1 = v0 + xbox360_tiled_uv_extent(tile_source_height, image_height);
     }
+    const bool repeat_uv = tile || texture_repeat;
     if (flip_h) { const float temp = u0; u0 = u1; u1 = temp; }
     if (flip_v) { const float temp = v0; v0 = v1; v1 = temp; }
 
@@ -213,7 +217,7 @@ static void draw_textured_quad(Xbox360SoftwareCanvas &canvas, const Transform2D 
     const Xbox360Point d = transform_point(transform, points[3]);
     const uint32_t packed_modulate = color_to_argb(modulate);
     canvas.fill_textured_triangle(a, b, c, uv0, uv1, uv2, rgba, image_width, image_height,
-            packed_modulate, tile, filter, clip_uv, clip_min_u, clip_max_u, clip_min_v, clip_max_v);
+            packed_modulate, repeat_uv, filter, clip_uv, clip_min_u, clip_max_u, clip_min_v, clip_max_v);
     canvas.fill_textured_triangle(a, c, d, uv0, uv2, uv3, rgba, image_width, image_height,
             packed_modulate, tile, filter, clip_uv, clip_min_u, clip_max_u, clip_min_v, clip_max_v);
 }
@@ -507,7 +511,7 @@ void RasterizerCanvasXbox360::canvas_render_items(Item *item, int p_z, const Col
                         if (texture) {
                             PoolVector<uint8_t>::Read pixels = texture->rgba.read();
                             draw_textured_quad(canvas, item_transform, rect->rect, rect->source, rect->flags,
-                                    modulate, pixels.ptr(), texture->width, texture->height, texture->filter);
+                                    modulate, pixels.ptr(), texture->width, texture->height, texture->filter, texture->repeat);
                         }
                     } else {
                         draw_quad(canvas, item_transform, rect->rect, color_to_argb(modulate));

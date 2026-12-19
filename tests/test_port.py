@@ -618,6 +618,17 @@ class PortTests(unittest.TestCase):
         self.assertIn("value.dst = is_daylight", source)
         self.assertIn("xbox360_zone_is_daylight", helpers)
 
+    def test_texture_rect_repeat_and_transpose_match_upstream(self):
+        renderer = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
+        header = (PORT / "rasterizer_xbox360.h").read_text(encoding="utf-8")
+        self.assertIn("bool texture_repeat = false", renderer)
+        self.assertIn("const bool repeat_uv = tile || texture_repeat", renderer)
+        self.assertIn("texture->filter, texture->repeat", renderer)
+        self.assertIn("region ? fabsf(source.size.x) : fabsf(rect.size.x)", renderer)
+        self.assertIn("region ? fabsf(source.size.y) : fabsf(rect.size.y)", renderer)
+        self.assertIn("bool repeat;", header)
+
+
     def test_texture_rect_clip_uv_matches_source_region(self):
         renderer = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
         canvas = (PORT / "software_canvas.h").read_text(encoding="utf-8")
