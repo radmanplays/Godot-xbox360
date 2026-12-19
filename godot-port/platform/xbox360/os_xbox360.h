@@ -85,6 +85,11 @@ public:
     virtual Error dialog_input_text(String p_title, String p_description, String p_partial,
             Object *p_obj, String p_callback);
     virtual String get_stdin_string(bool p_block = true);
+    virtual Error native_video_play(String p_path, float p_volume, String p_audio_track, String p_subtitle_track);
+    virtual bool native_video_is_playing() const;
+    virtual void native_video_pause();
+    virtual void native_video_unpause();
+    virtual void native_video_stop();
 
     virtual Point2 get_mouse_position() const;
     virtual int get_mouse_button_state() const;
