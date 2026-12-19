@@ -34,11 +34,11 @@ int main() {
     assert(frame[2] > 0.999f && frame[2] <= 1.0f);
     assert(frame[3] > 0.49f && frame[3] < 0.51f);
     for (int i = 4; i < 12; ++i) assert(frame[i] == 0.0f);
-    /* Platform input reports raw normalized stick axes; action deadzones are
-     * left to Godot's InputMap. Button transitions only emit on edges. */
-    assert(!xbox360_axis_needs_event(0.0f, 0.0029f));
-    assert(xbox360_axis_needs_event(0.0f, 0.0031f));
+    /* Match Windows XInput's 10-count analog center deadzone and preserve
+     * every subsequent raw value change; InputMap still controls action deadzones. */
+    assert(xbox360_axis_needs_event(0.0f, 0.0001f));
     assert(xbox360_axis_needs_event(0.5f, 0.49f));
+    assert(!xbox360_axis_needs_event(0.5f, 0.5f));
     assert(!xbox360_axis_needs_event(NAN, 1.0f));
     bool pressed = false;
     assert(xbox360_button_transition(0x0000u, 0x1000u, 0x1000u, pressed) && pressed);
@@ -52,6 +52,10 @@ int main() {
     assert(xbox360_controller_connection_transition(true, false) ==
             XBOX360_CONTROLLER_DISCONNECTED);
     assert(xbox360_button_transition(0x1000u, 0x0000u, 0x1000u, pressed) && !pressed);
+    assert(xbox360_stick_axis_to_godot(9, false) == 0.0f);
+    assert(xbox360_stick_axis_to_godot(-9, false) == 0.0f);
+    assert(xbox360_stick_axis_to_godot(10, false) > 0.0f);
+    assert(xbox360_stick_axis_to_godot(-10, false) < 0.0f);
     assert(xbox360_stick_axis_to_godot(INT16_MIN, false) == -1.0f);
     assert(xbox360_stick_axis_to_godot(INT16_MAX, false) == 1.0f);
     assert(xbox360_stick_axis_to_godot(INT16_MIN, true) == 1.0f);
@@ -66,6 +70,8 @@ int main() {
     assert(xbox360_trigger_axis_index(1) == 5);
     assert(xbox360_trigger_axis_index(2) == -1);
     assert(xbox360_trigger_to_float(0) == -1.0f);
+    assert(xbox360_trigger_to_float(9) == -1.0f);
+    assert(xbox360_trigger_to_float(10) > -1.0f);
     assert(xbox360_trigger_to_float(127) < 0.0f);
     assert(xbox360_trigger_to_float(128) > 0.0f);
     assert(xbox360_trigger_to_float(255) == 1.0f);

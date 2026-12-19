@@ -72,7 +72,7 @@ Primary networking references: pinned xsdk `include/xsdk/net.h`, `src/netdb.c`, 
 **xsdk capability.** The pinned kernel interface exposes `XamInputGetState` and `XamInputSetState`; the latter accepts 16-bit left/right motor speeds. xsdk documents controller indices 0–3. Godot 3.5's `InputDefault` stores vibration magnitudes, duration and a monotonic timestamp; the platform polls those values from its main loop.
 
 **Remaining direction.**
-- Stick axes preserve the full normalized range; Godot InputMap action deadzones remain the configurable filtering layer. Trigger normalization maps XAM's 0–255 range to Godot's -1..1 rest/pressed convention. Existing host fixtures cover stick/trigger endpoints, vibration motor conversion and duration expiry.
+- Stick axes mirror pinned Godot 3.5.3 Windows XInput `axis_correct()`: values with absolute magnitude below 10 map to zero, negative values divide by 32768, positive values by 32767, and Y axes are inverted. Trigger values below 10 map to -1; the rest of the 0–255 range maps linearly to -1..1. Per-axis change detection emits every changed normalized value; InputMap still owns action-level deadzones. Host fixtures cover the center threshold, endpoints, inversion, trigger mapping, vibration motor conversion and duration expiry.
 - Host-testable poll-result and connection-transition helpers cover reconnect/disconnect classification. Button and axis releases are emitted only on an explicit disconnected result.
 - Remaining: target hotplug, analog calibration, trigger response and vibration behavior remain unvalidated.
 

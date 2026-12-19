@@ -10,8 +10,9 @@
  * controller-specific radial deadzone that would also alter raw axis reads. */
 static inline bool xbox360_axis_needs_event(float previous, float current) {
     if (!(previous == previous) || !(current == current)) return false;
-    const float delta = current - previous;
-    return delta > 0.003f || delta < -0.003f;
+    /* XInput's packet number already gates hardware changes; compare the
+     * normalized values exactly instead of adding a second, wider deadzone. */
+    return previous != current;
 }
 
 static inline bool xbox360_button_transition(uint16_t previous, uint16_t current,

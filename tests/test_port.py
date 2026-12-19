@@ -1298,6 +1298,7 @@ NTSTATUS xsdk_audio_speakers(void) { return STATUS_SUCCESS; }
         self.assertIn("XamInputSetState((uint32_t)p_device, 0, &vibration)", source)
         self.assertIn("input->stop_joy_vibration(p_device)", source)
         self.assertIn("xbox360_axis_needs_event(last_axes[device][i], axes[i])", source)
+        self.assertIn("magnitude < 10", (PORT / "audio_frame_converter.h").read_text(encoding="utf-8"))
 
 
     def test_os_data_config_and_cache_roots_use_title_user_storage(self):
