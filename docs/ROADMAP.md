@@ -23,7 +23,7 @@ Status is based on the source currently in this branch. A checked item means the
 - [x] Translate XAM controller state into Godot joypad events.
 - [x] Add the xsdk 48 kHz audio output driver and host-side sample conversion tests.
 - [x] Derive the sidecar PCK filename from the loaded XEX path.
-- [x] Add an XAM per-title content-save mount and map `user://` to `save:/` when mounted; flush and unmount during OS core finalization. Explicitly map mount failure to `game:/` instead of Godot's base `.` working-directory fallback; host root-selection test and current-head PowerPC compilation pass. Actual XAM save read-back is not host-validated.
+- [x] Add an XAM per-title content-save mount and map `user://` to `save:/` when mounted; flush and unmount during OS core finalization. Explicitly map mount failure to `game:/` instead of Godot's base `.` working-directory fallback; host root-selection test is present. The latest observed PowerPC run failed during the debug template build at commit `56f7352b138a7261467a368633ee00e0d45770ee`; the two subsequent header/test commits are not yet cross-build-validated. Actual XAM save read-back is not host-validated.
 - [x] Audit xsdk path normalization and FATX constraints against the pinned source: slash/backslash and drive roots, dot/dot-dot normalization, 549-byte resolved-path buffer and 42-character filename-component limit.
 - [x] Keep Godot's optional `.tmp` backup-save suffix within FATX's 42-character component limit; longer valid final names use direct writes, without backup-save atomicity.
 - [x] Explicitly reject POSIX symlink creation on FATX and report XAM save unmount errors using both close and flush statuses.
@@ -43,7 +43,7 @@ Status is based on the source currently in this branch. A checked item means the
 - [x] Implement nonblocking XAM message-box and text-input APIs with persistent UTF-16 buffers, zero-timeout overlapped polling in the rendered frame loop and deferred ObjectID-based callbacks; add host conversion and source-wiring regression tests.
 - [x] Keep the frame pump and XAM-owned buffers alive until an outstanding dialog completes before honoring Godot/OS exit requests.
 - [ ] Add host-side XAM overlapped-operation lifecycle fixtures for pending, completed, cancelled/error and shutdown states; use injected wait/result callbacks rather than kernel/XAM execution.
-- [x] Override `OS::debug_break()` with a diagnostic log and keep inherited POSIX signal handler installation disabled.
+- [x] Override `OS::debug_break()` with a diagnostic log and keep inherited POSIX signal handler installation disabled; remove duplicate XAM dialog declarations and guard their uniqueness with a host regression.
 - [ ] Audit every remaining registered OS service, including process/dynamic-library/signal paths and other unreviewed Godot virtual services; implement supported services or return explicit unsupported results.
 
 ## Stage 2 — 2D rendering
