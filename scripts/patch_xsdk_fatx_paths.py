@@ -26,9 +26,10 @@ def patch_xsdk_paths(root):
 
     helper = """/* FATX limits each component to 42 bytes. Godot passes UTF-8 strings
  * through ANSI_STRING, so reject non-ASCII bytes instead of mis-decoding them. */
+enum { XBOX360_FATX_MAX_COMPONENT_BYTES = 42 };
 static int xbox360_fatx_component_error(const char *component, size_t length)
 {
-    if (length > 42)
+    if (length > XBOX360_FATX_MAX_COMPONENT_BYTES)
         return ENAMETOOLONG;
     for (size_t i = 0; i < length; i++) {
         const unsigned char value = (unsigned char)component[i];
