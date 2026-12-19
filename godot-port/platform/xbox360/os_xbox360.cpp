@@ -401,8 +401,9 @@ void OS_Xbox360::poll_controller() {
             continue;
         }
         if (poll_action == XBOX360_CONTROLLER_POLL_RETRY) {
-            /* Only ERROR_DEVICE_NOT_CONNECTED is a disconnect. A transient
-             * XAM failure must not synthesize button releases or lose the pad. */
+            /* Keep vibration deadlines independent of state-read errors; do not
+             * synthesize button/axis releases for a transient XAM failure. */
+            update_controller_vibration(device);
             if (controller_last_error[device] != result) {
                 xsdk_log_write("godot input: XamInputGetState(%d) failed: 0x%08X; retaining controller state",
                         device, result);

@@ -30,7 +30,7 @@ The XAM content package name is constant (`godot_user_data`) and its isolation k
 
 ## Controller input status
 
-Four controller slots are polled through the pinned xsdk XAM input API. `ERROR_DEVICE_NOT_CONNECTED` is the only result treated as a physical disconnect; other XAM errors are logged once per distinct error code and preserve the previous state rather than synthesizing releases. Host C++ tests cover poll-result classification, connection transitions and the axis-neutral contract: sticks reset to zero while released triggers reset to -1. Disconnect cleanup no longer leaves the trigger axes at a non-neutral midpoint. Actual hotplug, analog calibration, trigger response and vibration remain unvalidated without target runtime execution.
+Four controller slots are polled through the pinned xsdk XAM input API. `ERROR_DEVICE_NOT_CONNECTED` is the only result treated as a physical disconnect; other XAM errors are logged once per distinct error code and preserve the previous state rather than synthesizing releases. The vibration timer is still serviced during transient read failures, preventing a duration-limited request from being held until the next successful input read. Host C++ tests cover poll-result classification, connection transitions and the axis-neutral contract: sticks reset to zero while released triggers reset to -1. Disconnect cleanup no longer leaves the trigger axes at a non-neutral midpoint. Actual hotplug, analog calibration, trigger response and vibration remain unvalidated without target runtime execution.
 
 ## Audio service status
 

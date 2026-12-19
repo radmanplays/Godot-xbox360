@@ -1609,6 +1609,10 @@ int main(void) {
             subprocess.check_call([str(binary)])
         self.assertIn("magnitude < 10", (PORT / "audio_frame_converter.h").read_text(encoding="utf-8"))
         self.assertIn("return previous != current;", helper)
+        retry_block = source.split("if (poll_action == XBOX360_CONTROLLER_POLL_RETRY)", 1)[1].split(
+            "controller_last_error[device] = ERROR_SUCCESS;", 1)[0]
+        self.assertLess(retry_block.index("update_controller_vibration(device)"),
+                retry_block.index("continue;"))
 
 
     def test_os_data_config_and_cache_roots_use_title_user_storage(self):
