@@ -1890,6 +1890,17 @@ int xsdk_path_resolve(int dir_fd, const char *path, char resolved[XSDK_PATH_BYTE
         self.assertIn('title_id = os.environ.get("XBOX360_TITLE_ID", "474F4432")', source)
         self.assertIn('"--title-id", shlex.quote(title_id)', source)
 
+    def test_xex_title_metadata_validation_is_wired_into_build(self):
+        helper = PORT / "title_metadata.py"
+        self.assertTrue(helper.is_file())
+        scsub = (PORT / "SCsub").read_text(encoding="utf-8")
+        build = (ROOT / "scripts/build_godot_port.sh").read_text(encoding="utf-8")
+        self.assertIn("from title_metadata import validate_title_metadata", scsub)
+        self.assertIn("validate_title_metadata(", scsub)
+        self.assertIn("title_metadata.py", build)
+        self.assertIn("XBOX360_TITLE_ID XBOX360_TITLE_NAME XBOX360_TITLE_VERSION", build)
+        self.assertIn("title_metadata.py", scsub)
+
     def test_user_data_root_is_explicit_with_and_without_xam_save(self):
         helper = PORT / "user_data_path.h"
         self.assertTrue(helper.is_file())
