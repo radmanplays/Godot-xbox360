@@ -905,6 +905,14 @@ NTSTATUS xsdk_audio_speakers(void) { return STATUS_SUCCESS; }
         self.assertIn("RasterizerXbox360::get_gpu_clock(gpu_now)", source)
         self.assertNotIn("KeQuerySystemTime(&ticks_start_100ns)", source)
 
+    def test_build_script_rebuilds_patched_xsdk_before_godot(self):
+        build = (ROOT / "scripts/build_godot_port.sh").read_text(encoding="utf-8")
+        patch = build.index("patch_xsdk_audio.py")
+        rebuild = build.index("build/libxsdk.a", patch)
+        godot = build.index('scons platform=xbox360', rebuild)
+        self.assertLess(patch, rebuild)
+        self.assertLess(rebuild, godot)
+
     def test_source_version_is_checked_for_git_and_archive_trees(self):
         install = (ROOT / "scripts/install_godot_port.sh").read_text(encoding="utf-8")
         build = (ROOT / "scripts/build_godot_port.sh").read_text(encoding="utf-8")
