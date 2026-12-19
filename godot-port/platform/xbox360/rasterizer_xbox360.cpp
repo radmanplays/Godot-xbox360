@@ -1681,6 +1681,9 @@ RasterizerSceneXbox360::RasterizerSceneXbox360(RasterizerStorageXbox360 *p_stora
     unsupported_shadows_logged = false;
     unsupported_reflections_logged = false;
     unsupported_sky_logged = false;
+    unsupported_mesh_topology_logged = false;
+    unsupported_tangent_logged = false;
+    unsupported_skinning_logged = false;
 }
 
 RID RasterizerSceneXbox360::light_instance_create(RID p_light) {
@@ -1859,10 +1862,25 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
     for (int surface = 0; surface < surface_count; ++surface) {
         const VS::PrimitiveType primitive = visual_server->mesh_surface_get_primitive_type(mesh, surface);
         if (primitive != VS::PRIMITIVE_TRIANGLES && primitive != VS::PRIMITIVE_TRIANGLE_STRIP &&
-                primitive != VS::PRIMITIVE_TRIANGLE_FAN) continue;
+                primitive != VS::PRIMITIVE_TRIANGLE_FAN) {
+            if (!unsupported_mesh_topology_logged) {
+                unsupported_mesh_topology_logged = true;
+                xsdk_log_write("godot 3D: point and line mesh primitive topologies are unsupported");
+            }
+            continue;
+        }
 
         Array arrays = visual_server->mesh_surface_get_arrays(mesh, surface);
         if (arrays.size() < VS::ARRAY_MAX) continue;
+        if (arrays[VS::ARRAY_TANGENT].get_type() != Variant::NIL && !unsupported_tangent_logged) {
+            unsupported_tangent_logged = true;
+            xsdk_log_write("godot 3D: tangent vertex attributes are unsupported");
+        }
+        if ((arrays[VS::ARRAY_BONES].get_type() != Variant::NIL ||
+                arrays[VS::ARRAY_WEIGHTS].get_type() != Variant::NIL) && !unsupported_skinning_logged) {
+            unsupported_skinning_logged = true;
+            xsdk_log_write("godot 3D: skeletal vertex weights and bone indices are unsupported");
+        }
         PoolVector<Vector3> vertices = arrays[VS::ARRAY_VERTEX];
         if (vertices.size() < 3) continue;
         PoolVector<Vector3> normals = arrays[VS::ARRAY_NORMAL];

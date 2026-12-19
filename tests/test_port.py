@@ -557,6 +557,17 @@ class PortTests(unittest.TestCase):
         self.assertIn("source_extent - destination_end_margin * scale_ratio", helper)
 
 
+    def test_3d_renderer_reports_unsupported_mesh_attributes_and_topologies(self):
+        renderer = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
+        header = (PORT / "rasterizer_xbox360.h").read_text(encoding="utf-8")
+        self.assertIn("point and line mesh primitive topologies are unsupported", renderer)
+        self.assertIn("tangent vertex attributes are unsupported", renderer)
+        self.assertIn("skeletal vertex weights and bone indices are unsupported", renderer)
+        self.assertIn("unsupported_mesh_topology_logged", header)
+        self.assertIn("unsupported_tangent_logged", header)
+        self.assertIn("unsupported_skinning_logged", header)
+
+
     def test_3d_renderer_implements_culling_and_reports_unimplemented_scene_effects(self):
         renderer = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
         header = (PORT / "rasterizer_xbox360.h").read_text(encoding="utf-8")
