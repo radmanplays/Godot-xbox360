@@ -1297,8 +1297,10 @@ NTSTATUS xsdk_audio_speakers(void) { return STATUS_SUCCESS; }
         self.assertIn("XAM_OVERLAPPED xam_dialog_overlapped", header)
         self.assertIn("Vector<uint16_t> xam_dialog_keyboard_text", header)
         self.assertIn("call_deferred(xam_dialog_callback", source)
-        self.assertIn("while (!force_quit || xam_dialog_active)", source)
-        self.assertIn("(quit_requested || force_quit) && !xam_dialog_active", source)
+        self.assertIn("while (!xbox360_xam_dialog_should_exit(quit_requested, force_quit, xam_dialog_active))", source)
+        self.assertIn("xbox360_xam_dialog_should_exit(quit_requested, force_quit, xam_dialog_active)", source)
+        self.assertIn("xbox360_xam_dialog_start_action", source)
+        self.assertIn("xbox360_xam_dialog_completion_action", source)
 
 
     def test_shader_source_is_retained_for_material_render_modes(self):
@@ -1336,6 +1338,19 @@ NTSTATUS xsdk_audio_speakers(void) { return STATUS_SUCCESS; }
                 "-o", str(binary),
             ])
             subprocess.check_call([str(binary)])
+
+    def test_xam_dialog_lifecycle_state_machine(self):
+        helper = PORT / "xam_dialog_lifecycle_helpers.h"
+        self.assertTrue(helper.is_file())
+        with tempfile.TemporaryDirectory() as temp_dir:
+            binary = Path(temp_dir) / "xam_dialog_lifecycle_test"
+            subprocess.check_call([
+                "c++", "-std=c++11", "-Wall", "-Wextra", "-Werror",
+                "-I", str(PORT), str(ROOT / "tests/test_xam_dialog_lifecycle_helpers.cpp"),
+                "-o", str(binary),
+            ])
+            subprocess.check_call([str(binary)])
+
 
     def test_xam_dialog_utf16_helpers(self):
         helper = PORT / "xam_dialog_helpers.h"

@@ -105,7 +105,7 @@ The pinned xsdk contract is explicit: `xsdk_audio_next_frame()` waits for a free
 - Keep the supported thread and clock paths on xsdk/newlib; add source-level assertions and CI link probes for required symbols.
 - Audit every `OS` virtual override and every inherited `OS_Unix` method. Mark process launching, dynamic libraries and signal-dependent debugging unavailable where the console has no corresponding service.
 - Keep the Guide/XAM dialog state in the main frame loop; do not block the rendering thread waiting for UI completion.
-- Add host tests for OS service results that can be isolated from kernel state; the console locale mapping and frame-pumped XAM dialog wiring/UTF-16 conversion have host coverage, but actual XAM UI behavior is not validated by host CI.
+- Add host tests for OS service results that can be isolated from kernel state; the console locale mapping and frame-pumped XAM dialog wiring/UTF-16 conversion have host coverage. A pure dialog lifecycle classifier tests pending, completion, cancellation/error and quit deferral without invoking XAM; actual XAM UI behavior is not validated by host CI.
 
 
 **Current source audit.** xsdk's sysconf(_SC_NPROCESSORS_CONF) and sysconf(_SC_NPROCESSORS_ONLN) both return six, matching the console's three dual-threaded cores; inherited OS_Unix::get_processor_count() is therefore correct. xsdk exposes the console's language through xsdk_system_language(); OS_Xbox360::get_locale() now maps all twelve pinned XSDK_LANGUAGE_* values to Godot locale tags and falls back to English for unknown values. A host C++ helper test covers every enum value.

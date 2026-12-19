@@ -30,6 +30,7 @@
 #include "save_lifecycle_helpers.h"
 #include "timer_helpers.h"
 #include "xam_dialog_helpers.h"
+#include "xam_dialog_lifecycle_helpers.h"
 #include "locale_helpers.h"
 #include "core/os/input_event.h"
 
@@ -461,14 +462,14 @@ void OS_Xbox360::run() {
     force_quit = false;
     main_loop->init();
     bool quit_requested = false;
-    while (!force_quit || xam_dialog_active) {
+    while (!xbox360_xam_dialog_should_exit(quit_requested, force_quit, xam_dialog_active)) {
         const bool system_ui_open = xsdk_system_ui_open();
         poll_xam_dialog();
         if (!system_ui_open) poll_controller();
         if (Main::iteration()) quit_requested = true;
         /* XAM owns the overlapped structure and keyboard buffer until its
          * completion event is observed. Keep presenting while it is pending. */
-        if ((quit_requested || force_quit) && !xam_dialog_active) break;
+        if (xbox360_xam_dialog_should_exit(quit_requested, force_quit, xam_dialog_active)) break;
     }
     main_loop->finish();
 }
@@ -579,11 +580,13 @@ Error OS_Xbox360::dialog_show(String p_title, String p_description,
             xam_dialog_title.ptr(), xam_dialog_description.ptr(),
             xam_dialog_button_ptrs.ptr(), (uint32_t)button_count,
             &xam_dialog_pressed, &xam_dialog_overlapped);
-    if (status == ERROR_IO_PENDING) {
+    const Xbox360XamDialogStartAction action = xbox360_xam_dialog_start_action(
+            status, ERROR_IO_PENDING, ERROR_SUCCESS);
+    if (action == XBOX360_XAM_DIALOG_START_PENDING) {
         xam_dialog_active = true;
         return OK;
     }
-    if (status == ERROR_SUCCESS) {
+    if (action == XBOX360_XAM_DIALOG_START_SUCCESS) {
         if (xam_dialog_has_callback) {
             Object *target = ObjectDB::get_instance(xam_dialog_object);
             if (target) target->call_deferred(xam_dialog_callback, (int)xam_dialog_pressed);
@@ -659,16 +662,18 @@ void OS_Xbox360::clear_xam_dialog() {
 void OS_Xbox360::poll_xam_dialog() {
     if (!xam_dialog_active) return;
     const uint32_t status = xsdk_xam_wait(&xam_dialog_overlapped, 0, nullptr);
-    if (status == ERROR_IO_INCOMPLETE) return;
+    const Xbox360XamDialogCompletionAction action = xbox360_xam_dialog_completion_action(
+            status, ERROR_IO_INCOMPLETE, ERROR_SUCCESS);
+    if (action == XBOX360_XAM_DIALOG_COMPLETION_WAIT) return;
 
     Object *target = xam_dialog_has_callback ? ObjectDB::get_instance(xam_dialog_object) : nullptr;
     if (xam_dialog_is_keyboard) {
-        const bool success = status == ERROR_SUCCESS;
+        const bool success = action == XBOX360_XAM_DIALOG_COMPLETION_SUCCESS;
         const String value = success ? xbox360_string_from_utf16(xam_dialog_keyboard_text) :
                 xam_dialog_keyboard_fallback;
         if (target) target->call_deferred(xam_dialog_callback, success, value);
         if (!success) xsdk_log_write("godot: XAM keyboard completed with status 0x%08X", status);
-    } else if (status == ERROR_SUCCESS) {
+    } else if (action == XBOX360_XAM_DIALOG_COMPLETION_SUCCESS) {
         if (target) target->call_deferred(xam_dialog_callback, (int)xam_dialog_pressed);
     } else {
         xsdk_log_write("godot: XAM message box completed with status 0x%08X", status);
