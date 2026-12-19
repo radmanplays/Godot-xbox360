@@ -312,8 +312,11 @@ void OS_Xbox360::poll_controller() {
         INPUT_STATE state;
         memset(&state, 0, sizeof(state));
         const uint32_t result = XamInputGetState((uint32_t)device, 0, &state);
-        if (result != ERROR_SUCCESS) {
-            if (controller_connected[device]) {
+        const bool state_available = result == ERROR_SUCCESS;
+        const Xbox360ControllerConnectionTransition connection =
+                xbox360_controller_connection_transition(controller_connected[device], state_available);
+        if (!state_available) {
+            if (connection == XBOX360_CONTROLLER_DISCONNECTED) {
                 release_controller_state(device);
                 input->joy_connection_changed(device, false, "Xbox 360 Controller", "xbox360-xsdk");
                 controller_connected[device] = false;
@@ -321,7 +324,7 @@ void OS_Xbox360::poll_controller() {
             continue;
         }
 
-        if (!controller_connected[device]) {
+        if (connection == XBOX360_CONTROLLER_CONNECTED) {
             input->joy_connection_changed(device, true, "Xbox 360 Controller", "xbox360-xsdk");
             controller_connected[device] = true;
             last_vibration_timestamp[device] = 0;

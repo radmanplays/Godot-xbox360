@@ -23,4 +23,16 @@ static inline bool xbox360_button_transition(uint16_t previous, uint16_t current
     return true;
 }
 
+enum Xbox360ControllerConnectionTransition {
+    XBOX360_CONTROLLER_CONNECTION_UNCHANGED,
+    XBOX360_CONTROLLER_CONNECTED,
+    XBOX360_CONTROLLER_DISCONNECTED
+};
+
+static inline Xbox360ControllerConnectionTransition xbox360_controller_connection_transition(
+        bool was_connected, bool state_available) {
+    if (was_connected == state_available) return XBOX360_CONTROLLER_CONNECTION_UNCHANGED;
+    return state_available ? XBOX360_CONTROLLER_CONNECTED : XBOX360_CONTROLLER_DISCONNECTED;
+}
+
 #endif

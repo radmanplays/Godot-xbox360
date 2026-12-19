@@ -902,6 +902,15 @@ class PortTests(unittest.TestCase):
             ])
             subprocess.check_call([str(binary)])
 
+    def test_controller_connection_transitions_drive_xam_polling(self):
+        helper = (PORT / "controller_input_helpers.h").read_text(encoding="utf-8")
+        source = (PORT / "os_xbox360.cpp").read_text(encoding="utf-8")
+        self.assertIn("xbox360_controller_connection_transition", helper)
+        self.assertIn("xbox360_controller_connection_transition(controller_connected[device], state_available)", source)
+        self.assertIn("XBOX360_CONTROLLER_DISCONNECTED", source)
+        self.assertIn("XBOX360_CONTROLLER_CONNECTED", source)
+
+
     def test_os_reports_save_flush_failure_separately_from_close(self):
         source = (PORT / "os_xbox360.cpp").read_text(encoding="utf-8")
         self.assertIn("const uint32_t flush_status = user_data_save.flush_result;", source)

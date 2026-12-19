@@ -43,6 +43,14 @@ int main() {
     bool pressed = false;
     assert(xbox360_button_transition(0x0000u, 0x1000u, 0x1000u, pressed) && pressed);
     assert(!xbox360_button_transition(0x1000u, 0x1000u, 0x1000u, pressed));
+    assert(xbox360_controller_connection_transition(false, false) ==
+            XBOX360_CONTROLLER_CONNECTION_UNCHANGED);
+    assert(xbox360_controller_connection_transition(false, true) ==
+            XBOX360_CONTROLLER_CONNECTED);
+    assert(xbox360_controller_connection_transition(true, true) ==
+            XBOX360_CONTROLLER_CONNECTION_UNCHANGED);
+    assert(xbox360_controller_connection_transition(true, false) ==
+            XBOX360_CONTROLLER_DISCONNECTED);
     assert(xbox360_button_transition(0x1000u, 0x0000u, 0x1000u, pressed) && !pressed);
     assert(xbox360_stick_axis_to_godot(INT16_MIN, false) == -1.0f);
     assert(xbox360_stick_axis_to_godot(INT16_MAX, false) == 1.0f);
