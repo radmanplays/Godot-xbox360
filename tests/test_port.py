@@ -1277,7 +1277,9 @@ NTSTATUS xsdk_audio_speakers(void) { return STATUS_SUCCESS; }
         self.assertIn("xbox360_vibration_expired(now, timestamp, duration)", source)
         self.assertIn("xbox360_trigger_axis_index(i - 4)", source)
         self.assertNotIn("JOY_AXIS_6, JOY_AXIS_7", source)
-        self.assertIn("XBOX360_CONTROLLER_DISCONNECTED", source)
+        self.assertIn("XBOX360_CONTROLLER_DISCONNECTED", helper)
+        self.assertIn("xbox360_controller_poll_action", helper)
+        self.assertIn("XBOX360_CONTROLLER_POLL_DISCONNECTED", source)
         self.assertIn("XBOX360_CONTROLLER_CONNECTED", source)
         for mapping in (
                 "{ INPUT_GAMEPAD_A, JOY_XBOX_A }",
@@ -1322,7 +1324,7 @@ NTSTATUS xsdk_audio_speakers(void) { return STATUS_SUCCESS; }
             source = """#include <errno.h>
 #include <stddef.h>
 enum { XSDK_PATH_BYTES = 260 };
-static int append_names(char resolved[XSDK_PATH_BYTES], const char *path) {
+static int append_names(char resolved[XSDK_PATH_BYTES], const char *path)\n{
 	size_t root = 1;
 	size_t length = 1;
 	size_t name_bytes = 4;
