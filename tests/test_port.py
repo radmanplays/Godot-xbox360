@@ -1017,6 +1017,9 @@ class PortTests(unittest.TestCase):
         self.assertIn("virtual String shader_get_code", header)
         self.assertIn("shader->code = p_code", source)
         self.assertIn("shader_get_code(shader)", source)
+        free_method = source.split("bool RasterizerStorageXbox360::free", 1)[1].split("RID RasterizerStorageXbox360::_multimesh_create", 1)[0]
+        self.assertIn("shader_owner.owns(p_rid)", free_method)
+        self.assertIn("shader_owner.free(p_rid)", free_method)
 
 
     def test_material_cull_mode_helper(self):

@@ -1416,6 +1416,12 @@ bool RasterizerStorageXbox360::free(RID p_rid) {
     for (int i = texture_revisions.size() - 1; i >= 0; --i) {
         if (texture_revisions[i].texture == p_rid) texture_revisions.remove(i);
     }
+    if (shader_owner.owns(p_rid)) {
+        ShaderData *shader = shader_owner.get(p_rid);
+        shader_owner.free(p_rid);
+        memdelete(shader);
+        return true;
+    }
     if (material_owner.owns(p_rid)) {
         MaterialData *material = material_owner.get(p_rid);
         material_owner.free(p_rid);
