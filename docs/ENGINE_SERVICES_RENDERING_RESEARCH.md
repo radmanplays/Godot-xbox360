@@ -2,7 +2,7 @@
 
 The Xbox OS layer also overrides `OS::debug_break()` to log a diagnostic instead of inheriting a Unix `SIGTRAP`/signal path; xsdk signal delivery and debugger break semantics are not used by this port.
 
-Research baseline: Godot 3.5.3 commit `6c814135b69d4e703956bacc2073b4b179ff5a00` and xsdk commit `9e6de98f6b5d737bce0fecd2864edae94bdd2637`. This document records the source/API findings that should drive the next implementation stages. The associated roadmap is limited to code changes, host-side validation, reproducible builds and GitHub Actions.
+Research baseline: Godot 3.5.3 commit `6c814135b69d4e703956bacc2073b4b179ff5a00` and xsdk commit `9e6de98f6b5d737bce0fecd2864edae94bdd2637`. This document records the source/API findings that should drive the next implementation stages. The associated roadmap is limited to code changes, host-side validation and reproducible local builds.
 
 ## 1. Platform architecture
 
@@ -160,16 +160,16 @@ A source audit found that the second triangle of `draw_textured_quad()` omitted 
 
 **Remaining common semantics.**
 - Nine-patches are implemented with separate horizontal/vertical stretch, tile and tile-fit modes, border geometry and optional center omission. The renderer reads Godot 3.5's `rendering/2d/options/ninepatch_mode` (default 1): scaling mode uses the upstream shared `s_ratio = max(1, source_width/draw_width, source_height/draw_height)` for both axes; fixed mode uses ratio 1. Host fixtures cover scaled border geometry and center mapping. `CANVAS_RECT_CLIP_UV` clamps the interpolated UV per sample to the source-region bounds after tile/flip/transpose mapping, matching the GLES3 fragment shader. Remaining work includes full edge-case compatibility for every source-rectangle/flip/transpose combination. Nearest/bilinear filter selection and GL mirrored-repeat addressing are implemented for the current 2D and 3D CPU sampling paths; mipmap selection, anisotropic filtering and sRGB-to-linear conversion remain unsupported and are reported once per flag.
-- CanvasItem modulation, self-modulation, per-vertex color and blend modes.
+- CanvasItem modulation, self-modulation, per-vertex color and `CanvasItemMaterial` mix/add/subtract/multiply/premultiplied-alpha/disabled blend-mode dispatch. Shader pixels and custom material parameters remain unsupported.
 - `TEXTURE_FLAG_FILTER` now selects nearest or bilinear CPU sampling in 2D CanvasItem and 3D material paths. Repeat/clamp/mirrored-repeat selection is supported. Mip selection, anisotropic filtering and sRGB-to-linear conversion remain future work and are reported.
-- Mesh and multimesh canvas commands, particles, polygon skeleton/bone data and custom draw commands.
-- CanvasItem material/shader behavior, screen-reading effects and light/shadow interactions.
+- CanvasItem mesh and MultiMesh commands are implemented. Particle rendering, polygon skeleton/bone data and custom draw commands remain unsupported.
+- CanvasItemMaterial blend-state metadata is implemented, but shader pixel execution/custom parameters, CanvasItem `unshaded`/`light_only` behavior, Canvas lights/shadows and screen-reading effects remain unsupported.
 - Font atlas/glyph drawing, clipping and transform edge cases required by Control/UI scenes.
 
 **Implementation direction.** Work from Godot 3.5's `RasterizerCanvas::canvas_render_items` command switch and storage accessors. Add one command family at a time with a host-rendered fixture and pixel comparison. Avoid implementing an approximate command while reporting it as fully supported.
 
 
-**Unsupported-command diagnostics.** The Xbox CanvasItem dispatcher now logs each unimplemented `Command::TYPE_*` value once (with an aggregate bucket for out-of-range values) instead of silently ignoring it. This is a diagnostics improvement only; it does not add command rendering coverage. The remaining particle, shader/material, blend-mode and advanced texture paths remain explicitly incomplete.
+**Unsupported-command diagnostics.** The Xbox CanvasItem dispatcher logs each unimplemented `Command::TYPE_*` value once (with an aggregate bucket for out-of-range values) instead of silently ignoring it. CanvasItemMaterial blend-mode dispatch is implemented in the CPU path; particle rendering, shader pixel execution/custom parameters, Canvas lighting and advanced texture sampling remain incomplete.
 ### 3.4 3D geometry, materials and scene effects
 
 **Already present.** The current CPU scene path handles basic indexed/unindexed triangles, strips/fans, camera transforms, clipping, depth, normals, vertex colors, UV0, basic albedo textures and diffuse directional/omni/spot lighting.
@@ -213,7 +213,7 @@ The next work must stay on engine services and rendering until their code/CI gat
 3. **Input:** four-device state, reconnect cleanup, vibration and normalized axes.
 4. **Audio/lifecycle:** channel correctness, timeout/underrun accounting, restart and shutdown safety.
 5. **Viewport/storage renderer foundation:** independent render targets, texture exposure, resize and clear modes.
-6. **2D completion:** common CanvasItem commands, blend/filter modes, fonts and host image fixtures.
+6. **2D completion:** remaining CanvasItem semantics (shader pixels, particles, Canvas lights), font/UI behavior, full texture-flag handling and host image fixtures.
 7. **3D completion:** geometry deformation/instancing, material semantics, transparency, then environment/shadow features.
 8. **Xenos backend:** GPU resource layer, shader subset, CanvasItem path, then 3D path; keep CPU tests as regression coverage.
 9. **Compatibility/diagnostics:** feature matrix, import/render fixtures, memory/performance benchmarks and predictable unsupported-feature reporting.
