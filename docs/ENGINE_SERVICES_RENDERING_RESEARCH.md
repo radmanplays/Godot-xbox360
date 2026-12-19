@@ -96,7 +96,7 @@ The pinned xsdk contract is explicit: `xsdk_audio_next_frame()` waits for a free
 
 **Remaining direction.**
 - Keep the physical stereo/5.1 speaker route unvalidated; the pinned source audit and host fixtures cover channel count and conversion layout, not the console's audible output.
-- Add deterministic host fixtures for full AudioServer stream lifecycle, restart, underrun and close while idle; current host tests cover queue wait-state classification and the pinned-xsdk patcher's generation/drain transformation and idempotence, but do not execute the PowerPC callback.
+- The host pthread fixture now executes the patched xsdk callback against the queue model: initial silence is not counted as an underrun, one queued frame is consumed, sustained post-drain callbacks increment `silent`, close while idle succeeds, and close/reopen resets queue statistics while rejecting stale callback generations. This exercises the patched callback and its generation/drain barrier, not a physical XAudio device or Godot's full AudioServer worker; that end-to-end stream integration remains unverified.
 - Keep XMA decoding out of the PCM engine audio milestone: Godot's mixer already produces PCM and does not require the console's XMA voice path.
 
 ### 2.5 Time, threads and OS lifecycle

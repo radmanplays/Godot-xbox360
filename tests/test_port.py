@@ -869,6 +869,27 @@ static void callback(const uint32_t *context) {
     (void)context;
     const uint32_t driver = __atomic_load_n(&audio.driver, __ATOMIC_ACQUIRE);
     if (!driver) return;
+    const uint32_t taken = audio.taken;
+    const uint32_t queued = __atomic_load_n(&audio.queued, __ATOMIC_ACQUIRE);
+    const uint32_t waiting = queued - taken;
+    const float *frame = slot_frame(SILENCE_SLOT);
+    if (waiting) {
+        frame = slot_frame(taken % audio.slots);
+        audio.freed_tick[(taken + 1) % audio.slots] = time_base();
+        __atomic_store_n(&audio.taken, taken + 1, __ATOMIC_RELEASE);
+    } else if (queued) {
+        __atomic_store_n(&audio.silent, audio.silent + 1, __ATOMIC_RELAXED);
+    }
+    if (queued && waiting < audio.fewest_queued)
+        __atomic_store_n(&audio.fewest_queued, waiting, __ATOMIC_RELAXED);
+    (void)XAudioSubmitRenderDriverFrame(driver, frame);
+    if (waiting)
+        (void)KeSetEvent((void *)(uintptr_t)audio.event_object, 0, 0);
+}
+void xsdk_audio_queue_frame(void) {
+    const uint32_t queued = audio.queued;
+    assert(queued - __atomic_load_n(&audio.taken, __ATOMIC_ACQUIRE) < audio.frames_ahead);
+    __atomic_store_n(&audio.queued, queued + 1, __ATOMIC_RELEASE);
 }
 static NTSTATUS create_once(void) { return STATUS_SUCCESS; }
 NTSTATUS xsdk_audio_open(uint32_t frames_ahead) {
@@ -915,6 +936,21 @@ int main(void) {
     uint32_t before;
 
     assert(xsdk_audio_open(1) == STATUS_SUCCESS);
+    /* The callback starts on silence; this is not counted as an underrun until
+     * at least one frame has entered the queue and the callback drains it. */
+    assert(audio.queued == 0 && audio.taken == 0 && audio.silent == 0);
+    registered_client.callback(&registered_client.context);
+    assert(audio.silent == 0);
+    xsdk_audio_queue_frame();
+    registered_client.callback(&registered_client.context);
+    assert(audio.taken == 1 && audio.silent == 0);
+    for (uint32_t i = 0; i < 32; ++i)
+        registered_client.callback(&registered_client.context);
+    assert(audio.silent == 32);
+    assert(audio.fewest_queued == 0);
+    assert(xsdk_audio_close() == STATUS_SUCCESS);
+
+    assert(xsdk_audio_open(1) == STATUS_SUCCESS);
     stale = registered_client;
     assert(xsdk_audio_close() == STATUS_SUCCESS);
     before = submitted_frames;
@@ -925,6 +961,8 @@ int main(void) {
     stale = registered_client;
     assert(xsdk_audio_close() == STATUS_SUCCESS);
     assert(xsdk_audio_open(1) == STATUS_SUCCESS);
+    assert(audio.queued == 0 && audio.taken == 0 && audio.silent == 0);
+    assert(audio.fewest_queued == audio.frames_ahead);
     before = submitted_frames;
     stale.callback(&stale.context);
     assert(submitted_frames == before);
