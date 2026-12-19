@@ -95,7 +95,7 @@ OS_Xbox360::OS_Xbox360() {
         last_vibration_right[device] = 0;
         for (int axis = 0; axis < 6; ++axis) last_axes[device][axis] = 0.0f;
     }
-    ticks_start_100ns = 0;
+    ticks_start_usec = 0;
     gpu_ticks_active = false;
     gpu_ticks_start = 0;
     gpu_ticks_offset_usec = 0;
@@ -117,7 +117,13 @@ void OS_Xbox360::initialize_core() {
     OS_Unix::initialize_core();
     mount_user_data();
     ticks_mutex.lock();
-    KeQuerySystemTime(&ticks_start_100ns);
+    struct timespec ticks_start;
+    memset(&ticks_start, 0, sizeof(ticks_start));
+    if (clock_gettime(CLOCK_MONOTONIC, &ticks_start) == 0) {
+        ticks_start_usec = xbox360_timespec_to_usec(ticks_start.tv_sec, ticks_start.tv_nsec);
+    } else {
+        ticks_start_usec = 0;
+    }
     gpu_ticks_active = false;
     gpu_ticks_start = 0;
     gpu_ticks_offset_usec = 0;
@@ -558,15 +564,25 @@ void OS_Xbox360::delay_usec(uint32_t p_usec) const {
 }
 
 uint64_t OS_Xbox360::get_ticks_usec() const {
-    uint64_t system_time = 0;
-    KeQuerySystemTime(&system_time);
-    const uint64_t system_elapsed = system_time >= ticks_start_100ns ?
-            (system_time - ticks_start_100ns) / 10ULL : 0ULL;
+    /* xsdk's CLOCK_MONOTONIC is backed by the CPU time base. CLOCK_REALTIME /
+     * KeQuerySystemTime can step, so it must not be used for Godot's elapsed
+     * tick API when the display clock is not available. */
+    struct timespec monotonic_now;
+    memset(&monotonic_now, 0, sizeof(monotonic_now));
+    if (clock_gettime(CLOCK_MONOTONIC, &monotonic_now) != 0) {
+        ticks_mutex.lock();
+        const uint64_t last = gpu_ticks_last_usec;
+        ticks_mutex.unlock();
+        return last;
+    }
+    const uint64_t monotonic_usec =
+            xbox360_timespec_to_usec(monotonic_now.tv_sec, monotonic_now.tv_nsec);
+    const uint64_t system_elapsed =
+            xbox360_monotonic_elapsed_usec(ticks_start_usec, monotonic_usec);
 
-    /* The xsdk GPU clock is monotonic and has a documented rate. Bridge its
-     * reset-at-gpu-open epoch to the system-time epoch on the first read after
-     * display initialization. The lock also protects first-use/rebase against
-     * the audio mixer thread calling get_ticks_usec concurrently. */
+    /* The xsdk GPU clock has a separate reset-at-open epoch. Bridge it to the
+     * monotonic CPU clock, and preserve the last value when the GPU is closed
+     * or its clock is reset. The lock protects audio-thread reads and rebases. */
     ticks_mutex.lock();
     uint64_t result = system_elapsed;
     uint64_t gpu_now = 0;
@@ -578,12 +594,9 @@ uint64_t OS_Xbox360::get_ticks_usec() const {
             gpu_ticks_active = true;
         }
         result = gpu_ticks_offset_usec + xbox360_gpu_ticks_to_usec(gpu_now - gpu_ticks_start);
-        if (result < gpu_ticks_last_usec) result = gpu_ticks_last_usec;
-        gpu_ticks_last_usec = result;
-    } else if (gpu_ticks_active && gpu_ticks_last_usec > result) {
-        /* Keep the API monotonic if the renderer is torn down during exit. */
-        result = gpu_ticks_last_usec;
     }
+    result = xbox360_monotonic_clamp_usec(result, gpu_ticks_last_usec);
+    gpu_ticks_last_usec = result;
     ticks_mutex.unlock();
     return result;
 }

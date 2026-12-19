@@ -33,7 +33,7 @@ class OS_Xbox360 : public OS_Unix {
     uint64_t last_vibration_timestamp[4];
     uint16_t last_vibration_left[4];
     uint16_t last_vibration_right[4];
-    uint64_t ticks_start_100ns;
+    uint64_t ticks_start_usec;
     mutable Mutex ticks_mutex;
     mutable bool gpu_ticks_active;
     mutable uint64_t gpu_ticks_start;

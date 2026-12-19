@@ -10,6 +10,21 @@ static inline uint64_t xbox360_gpu_ticks_to_usec(uint64_t ticks) {
     return (ticks / 1995ULL) * 4ULL + ((ticks % 1995ULL) * 4ULL) / 1995ULL;
 }
 
+/* xsdk CLOCK_MONOTONIC supplies nonnegative seconds/nanoseconds from the CPU
+ * time base. Keep conversion and epoch subtraction testable on the host. */
+static inline uint64_t xbox360_timespec_to_usec(int64_t seconds, int64_t nanoseconds) {
+    if (seconds < 0 || nanoseconds < 0) return 0;
+    return (uint64_t)seconds * 1000000ULL + (uint64_t)nanoseconds / 1000ULL;
+}
+
+static inline uint64_t xbox360_monotonic_elapsed_usec(uint64_t start, uint64_t now) {
+    return now >= start ? now - start : 0;
+}
+
+static inline uint64_t xbox360_monotonic_clamp_usec(uint64_t candidate, uint64_t last) {
+    return candidate >= last ? candidate : last;
+}
+
 /* Windows/XAM time-zone bias is minutes west of UTC; Godot's TimeZoneInfo
  * uses minutes east of UTC. Standard/daylight adjustments are added only for
  * the state reported by GetTimeZoneInformation. */

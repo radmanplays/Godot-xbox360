@@ -66,6 +66,14 @@ int main() {
     assert(xbox360_vibration_to_motor(1.5f) == 65535);
     assert(xbox360_vibration_to_motor(-0.5f) == 0);
     assert(xbox360_vibration_to_motor(NAN) == 0);
+
+    assert(xbox360_timespec_to_usec(1, 500000000) == 1500000);
+    assert(xbox360_timespec_to_usec(-1, 0) == 0);
+    assert(xbox360_timespec_to_usec(1, -1) == 0);
+    assert(xbox360_monotonic_elapsed_usec(1000, 1500) == 500);
+    assert(xbox360_monotonic_elapsed_usec(1500, 1000) == 0);
+    assert(xbox360_monotonic_clamp_usec(100, 200) == 200);
+    assert(xbox360_monotonic_clamp_usec(250, 200) == 250);
     assert(xbox360_gpu_ticks_to_usec(0) == 0);
     assert(xbox360_gpu_ticks_to_usec(1995) == 4);
     assert(xbox360_gpu_ticks_to_usec(49875) == 100);

@@ -902,6 +902,17 @@ class PortTests(unittest.TestCase):
             ])
             subprocess.check_call([str(binary)])
 
+    def test_elapsed_ticks_use_monotonic_clock_not_wall_clock(self):
+        source = (PORT / "os_xbox360.cpp").read_text(encoding="utf-8")
+        header = (PORT / "os_xbox360.h").read_text(encoding="utf-8")
+        helpers = (PORT / "timer_helpers.h").read_text(encoding="utf-8")
+        self.assertIn("clock_gettime(CLOCK_MONOTONIC", source)
+        self.assertNotIn("KeQuerySystemTime(&ticks_start", source)
+        self.assertIn("ticks_start_usec", header)
+        self.assertIn("xbox360_monotonic_clamp_usec", source)
+        self.assertIn("xbox360_timespec_to_usec", helpers)
+
+
     def test_controller_connection_transitions_drive_xam_polling(self):
         helper = (PORT / "controller_input_helpers.h").read_text(encoding="utf-8")
         source = (PORT / "os_xbox360.cpp").read_text(encoding="utf-8")
