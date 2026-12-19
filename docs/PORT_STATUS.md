@@ -13,7 +13,7 @@ The Godot renderer is no longer a pure headless dummy path. `RasterizerXbox360` 
 
 ## OS service compatibility
 
-The inherited Unix processor-count implementation is compatible with xsdk: both configured and online processor queries report six hardware threads. The Xbox OS layer maps the console language returned by xsdk_system_language() to Godot locale tags, with host coverage for all twelve languages. System-directory requests return an empty path because xsdk has no desktop Documents/Downloads folder service.
+The inherited Unix processor-count implementation is compatible with xsdk: both configured and online processor queries report six hardware threads. The Xbox OS layer maps the console language returned by xsdk_system_language() to Godot locale tags, with host coverage for all twelve languages. System-directory requests return an empty path because xsdk has no desktop Documents/Downloads folder service. Godot's data, config and cache roots resolve to the same title-scoped `user://` root (`save:/` when mounted, `game:/` as a nonpersistent fallback), avoiding the base OS `.` path.
 
 Elapsed ticks use xsdk `CLOCK_MONOTONIC`, backed by the CPU timebase, rather than `KeQuerySystemTime`/`CLOCK_REALTIME`, which can step. The GPU clock is bridged to this monotonic epoch; the returned value is clamped across GPU reset and teardown. Host helper assertions cover timespec conversion, elapsed subtraction and monotonic clamping. This is source/helper validation, not runtime timing validation.
 

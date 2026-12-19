@@ -943,6 +943,14 @@ class PortTests(unittest.TestCase):
         self.assertIn("XBOX360_CONTROLLER_CONNECTED", source)
 
 
+    def test_os_data_config_and_cache_roots_use_title_user_storage(self):
+        header = (PORT / "os_xbox360.h").read_text(encoding="utf-8")
+        source = (PORT / "os_xbox360.cpp").read_text(encoding="utf-8")
+        for method in ("get_data_path", "get_config_path", "get_cache_path"):
+            self.assertIn("virtual String " + method + "() const;", header)
+            self.assertIn("String OS_Xbox360::" + method + "() const { return get_user_data_dir(); }", source)
+
+
     def test_os_reports_save_flush_failure_separately_from_close(self):
         source = (PORT / "os_xbox360.cpp").read_text(encoding="utf-8")
         self.assertIn("const uint32_t flush_status = user_data_save.flush_result;", source)

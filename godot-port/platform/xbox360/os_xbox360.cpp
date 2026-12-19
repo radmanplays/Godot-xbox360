@@ -493,6 +493,10 @@ Error OS_Xbox360::dialog_input_text(String p_title, String p_description,
     return ERR_UNAVAILABLE;
 }
 
+String OS_Xbox360::get_data_path() const { return get_user_data_dir(); }
+String OS_Xbox360::get_config_path() const { return get_user_data_dir(); }
+String OS_Xbox360::get_cache_path() const { return get_user_data_dir(); }
+
 String OS_Xbox360::get_user_data_dir() const {
     /* ProjectSettings globalizes user:// through this directory. Keep the
      * normal OS fallback if XAM could not mount a save package. */

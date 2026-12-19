@@ -92,6 +92,9 @@ public:
     virtual String get_name() const;
     virtual String get_locale() const;
     virtual String get_system_dir(SystemDir p_dir, bool p_shared_storage = false) const;
+    virtual String get_data_path() const;
+    virtual String get_config_path() const;
+    virtual String get_cache_path() const;
     virtual String get_user_data_dir() const;
     virtual MainLoop *get_main_loop() const;
     virtual Date get_date(bool p_utc = false) const;
