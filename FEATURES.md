@@ -21,7 +21,6 @@ Status meanings:
 | Storage | FATX roots, path checks, error mapping and unsupported link behavior | IMPLEMENTED | Godot/xsdk compatibility patch and FATX helpers; FATX kernel behavior requires target testing |
 | Storage | Full POSIX filesystem semantics and persistent fallback when save mount fails | BLOCKED | FATX lacks symlinks/full POSIX permissions/fine timestamps; game:/ fallback is explicitly non-persistent |
 | OS | Desktop process creation, signals and dynamic library loading | BLOCKED | xsdk title runtime has a single-process model; pinned-source patch returns unavailable and disables POSIX signal/dlopen operations |
-| OS | Native OS video playback | BLOCKED | No native XAM video service is integrated; OS methods explicitly return ERR_UNAVAILABLE/not-playing (engine video-stream decoders are a separate feature) |
 | OS | Current working directory and relative paths | IMPLEMENTED | Inherited OS_Unix::set_cwd() uses pinned xsdk chdir/getcwd in src/path.c; xsdk tracks the current directory under a mutex |
 | Network | IPv4 TCP/UDP/DNS adapter and Mbed TLS entropy integration | IMPLEMENTED | Patched Godot Unix sources and xsdk entropy helper; target build and real TLS handshake need verification |
 | Network | IPv6, multicast and System Link | BLOCKED | Not implemented by pinned adapter and not assumed available |

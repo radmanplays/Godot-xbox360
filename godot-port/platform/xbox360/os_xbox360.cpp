@@ -491,19 +491,6 @@ String OS_Xbox360::get_stdin_string(bool p_block) {
     return String();
 }
 
-Error OS_Xbox360::native_video_play(String p_path, float p_volume, String p_audio_track, String p_subtitle_track) {
-    (void)p_path;
-    (void)p_volume;
-    (void)p_audio_track;
-    (void)p_subtitle_track;
-    return ERR_UNAVAILABLE;
-}
-
-bool OS_Xbox360::native_video_is_playing() const { return false; }
-void OS_Xbox360::native_video_pause() {}
-void OS_Xbox360::native_video_unpause() {}
-void OS_Xbox360::native_video_stop() {}
-
 Point2 OS_Xbox360::get_mouse_position() const { return Point2(); }
 int OS_Xbox360::get_mouse_button_state() const { return 0; }
 void OS_Xbox360::set_window_title(const String &p_title) { (void)p_title; }

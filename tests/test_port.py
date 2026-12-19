@@ -1930,20 +1930,6 @@ int xsdk_path_resolve(int dir_fd, const char *path, char resolved[XSDK_PATH_BYTE
         self.assertEqual(len(re.findall(r"\bvirtual\s+Error\s+dialog_show\s*\(", header)), 1)
         self.assertEqual(len(re.findall(r"\bvirtual\s+Error\s+dialog_input_text\s*\(", header)), 1)
 
-    def test_native_video_services_fail_explicitly(self):
-        header = (PORT / "os_xbox360.h").read_text(encoding="utf-8")
-        source = (PORT / "os_xbox360.cpp").read_text(encoding="utf-8")
-        self.assertIn("virtual Error native_video_play(", header)
-        self.assertIn("virtual bool native_video_is_playing() const;", header)
-        self.assertIn("virtual void native_video_pause();", header)
-        self.assertIn("virtual void native_video_unpause();", header)
-        self.assertIn("virtual void native_video_stop();", header)
-        native_video = source.split("Error OS_Xbox360::native_video_play(", 1)[1].split(
-            "Point2 OS_Xbox360::get_mouse_position()", 1
-        )[0]
-        self.assertIn("return ERR_UNAVAILABLE;", native_video)
-        self.assertIn("bool OS_Xbox360::native_video_is_playing() const { return false; }", native_video)
-
     def test_font_glyphs_use_the_implemented_textured_region_path(self):
         renderer = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
         self.assertIn("case Command::TYPE_RECT:", renderer)

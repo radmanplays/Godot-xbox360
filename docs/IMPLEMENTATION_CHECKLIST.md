@@ -22,7 +22,7 @@ Persistent execution ledger for docs/ROADMAP.md. Update it when implementation o
 | Four-controller input, reconnect and vibration | IMPLEMENTED | Controller helper and OS adapter; console hotplug/motor test required |
 | Audio conversion and queue callback close/reopen barrier | IMPLEMENTED | Audio helper/driver and pinned xsdk patch; physical output unverified |
 | IPv4 TCP/UDP/DNS and Mbed TLS entropy adapter | IMPLEMENTED | Unix source patch and entropy helper; current pinned build and TLS handshake required |
-| Audit remaining inherited OS services | IN PROGRESS | Checked shell_open (base ERR_UNAVAILABLE), clipboard (in-process OS store only), native-video (explicit ERR_UNAVAILABLE), power (unknown), stdin (empty/nonblocking) and cwd (xsdk chdir/getcwd); continue auditing screen/display defaults |
+| Audit remaining inherited OS services | IN PROGRESS | Checked shell_open (base ERR_UNAVAILABLE), clipboard (in-process OS store only), power (unknown), stdin (empty/nonblocking) and cwd (xsdk chdir/getcwd); continue auditing screen/display defaults |
 | Full POSIX filesystem, IPv6/multicast/System Link | BLOCKED | FATX/xsdk limitations documented in FEATURES.md and PORT_STATUS.md |
 
 ## Stage 2 — 2D and Viewport rendering
