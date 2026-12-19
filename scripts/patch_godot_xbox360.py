@@ -176,7 +176,7 @@ else:
     replace_once(
         dir_access,
         "\tint err = errno;\n\n\tif (success)",
-        "\tint err = errno;\n#ifdef XBOX360_ENABLED\n\tif (xbox360_fatx_errno_is_path_error(err)) return ERR_FILE_BAD_PATH;\n#endif\n\n\tif (success)",
+        "\tint err = errno;\n\n\tif (success) {\n\t\treturn OK;\n\t};\n#ifdef XBOX360_ENABLED\n\tif (xbox360_fatx_errno_is_path_error(err)) return ERR_FILE_BAD_PATH;\n#endif\n\n\tif (err == EEXIST)",
     )
     replace_once(
         dir_access,

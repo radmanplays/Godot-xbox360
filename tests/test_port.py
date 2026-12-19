@@ -85,7 +85,9 @@ def write_mock_filesystem_sources(source):
         'Error DirAccessUnix::make_dir(String p_dir) {\n'
         '\tbool success = (mkdir(p_dir.utf8().get_data(), 0777) == 0);\n'
         '\tint err = errno;\n\n'
-        '\tif (success) { return OK; }\n'
+        '\tif (success) {\n'
+        '\t\treturn OK;\n'
+        '\t};\n'
         '\tif (err == EEXIST) { return ERR_ALREADY_EXISTS; }\n'
         '\treturn ERR_CANT_CREATE;\n'
         '}\n'
@@ -410,6 +412,8 @@ class PortTests(unittest.TestCase):
             self.assertIn("return ERR_UNAVAILABLE;", link_xbox)
             self.assertNotIn("symlink(", link_xbox)
             self.assertIn("xbox360_fatx_errno_is_path_error(err)", dir_access)
+            mkdir_block = dir_access.split("Error DirAccessUnix::make_dir", 1)[1].split("Error DirAccessUnix::change_dir", 1)[0]
+            self.assertLess(mkdir_block.index("if (success)"), mkdir_block.index("xbox360_fatx_errno_is_path_error(err)"))
             self.assertIn("xbox360_fatx_errno_is_path_error(errno)", dir_access)
             self.assertIn("return ERR_FILE_BAD_PATH;", dir_access)
             self.assertIn("#ifdef XBOX360_ENABLED\n\t(void)p_source;", link_xbox)
