@@ -200,6 +200,8 @@ class PortTests(unittest.TestCase):
                 'Error NetSocketPosix::recvfrom(uint8_t *p_buffer, int p_len, int &r_read, IP_Address &r_ip, uint16_t &r_port, bool p_peek) { return OK; }\n'
                 'Error NetSocketPosix::send(const uint8_t *p_buffer, int p_len, int &r_sent) { return OK; }\n'
                 'void NetSocketPosix::set_ipv6_only_enabled(bool p_enabled) {}\n'
+                'void NetSocketPosix::set_reuse_port_enabled(bool p_enabled) {}\n'
+                'bool NetSocketPosix::is_open() const { return false; }\n'
                 'void NetSocketPosix::set_tcp_no_delay_enabled(bool p_enabled) {}\n'
                 'int NetSocketPosix::get_available_bytes() const { return 0; }\n'
                 'Ref<NetSocket> NetSocketPosix::accept(IP_Address &r_ip, uint16_t &r_port) { return Ref<NetSocket>(); }\n',
@@ -318,7 +320,12 @@ class PortTests(unittest.TestCase):
             self.assertIn("ip_type = IP::TYPE_IPV4;", net_socket)
             self.assertIn("return ERR_UNAVAILABLE;", net_socket)
             self.assertIn("xsdk does not expose FIONREAD/ioctl", net_socket)
-            self.assertIn("#define SO_REUSEPORT SO_REUSEADDR", net_socket)
+            reuse_port = net_socket.split("void NetSocketPosix::set_reuse_port_enabled", 1)[1].split(
+                "bool NetSocketPosix::is_open", 1)[0]
+            reuse_port_xbox = reuse_port.split("#ifdef XBOX360_ENABLED", 1)[1].split("#else", 1)[0]
+            self.assertIn("SO_REUSEPORT is unsupported on Xbox 360", reuse_port_xbox)
+            self.assertNotIn("setsockopt", reuse_port_xbox)
+            self.assertNotIn("#define SO_REUSEPORT SO_REUSEADDR", net_socket)
             resolve_xbox = ip_unix.split("void IP_Unix::_resolve_hostname(", 1)[1].split("#else", 1)[0]
             self.assertIn("hints.ai_family = AF_INET;", resolve_xbox)
             self.assertNotIn("if_nametoindex", ip_unix)

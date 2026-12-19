@@ -233,11 +233,6 @@ else:
     )
     replace_once(
         net_socket,
-        "#include <netinet/tcp.h>",
-        "#include <netinet/tcp.h>\n#ifdef XBOX360_ENABLED\n#ifndef SO_REUSEPORT\n#define SO_REUSEPORT SO_REUSEADDR\n#endif\n#endif"
-    )
-    replace_once(
-        net_socket,
         "#define SOCK_IOCTL ioctl",
         "#ifndef XBOX360_ENABLED\n#define SOCK_IOCTL ioctl\n#else\n#define SOCK_IOCTL(...) (-1)\n#endif"
     )
@@ -327,6 +322,18 @@ else:
         "\t(void)p_enabled;\n"
         "\t// No-op: Xbox sockets are created as IPv4 only."
     )
+    wrap_function(
+        net_socket,
+        "void NetSocketPosix::set_reuse_port_enabled(bool p_enabled)",
+        "bool NetSocketPosix::is_open() const",
+        "\t(void)p_enabled;\n"
+        "\tstatic bool warned = false;\n"
+        "\tif (!warned) {\n"
+        "\t\twarned = true;\n"
+        "\t\tprint_verbose(\"SO_REUSEPORT is unsupported on Xbox 360; request ignored.\");\n"
+        "\t}"
+    )
+
     wrap_function(
         net_socket,
         "int NetSocketPosix::get_available_bytes() const",
