@@ -131,7 +131,7 @@ The scene environment stores `canvas_max_layer` (default 0) and implements `envi
 Godot 3.5 Viewports can own separate 2D/3D worlds, act as render targets, expose a ViewportTexture, control clear/update behavior and be composited by a ViewportContainer. The Xbox rasterizer has independent software color/depth buffers per target and explicit target switching. It flushes the old target's color into its backing texture before switching, publishes a 3D scene pass before subsequent CanvasItem sampling, and composites target textures to the display framebuffer.
 
 **Implemented target contract.**
-- Each software render target owns a color buffer and depth buffer, supports allocation/resize (bounded to 4096 per side and a 16 MiB combined color/depth limit), and publishes RGBA8 backing texture data.
+- Each software render target owns a color buffer and depth buffer, supports allocation/resize (bounded to 4096 per side and a 16 MiB combined color/depth limit), and publishes RGBA8 backing texture data. Invalid dimensions, budget overflow and allocation failures are reported once per category; unchanged dimensions do not reallocate or clear the existing target.
 - `RENDER_TARGET_NO_SAMPLING` returns an invalid texture RID; merely selecting/rendering a target does not mark it as sampled.
 - `texture_get_revision()` marks the target used when the texture cache consumes the backing texture, allowing on-demand update tracking to follow sampling rather than viewport selection.
 - Target switching flushes the previous target; restore publishes a 3D pass before later canvas draws.
@@ -140,7 +140,7 @@ Godot 3.5 Viewports can own separate 2D/3D worlds, act as render targets, expose
 **Remaining target gaps.**
 - Depth texture export is currently unavailable (returns 0); external XR surfaces are recorded but not rendered.
 - MSAA, FXAA, debanding and sharpen settings are no-ops.
-- Full render-target format/flag behavior and lifetime edge cases still need image-fixture coverage.
+- MSAA, FXAA, debanding, sharpening, external texture surfaces and depth-texture export remain unsupported and are now reported when requested. Full render-target format/flag behavior and lifetime edge cases still need image-fixture coverage.
 
 ### 3.3 CanvasItem / 2D
 
