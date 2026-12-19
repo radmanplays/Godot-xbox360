@@ -105,6 +105,18 @@ def write_mock_filesystem_sources(source):
         '\tif (entry == nullptr) { list_dir_end(); return ""; }\n'
         '\treturn fix_unicode_name(entry->d_name);\n'
         '}\n'
+        'String DirAccessUnix::get_current_dir() {\n'
+        '\tString base = _get_root_path();\n'
+        '\tif (base != "") {\n'
+        '\t\tString bd = current_dir.replace_first(base, "");\n'
+        '\t\tif (bd.begins_with("/")) {\n'
+        '\t\t\treturn _get_root_string() + bd.substr(1, bd.length());\n'
+        '\t\t} else {\n'
+        '\t\t\treturn _get_root_string() + bd;\n'
+        '\t\t}\n'
+        '\t}\n'
+        '\treturn current_dir;\n'
+        '}\n'
         'Error DirAccessUnix::make_dir(String p_dir) {\n'
         '\tbool success = (mkdir(p_dir.utf8().get_data(), 0777) == 0);\n'
         '\tint err = errno;\n\n'
@@ -119,6 +131,16 @@ def write_mock_filesystem_sources(source):
         '\tif (!worked) {\n'
         '\t\treturn ERR_INVALID_PARAMETER;\n'
         '\t}\n'
+        '\tString base = _get_root_path();\n'
+        '\tif (base != String() && !try_dir.begins_with(base)) {\n'
+        '\t\tString new_dir;\n'
+        '\t\tgetcwd(real_current_dir_name, 2048);\n'
+        '\t\tnew_dir.parse_utf8(real_current_dir_name);\n'
+        '\t\tif (!new_dir.begins_with(base)) {\n'
+        '\t\t\ttry_dir = current_dir;\n'
+        '\t\t}\n'
+        '\t}\n'
+        '\tcurrent_dir = try_dir;\n'
         '}\n'
         'Error DirAccessUnix::rename(String p_path, String p_new_path) {\n'
         '\treturn ::rename(p_path.utf8().get_data(), p_new_path.utf8().get_data()) == 0 ? OK : FAILED;\n'
@@ -549,6 +571,9 @@ class PortTests(unittest.TestCase):
             link_xbox = dir_access.split("Error DirAccessUnix::create_link(", 1)[1].split("#else", 1)[0]
             self.assertIn("return ERR_UNAVAILABLE;", link_xbox)
             self.assertNotIn("symlink(", link_xbox)
+            self.assertIn("xbox360_fatx_path_prefix_case_insensitive(try_dir.utf8().get_data(), base.utf8().get_data())", dir_access)
+            self.assertIn("xbox360_fatx_path_prefix_case_insensitive(new_dir.utf8().get_data(), base.utf8().get_data())", dir_access)
+            self.assertIn("bd = current_dir.substr(base.length());", dir_access)
             self.assertIn("xbox360_fatx_component_supported(entry->d_name)", dir_access)
             self.assertIn("skipped a directory entry outside the supported FATX ANSI filename subset", dir_access)
             self.assertIn("if (entry == nullptr)", dir_access)

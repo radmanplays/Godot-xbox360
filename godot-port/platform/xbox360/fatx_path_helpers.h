@@ -44,6 +44,23 @@ static inline bool xbox360_fatx_path_supported(const char *p_path) {
 /* A readdir() name is one component, not a path. Reject names that
  * Godot would otherwise decode as UTF-8 even though xsdk's kernel path API
  * accepts only the ASCII subset used by this port. */
+/* FATX drive lookup is ASCII case-insensitive. Compare root prefixes while
+ * treating both path separators as equivalent, matching xsdk's resolver. */
+static inline bool xbox360_fatx_path_prefix_case_insensitive(const char *p_path, const char *p_prefix) {
+    if (!p_path || !p_prefix || !p_prefix[0]) return false;
+    for (size_t i = 0; p_prefix[i]; ++i) {
+        unsigned char path_value = (unsigned char)p_path[i];
+        unsigned char prefix_value = (unsigned char)p_prefix[i];
+        if (!path_value || path_value < 0x20 || path_value > 0x7E ||
+                prefix_value < 0x20 || prefix_value > 0x7E) return false;
+        if (path_value == '\\') path_value = '/';
+        if (prefix_value == '\\') prefix_value = '/';
+        if (path_value >= 'A' && path_value <= 'Z') path_value = (unsigned char)(path_value - 'A' + 'a');
+        if (prefix_value >= 'A' && prefix_value <= 'Z') prefix_value = (unsigned char)(prefix_value - 'A' + 'a');
+        if (path_value != prefix_value) return false;
+    }
+    return true;
+}
 static inline bool xbox360_fatx_component_supported(const char *p_component) {
     if (!p_component || !p_component[0]) return false;
     size_t length = 0;

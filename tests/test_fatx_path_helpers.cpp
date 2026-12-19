@@ -23,6 +23,14 @@ int main() {
     assert(xbox360_fatx_component_supported("."));
     assert(xbox360_fatx_component_supported(".."));
     assert(xbox360_fatx_component_supported("SAVE_SLOT_01"));
+    assert(xbox360_fatx_path_prefix_case_insensitive("SAVE:/profiles", "save:/"));
+    assert(xbox360_fatx_path_prefix_case_insensitive("SaVe:\\profiles", "save:/"));
+    assert(xbox360_fatx_path_prefix_case_insensitive("GAME:/", "game:/"));
+    assert(!xbox360_fatx_path_prefix_case_insensitive("gamex:/file", "game:/"));
+    assert(!xbox360_fatx_path_prefix_case_insensitive("save:/file", "hdd:/"));
+    assert(!xbox360_fatx_path_prefix_case_insensitive("save:/file", ""));
+    assert(!xbox360_fatx_path_prefix_case_insensitive(nullptr, "save:/"));
+    assert(!xbox360_fatx_path_prefix_case_insensitive("save:/file", nullptr));
     assert(!xbox360_fatx_component_supported(""));
     assert(!xbox360_fatx_component_supported(nullptr));
     const std::string directory_name_42(42, 'd');

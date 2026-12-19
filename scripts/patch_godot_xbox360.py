@@ -180,6 +180,31 @@ else:
     )
     replace_once(
         dir_access,
+        "\tif (base != String() && !try_dir.begins_with(base)) {",
+        "\tif (base != String() && !xbox360_fatx_path_prefix_case_insensitive(try_dir.utf8().get_data(), base.utf8().get_data())) {",
+    )
+    replace_once(
+        dir_access,
+        "\t\tif (!new_dir.begins_with(base)) {",
+        "\t\tif (!xbox360_fatx_path_prefix_case_insensitive(new_dir.utf8().get_data(), base.utf8().get_data())) {",
+    )
+    replace_once(
+        dir_access,
+        "\t\tString bd = current_dir.replace_first(base, \"\");",
+        "\t\tString bd;\n"
+        "#ifdef XBOX360_ENABLED\n"
+        "\t\tif (xbox360_fatx_path_prefix_case_insensitive(current_dir.utf8().get_data(), base.utf8().get_data())) {\n"
+        "\t\t\tbd = current_dir.substr(base.length());\n"
+        "\t\t} else {\n"
+        "\t\t\tbd = current_dir.replace_first(base, \"\");\n"
+        "\t\t}\n"
+        "#else\n"
+        "\t\tbd = current_dir.replace_first(base, \"\");\n"
+        "#endif",
+    )
+
+    replace_once(
+        dir_access,
         "\tif (!worked) {\n\t\treturn ERR_INVALID_PARAMETER;\n\t}",
         "\tif (!worked) {\n#ifdef XBOX360_ENABLED\n\t\tif (xbox360_fatx_errno_is_path_error(errno)) return ERR_FILE_BAD_PATH;\n#endif\n\t\treturn ERR_INVALID_PARAMETER;\n\t}",
     )
