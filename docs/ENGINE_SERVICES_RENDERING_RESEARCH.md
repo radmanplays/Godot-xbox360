@@ -159,7 +159,7 @@ A source audit found that the second triangle of `draw_textured_quad()` omitted 
 
 **Already present.** The current CPU scene path handles basic indexed/unindexed triangles, strips/fans, camera transforms, clipping, depth, normals, vertex colors, UV0, basic albedo textures and diffuse directional/omni/spot lighting.
 
-**Remaining geometry semantics.** Backface culling follows Godot's pinned GLES3 `glFrontFace(GL_CW)` convention, with positive signed area in the CPU renderer's top-left screen coordinates treated as front-facing. Material shader `render_mode` tokens `cull_back`, `cull_front` and `cull_disabled` select the matching software cull behavior; absent mode defaults to back-face culling. Host tests cover both winding decisions and shader token parsing. The scene path still logs when shadow atlases, reflection probes or sky backgrounds are requested but unsupported.
+**Remaining geometry semantics.** Backface culling follows Godot's pinned GLES3 `glFrontFace(GL_CW)` convention, with positive signed area in the CPU renderer's top-left screen coordinates treated as front-facing. Material shader `render_mode` tokens `cull_back`, `cull_front` and `cull_disabled` select the matching software cull behavior; token matching is bounded to the render-mode statement and absent mode defaults to back-face culling. This does not execute arbitrary spatial shader code. Host tests cover both winding decisions and shader token parsing. The scene path still logs when shadow atlases, reflection probes or sky backgrounds are requested but unsupported.
 
 
 - Skeleton/bone deformation and blend shapes.
