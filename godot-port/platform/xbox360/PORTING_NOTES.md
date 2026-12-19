@@ -48,7 +48,7 @@ Textured rectangles are sampled from Godot image data using CPU nearest or bilin
 
 ## Build and test
 
-Install this folder as `GODOT_SOURCE/platform/xbox360`, then run `scripts/build_godot_port.sh` from the kit. The desktop demo project starts with `scenes/Basic3D.tscn`, a rotating cube/sphere scene that exercises basic mesh geometry, albedo materials, a directional light, ambient light and a solid world background. It provides a desktop reference, not proof of Xbox hardware support.
+Install this folder as `GODOT_SOURCE/platform/xbox360`, then run `scripts/build_godot_port.sh` from the kit. XBOX360_TITLE_ID must contain eight hexadecimal digits, XBOX360_TITLE_NAME must be non-empty and printable, and XBOX360_TITLE_VERSION must use major.minor.build.fix with 4/4/16/8-bit components. These build-time metadata fields are not per-project editor preset settings. The desktop demo project starts with `scenes/Basic3D.tscn`, a rotating cube/sphere scene that exercises basic mesh geometry, albedo materials, a directional light, ambient light and a solid world background. It provides a desktop reference, not proof of Xbox hardware support.
 
 Host tests can be run with:
 
