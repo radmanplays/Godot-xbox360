@@ -12,6 +12,9 @@ int main() {
     const std::string path_component_43 = std::string("save:/") + std::string(43, 'x');
     assert(xbox360_fatx_path_supported(path_component_42.c_str()));
     assert(!xbox360_fatx_path_supported(path_component_43.c_str()));
+    const std::string drive_component_43 = std::string(43, 'x') + ":/file";
+    assert(!xbox360_fatx_path_supported(drive_component_43.c_str()));
+    assert(!xbox360_fatx_path_supported("bad\xC3:/file"));
     assert(!xbox360_fatx_path_supported("save:/bad/\xC3\xA9.txt"));
     assert(!xbox360_fatx_path_supported("save:/bad/line\nfeed"));
     assert(xbox360_fatx_component_length("save:/") == 0);

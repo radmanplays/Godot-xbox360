@@ -1750,6 +1750,7 @@ static int append_names(char resolved[XSDK_PATH_BYTES], const char *path)\n{
 	size_t length = 1;
 	size_t name_bytes = 4;
 	if (name_bytes > 0 && path[name_bytes - 1] == ':') {
+		if (!start_at_drive(resolved, path, name_bytes)) return ENAMETOOLONG;
 		return 0;
 	} else if (name_bytes == 2 && path[0] == '.' && path[1] == '.') {
 		return 0;
@@ -1768,6 +1769,9 @@ static int append_names(char resolved[XSDK_PATH_BYTES], const char *path)\n{
             subprocess.check_call(command)
             patched = path_file.read_text(encoding="utf-8")
             self.assertIn("xbox360_fatx_component_error", patched)
+            self.assertIn("xbox360_fatx_drive_error", patched)
+            self.assertIn("name_bytes - 1", patched)
+            self.assertIn("if (name_bytes == 1) return EINVAL;", patched)
             self.assertIn("FATX_MAX_COMPONENT_BYTES", patched)
             self.assertIn("return EILSEQ;", patched)
             self.assertIn("if (component_error) return component_error;", patched)

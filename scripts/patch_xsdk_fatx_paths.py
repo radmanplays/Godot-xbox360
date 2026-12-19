@@ -47,6 +47,13 @@ static int xbox360_fatx_component_error(const char *component, size_t length)
         helper + "static int append_names(char resolved[XSDK_PATH_BYTES], const char *path)\n{",
         "xbox360_fatx_component_error",
     )
+    drive_branch = """if (name_bytes > 0 && path[name_bytes - 1] == ':') {\n\t\t\tif (name_bytes == 1) return EINVAL;\n\t\t\tconst int drive_error = xbox360_fatx_component_error(path, name_bytes - 1);\n\t\t\tif (drive_error) return drive_error;\n"""
+    text = replace_once(
+        text, drive_branch,
+        """if (name_bytes > 0 && path[name_bytes - 1] == ':') {\n\t\t\tif (name_bytes == 1) return EINVAL;\n\t\t\tconst int drive_error = xbox360_fatx_component_error(path, name_bytes - 1);\n\t\t\tif (drive_error) return drive_error;\n""",
+        "xbox360_fatx_drive_error",
+    )
+
     old_branch = """\t\t} else if (name_bytes > 0 && !(name_bytes == 1 && path[0] == '.')) {
 \t\t\tconst size_t separator_bytes = length > root ? 1 : 0;"""
     new_branch = """\t\t} else if (name_bytes > 0 && !(name_bytes == 1 && path[0] == '.')) {
