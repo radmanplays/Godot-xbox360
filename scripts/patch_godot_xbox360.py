@@ -491,15 +491,17 @@ else:
     replace_once(
         net_socket,
         "\tif (ret < 0 || pfd.revents & POLLERR) {\n\t\t_get_socket_error();",
-        "\tif (ret < 0 || pfd.revents & POLLERR) {\n"
+        "\tif (ret < 0 || pfd.revents & (POLLERR | POLLNVAL)) {\n"
         "#ifdef XBOX360_ENABLED\n"
-        "\t\tif (pfd.revents & POLLERR) {\n"
+        "\t\tif (pfd.revents & POLLNVAL) errno = EBADF;\n"
+        "\t\telse if (pfd.revents & POLLERR) {\n"
         "\t\t\tint socket_error = 0;\n"
         "\t\t\tsocklen_t error_length = sizeof(socket_error);\n"
         "\t\t\tif (getsockopt(_sock, SOL_SOCKET, SO_ERROR, &socket_error, &error_length) == 0) errno = socket_error;\n"
         "\t\t}\n"
         "#endif\n"
-        "\t\t_get_socket_error();"
+        "\t\tif (pfd.revents & POLLNVAL) errno = EBADF;\n"
+        "\t\telse _get_socket_error();"
     )
     replace_once(
         net_socket,
@@ -621,16 +623,6 @@ else:
         "\tif (!__atomic_exchange_n(&warned, true, __ATOMIC_RELAXED)) {\n"
         "\t\tprint_verbose(\"SO_REUSEPORT is unsupported on Xbox 360; request ignored.\");\n"
         "\t}"
-    )
-
-    # xsdk poll() reports a stale/closed socket as a positive result with
-    # POLLNVAL in revents; POSIX callers must not treat that as readiness.
-    replace_once(
-        net_socket,
-        "\tif (ret < 0 || pfd.revents & POLLERR) {\n\t\t_get_socket_error();",
-        "\tif (ret < 0 || pfd.revents & (POLLERR | POLLNVAL)) {\n"
-        "\t\tif (pfd.revents & POLLNVAL) errno = EBADF;\n"
-        "\t\telse _get_socket_error();",
     )
 
     wrap_function(

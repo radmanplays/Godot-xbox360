@@ -80,18 +80,18 @@ def write_mock_filesystem_sources(source):
         '#include "file_access_unix.h"\n'
         'Error FileAccessUnix::_open(const String &p_path, int p_mode_flags) {\n'
         '\tpath = fix_path(p_path);\n'
-        '\tif (f == nullptr) {\\n'
-        '\\tswitch (errno) {\\n'
-        '\\t\\tcase ENOENT: {\\n'
-        '\\t\\t\\tlast_error = ERR_FILE_NOT_FOUND;\\n'
-        '\\t\\t} break;\\n'
-        '\\t\\tdefault: {\\n'
-        '\\t\\t\\tlast_error = ERR_FILE_CANT_OPEN;\\n'
-        '\\t\\t} break;\\n'
-        '\\t}\\n'
-        '\\treturn last_error;\\n'
-        '}\\n'
-        '\\tif (is_backup_save_enabled() && (p_mode_flags & WRITE) && !(p_mode_flags & READ)) {\n'
+        '\tif (f == nullptr) {\n'
+        '\t\tswitch (errno) {\n'
+        '\t\t\tcase ENOENT: {\n'
+        '\t\t\t\tlast_error = ERR_FILE_NOT_FOUND;\n'
+        '\t\t\t} break;\n'
+        '\t\t\tdefault: {\n'
+        '\t\t\t\tlast_error = ERR_FILE_CANT_OPEN;\n'
+        '\t\t\t} break;\n'
+        '\t\t}\n'
+        '\t\treturn last_error;\n'
+        '\t}\n'
+        '\tif (is_backup_save_enabled() && (p_mode_flags & WRITE) && !(p_mode_flags & READ)) {\n'
         '\t\tsave_path = path;\n'
         '\t\tpath = path + ".tmp";\n'
         '\t}\n'
@@ -109,7 +109,7 @@ def write_mock_filesystem_sources(source):
         '\tString base = _get_root_path();\n'
         '\tif (base != "") {\n'
         '\t\tString bd = current_dir.replace_first(base, "");\n'
-        '\t\tif (bd.begins_with("/") || bd.begins_with("\\")) {\n'
+        '\t\tif (bd.begins_with(\"/\") || bd.begins_with(\"\\\\\")) {\n'
         '\t\t\treturn _get_root_string() + bd.substr(1, bd.length());\n'
         '\t\t} else {\n'
         '\t\t\treturn _get_root_string() + bd;\n'
@@ -498,15 +498,12 @@ class PortTests(unittest.TestCase):
             self.assertIn("ERR_FAIL_COND(!is_open());", reuse_port_xbox)
             self.assertNotIn("setsockopt", reuse_port_xbox)
             self.assertNotIn("#define SO_REUSEPORT SO_REUSEADDR", net_socket)
-            poll_error = net_socket.split("if (ret < 0 || pfd.revents & POLLERR)", 1)[1].split(
+            poll_error = net_socket.split("if (ret < 0 || pfd.revents & (POLLERR | POLLNVAL))", 1)[1].split(
                 "return FAILED;", 1)[0]
             self.assertIn("getsockopt(_sock, SOL_SOCKET, SO_ERROR", poll_error)
             self.assertIn("errno = socket_error", poll_error)
-            socket_poll = net_socket.split("Error NetSocketPosix::poll(", 1)[1].split(
-                "Ref<NetSocket> NetSocketPosix::accept(", 1)[0]
-            self.assertIn("(POLLERR | POLLNVAL)", socket_poll)
-            self.assertIn("if (pfd.revents & POLLNVAL) errno = EBADF;", socket_poll)
-            self.assertIn("else _get_socket_error();", socket_poll)
+            self.assertIn("if (pfd.revents & POLLNVAL) errno = EBADF;", poll_error)
+            self.assertIn("else _get_socket_error();", poll_error)
             resolve_xbox = ip_unix.split("void IP_Unix::_resolve_hostname(", 1)[1].split("#else", 1)[0]
             self.assertIn("hints.ai_family = AF_INET;", resolve_xbox)
             self.assertIn("p_type != TYPE_IPV4 && p_type != TYPE_ANY", resolve_xbox)
@@ -561,7 +558,7 @@ class PortTests(unittest.TestCase):
             self.assertIn("last_error = ERR_FILE_BAD_PATH;", file_access)
             self.assertIn("case ENAMETOOLONG:", file_access)
             self.assertIn("case EILSEQ:", file_access)
-            self.assertIn("#ifdef XBOX360_ENABLED\\n\\t\\t\\tcase ENAMETOOLONG:", file_access)
+            self.assertIn("#ifdef XBOX360_ENABLED\n\t\t\tcase ENAMETOOLONG:", file_access)
             self.assertIn("return last_error;", file_access)
             self.assertIn("writing directly.", file_access)
             dir_access = (source / "drivers/unix/dir_access_unix.cpp").read_text(encoding="utf-8")
@@ -682,7 +679,13 @@ class PortTests(unittest.TestCase):
         self.assertIn("basis.elements[1][0] = rows[4]", renderer)
         self.assertNotIn("basis.elements[1][0] = rows[1]", renderer)
         self.assertIn("if (alpha != 0u)", software_3d)
-        self.assertIn("if (alpha == 255u) depth_buffer[offset] =", software_3d)
+        self.assertIn("pixels[offset] = (color & 0x00FFFFFFu) | 0xFF000000u;", software_3d)
+        self.assertIn("depth_buffer[offset] = depth;", software_3d)
+        self.assertIn("environment->fog_depth_enabled = p_enable;", renderer)
+        self.assertIn("environment->fog_enabled && environment->fog_depth_enabled", renderer)
+        self.assertIn("params_use_alpha_scissor", renderer)
+        self.assertIn("emission_enabled", renderer)
+        self.assertIn("xbox360_specular_factor", renderer)
         self.assertIn("get_texture_cache(RID p_texture)", header)
         self.assertNotIn("texture_cache.clear()", renderer)
         self.assertIn("texture_cache.push_back(entry)", renderer)
@@ -693,8 +696,9 @@ class PortTests(unittest.TestCase):
         self.assertIn("prepare_vertex(ia)", renderer)
         self.assertIn("image->copy_internals_from(source_image)", renderer)
         self.assertIn("const uint64_t cache_budget = 16u * 1024u * 1024u", renderer)
-        self.assertIn("transparent_triangles.sort_custom<TransparentTriangleSort>()", renderer)
-        self.assertIn("return a.depth > b.depth", header)
+        self.assertIn("xbox360_sort_transparent_back_to_front(transparent_depths.ptrw()", renderer)
+        self.assertNotIn("TransparentTriangleSort", header)
+        self.assertIn("alpha_scissor", header)
         self.assertIn("software 2D/3D display initialized", renderer)
         self.assertIn('("disable_3d", False)', detector)
 
@@ -1096,7 +1100,10 @@ int main(void) {
         self.assertIn("reflection probes and reflection atlases are unsupported", renderer)
         self.assertIn("sky environment rendering is unsupported", renderer)
         self.assertIn("environment_set_fog_depth", header)
-        self.assertIn("if (p_enable || p_transmit)", renderer)
+        self.assertIn("if (p_transmit)", renderer)
+        self.assertIn("sun-colored fog scattering", renderer)
+        self.assertIn("transparent fog transmission", renderer)
+        self.assertIn("fog gradient textures", renderer)
         self.assertIn("environment_set_sky_custom_fov", header)
         self.assertIn("environment_set_sky_orientation", header)
         self.assertIn("p_orientation.is_equal_approx(Basis())", renderer)
@@ -1104,11 +1111,14 @@ int main(void) {
         self.assertIn("environment_get_canvas_max_layer", header)
         self.assertIn("environment->canvas_max_layer = p_max_layer", renderer)
         self.assertIn("return environment ? environment->canvas_max_layer : 0", renderer)
-        self.assertIn('report_unsupported_environment_effect(UNSUPPORTED_ENV_FOG, "fog and fog gradients")', renderer)
         self.assertIn('xsdk_log_write("godot 3D: environment %s is unsupported', renderer)
         self.assertIn("environment_set_glow", header)
         self.assertIn("screen-space ambient occlusion", renderer)
-        self.assertIn("non-default tone mapping and auto exposure", renderer)
+        self.assertIn("auto exposure", renderer)
+        self.assertIn("xbox360_sort_transparent_back_to_front", renderer)
+        self.assertIn("environment->fog_enabled", renderer)
+        self.assertIn("environment->tonemap_mode", renderer)
+        self.assertIn("environment->adjustment_enabled", renderer)
         self.assertIn("unsupported_environment_effects_logged", header)
         self.assertIn("ENV_BG_COLOR_SKY", renderer)
         self.assertIn("ENV_BG_CAMERA_FEED", renderer)
@@ -1228,10 +1238,16 @@ int main(void) {
         self.assertIn("xbox360_texture_wrap_coordinate_double(u, repeat, mirrored_repeat)", software_3d)
         self.assertIn("VS::TEXTURE_FLAG_MIRRORED_REPEAT", renderer)
         self.assertIn("const bool use_mirrored_repeat = mirrored_repeat && !tile", renderer)
-        self.assertIn("mipmapped texture sampling is unavailable", renderer)
-        self.assertIn("anisotropic texture filtering is unavailable", renderer)
-        self.assertIn("sRGB-to-linear texture conversion is unavailable", renderer)
-        self.assertIn("unsupported_texture_flags_logged", header)
+        features = (PORT / "rendering_features.h").read_text(encoding="utf-8")
+        self.assertIn("VS::TEXTURE_FLAG_MIPMAPS", renderer)
+        self.assertIn("VS::TEXTURE_FLAG_ANISOTROPIC_FILTER", renderer)
+        self.assertIn("VS::TEXTURE_FLAG_CONVERT_TO_LINEAR", renderer)
+        self.assertIn("build_rgba8_mip_chain", renderer)
+        self.assertIn("Xbox360TextureSamplingView", renderer)
+        self.assertIn("&texture_sampling.sampling", renderer)
+        self.assertIn("xbox360_sample_texture_rgba8", features)
+        self.assertIn("bool mipmaps;", header)
+        self.assertNotIn("unsupported_texture_flags_logged", header)
 
 
     def test_texture_rect_clip_uv_matches_source_region(self):

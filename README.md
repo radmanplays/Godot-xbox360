@@ -2,9 +2,9 @@
 
 **Status: experimental Godot 3.5.3 Xbox 360 runtime port with restricted CPU-based 2D and basic 3D rendering. The source includes the native editor exporter, platform services and host regression fixtures. The current branch still requires a fresh pinned PowerPC build, a host-editor export smoke test and console validation; no hardware validation is claimed.**
 
-The platform overlay includes a Godot entry point, `OS_Xbox360`, Xbox controller input, xsdk audio output, a CPU software 2D CanvasItem renderer, a first CPU 3D mesh renderer, and SCons-to-XEX packaging. The 3D path supports indexed and unindexed triangles/strips/fans, a depth buffer, near/far clipping, perspective-correct interpolation, vertex colours/normals, basic albedo colours/textures and directional/omni/spot diffuse lights. The software renderer uploads its CPU framebuffer to xsdk's 720p display surface.
+The platform overlay includes a Godot entry point, `OS_Xbox360`, Xbox controller input, xsdk audio output, a CPU software 2D CanvasItem renderer, a first CPU 3D mesh renderer, and SCons-to-XEX packaging. The 3D path supports indexed and unindexed triangles/strips/fans, a depth buffer, near/far clipping, perspective-correct interpolation, vertex colours/normals, albedo colours/textures, alpha-scissor cutouts, emission add/multiply, approximate Blinn-Phong specular/roughness and directional/omni/spot diffuse lights. It also applies depth fog, tone mapping and colour adjustment, and both 2D and 3D paths use CPU mipmap/trilinear sampling with anisotropic LOD approximation and sRGB-aware filtering. The software renderer uploads its CPU framebuffer to xsdk's 720p display surface.
 
-This is a restricted compatibility slice, not a full Godot renderer. It is not a complete graphical export template. It does not provide GLES, Xenos-accelerated drawing, shader compilation/execution, PBR materials, shadows, skeletal animation, particles, reflection/GI probes, depth texture export, or all CanvasItem features. The CPU renderer retains Godot shader source for limited material metadata (including 3D cull mode) but does not compile or execute shader programs. The CPU canvas explicitly dispatches the supported CanvasItem drawing commands, including textured-rectangle glyph atlas output used by pinned BitmapFont/DynamicFont implementations. Particle commands are unsupported and logged. CanvasItemMaterial blend-mode metadata is dispatched for mix, add, subtract, multiply, premultiplied-alpha and disabled modes; CanvasItem shader pixel execution/custom parameters, Canvas lights, normal maps, antialiased edges and polygon skinning remain unsupported and are reported. Texture rectangles support per-fragment UV clipping, source regions, flips, transpose, tile sampling, repeat and mirrored-repeat addressing, and nearest/bilinear filtering. Mipmaps, anisotropic filtering and sRGB-to-linear texture conversion remain unsupported and are logged. Nine-patches honor Godot's default scaling mode and per-axis stretch/tile/tile-fit. CPU 2D/3D MultiMesh instances and independent software Viewport render targets are implemented, but remain limited by CPU rasterization and incomplete target/material flags. Transparency sorting and advanced texture filtering are limited. The current branch still requires a fresh host regression run and pinned PowerPC template build; no current-head build validation is claimed. A native Godot 3.5.3 editor Export Platform and Xbox 360 preset are now included in the overlay. It uses standard Godot export-template selection and emits an XEX plus a sidecar PCK; the editor-side exporter still needs a host-editor build and end-to-end export test.
+This is a restricted compatibility slice, not a full Godot renderer. It is not a complete graphical export template. It does not provide GLES, Xenos-accelerated drawing, shader compilation/execution, PBR materials, shadows, skeletal animation, particles, reflection/GI probes, depth texture export, or all CanvasItem features. The CPU renderer retains Godot shader source for limited material metadata (including 3D cull mode) but does not compile or execute shader programs. The CPU canvas explicitly dispatches the supported CanvasItem drawing commands, including textured-rectangle glyph atlas output used by pinned BitmapFont/DynamicFont implementations. Particle commands are unsupported and logged. CanvasItemMaterial blend-mode metadata is dispatched for mix, add, subtract, multiply, premultiplied-alpha and disabled modes; CanvasItem shader pixel execution/custom parameters, Canvas lights, normal maps, antialiased edges and polygon skinning remain unsupported and are reported. Texture rectangles support per-fragment UV clipping, source regions, flips, transpose, tile sampling, repeat and mirrored-repeat addressing, and nearest/bilinear/trilinear mip filtering. Both texture caches generate mip chains and honor `TEXTURE_FLAG_MIPMAPS`, `TEXTURE_FLAG_ANISOTROPIC_FILTER` and `TEXTURE_FLAG_CONVERT_TO_LINEAR` through the shared sRGB-aware sampler. Nine-patches honor Godot's default scaling mode and per-axis stretch/tile/tile-fit. CPU 2D/3D MultiMesh instances and independent software Viewport render targets are implemented, but remain limited by CPU rasterization and incomplete target/material flags. Transparency uses a stable mean-depth triangle order, which is not exact for intersecting or cyclic surfaces. Normal maps, metallic/PBR materials, sky rendering, shadow maps, reflection/GI, remaining post-processing, shaders and particles remain incomplete or unsupported. The current branch still requires a fresh host regression run and pinned PowerPC template build; no current-head build validation is claimed. A native Godot 3.5.3 editor Export Platform and Xbox 360 preset are now included in the overlay. It uses standard Godot export-template selection and emits an XEX plus a sidecar PCK; the editor-side exporter still needs a host-editor build and end-to-end export test.
 
 ## Contents
 
@@ -12,7 +12,12 @@ This is a restricted compatibility slice, not a full Godot renderer. It is not a
 - `godot-port/platform/xbox360/`: Godot 3.5 platform source overlay, including a native editor Export Platform.
 - `godot-demo/`: desktop reference project with 2D input and a rotating basic 3D scene.
 - `scripts/get_godot_source.sh`: clones the pinned Godot 3.5.3 source revision.
+- `scripts/setup.sh`: one-command clean-checkout preflight/install/build entry point with dependency and pin checks.
+- `scripts/ci_checks.sh`: CI syntax/format/pin/generated-file checks plus the host regression suite.
 - `scripts/run_host_tests.sh`: runs the host-side unit and structural test suite.
+- `scripts/package_release.py` and `scripts/install_editor_bundle.sh`: build and install a versioned no-`.tpz` editor/template bundle with manifests and checksums.
+- `scripts/inspect_pck.py` and `scripts/xex_metadata.py`: inspect PCK entries and synthetic XEX metadata fixtures.
+- `scripts/run_benchmarks.sh`: builds and runs the host CPU 2D/3D microbenchmarks.
 - `scripts/install_godot_port.sh`: copies the platform folder into a Godot source checkout, checks its revision and applies the xsdk compatibility patch to Godot's driver selection, Unix services and desktop-only `OS_Unix` hooks.
 - `scripts/build_godot_port.sh`: invokes SCons and packages the runtime ELF into XEX.
 - `scripts/package_game.sh`: copies a Godot PCK beside the XEX using the runtime's default pack name.
@@ -21,12 +26,13 @@ This is a restricted compatibility slice, not a full Godot renderer. It is not a
 - `tests/`: host-side checks, including C++ unit tests for audio conversion and software 2D/3D raster primitives, plus a host-only 720p software 3D microbenchmark.
 - `docs/PORT_STATUS.md`: implementation status, supported features and remaining target-validation blockers.
 
-Run the 720p host microbenchmark with:
+Run the 720p host microbenchmarks with:
 
 ```sh
-c++ -std=c++11 -O3 -DNDEBUG -march=native -I godot-port/platform/xbox360 tests/bench_software_3d.cpp -o /tmp/bench_software_3d
-/tmp/bench_software_3d
+bash scripts/run_benchmarks.sh 10
 ```
+
+Or build the original 3D benchmark directly: `c++ -std=c++11 -O3 -DNDEBUG -I godot-port/platform/xbox360 tests/bench_software_3d.cpp -o /tmp/bench_software_3d && /tmp/bench_software_3d 10`.
 
 This measures only the standalone CPU triangle rasterizer; it does not exercise Godot scene traversal, the PowerPC compiler, Xenos upload/presentation or console hardware.
 
@@ -36,9 +42,9 @@ FATX root-prefix comparisons in Godot's Unix directory layer are case-insensitiv
 
 ## User data storage
 
-When XAM successfully mounts the per-title content package, Godot's `user://` root is `save:/` and is flushed/unmounted during OS core finalization. If mounting fails, the root is explicitly `game:/` (the title-content drive); this fallback is not guaranteed to persist user data. The selection is covered by a host-side helper test. Host tests and a PowerPC cross-build do not validate actual XAM save read-back.
+When XAM successfully mounts the per-title content package, Godot's `user://` root is `save:/` and is flushed/unmounted during OS core finalization. `OS::is_userfs_persistent()` reports that actual mount state. If mounting fails, the root is explicitly `game:/` (the title-content drive); this fallback is not guaranteed to persist user data. The selection is covered by a host-side helper test. Host tests and a PowerPC cross-build do not validate actual XAM save read-back.
 
-The pinned xsdk path layer accepts slash/backslash and drive-qualified paths, but FATX limits filename components to 42 characters and has no symbolic links. Godot's optional `.tmp` backup-save suffix is skipped when it would exceed the FATX limit; those longer valid filenames are written directly and do not get the temp-file atomicity guarantee. Open-file rename/removal may fail with `EBUSY`, permission bits are not full POSIX permissions, and file times have two-second granularity. The XAM save package is keyed by the XEX title ID; the template default is `0x474F4432`, so independently saved titles need distinct IDs. Set `XBOX360_TITLE_ID`, `XBOX360_TITLE_NAME` and `XBOX360_TITLE_VERSION` when building each project-specific XEX template. The build script validates the 8-digit hexadecimal ID and the version component widths used by the pinned xsdk packer. The native editor exporter copies an already-built XEX and cannot assign project-specific metadata at export time.
+The pinned xsdk path layer accepts slash/backslash and drive-qualified paths, but FATX limits filename components to 42 characters and has no symbolic links. Godot's optional `.tmp` backup-save suffix is skipped when it would exceed the FATX limit; those longer valid filenames are written directly and do not get the temp-file atomicity guarantee. Open-file rename/removal may fail with `EBUSY`, permission bits are not full POSIX permissions, and file times have two-second granularity. The XAM save package is keyed by the XEX title ID; the template default is `0x474F4432`, so independently saved titles need distinct IDs. Set `XBOX360_TITLE_ID`, `XBOX360_TITLE_NAME` and `XBOX360_TITLE_VERSION` when building each project-specific XEX template. The build script validates the 8-digit hexadecimal ID and the version component widths used by the pinned xsdk packer. The native editor exporter also patches the copied XEX template with each preset's `xbox360/title_id`, `xbox360/title_name` and `xbox360/title_version`, rebuilds the title database and page/header digests, and isolates XAM save namespaces per project. Host fixture tests pass; a pinned host-editor export and console save test remain required.
 
 ## XAM dialogs
 
@@ -59,7 +65,18 @@ The overlay is written against **Godot 3.5.3-stable**, commit `6c814135b69d4e703
 - xsdk and its GCC 15.3 `powerpc-xsdk-elf` toolchain installed separately as described by its upstream guide.
 - A compatible Xbox 360 homebrew development setup to run unsigned XEX files.
 
-This ZIP does not include Godot source, xsdk, the compiler toolchain, console firmware, keys or proprietary SDK components.
+This repository does not include Godot source, xsdk, the compiler toolchain, console firmware, keys or proprietary SDK components.
+
+## Quick clean-checkout setup
+
+```bash
+export XSDK_ROOT="$HOME/xsdk"
+export XSDK_TOOLCHAIN="$HOME/xsdk-gcc"
+bash scripts/setup.sh --check   # check tools, pinned revisions and missing prerequisites
+bash scripts/setup.sh --build   # clone/validate Godot, install overlay, build bootstrap + XEX
+```
+
+If Godot source already exists, pass `--source-dir /path/to/godot-3.5.3` or set `GODOT_SOURCE`. The script fails with an explicit message when SCons, make, the xsdk library/packager or the `powerpc-xsdk-elf` toolchain is missing.
 
 ## 1. Build xsdk first
 
@@ -116,7 +133,7 @@ export XSDK_TOOLCHAIN="$HOME/xsdk-gcc"
 JOBS=4 bash scripts/build_godot_port.sh
 ```
 
-The output is `godot-3.5.3/bin/godot_xbox360.xex`. The overlay includes a native editor exporter that the Godot 3.5.3 SCons editor build discovers and registers. It uses Godot's PC resource export pipeline to place a sidecar PCK beside the selected XEX template. The current branch still requires a host-editor build and a reproducible editor export smoke test before the editor workflow can be marked verified.
+The output is `godot-3.5.3/bin/godot_xbox360.xex`. The overlay includes a native editor exporter that the Godot 3.5.3 SCons editor build discovers and registers. It uses Godot's PC resource export pipeline to place a sidecar PCK beside the selected XEX template and patches per-preset title metadata into the copied XEX. A host-editor build and reproducible export smoke run are still required before the editor workflow is marked verified.
 
 The XEX title metadata can be set for each build through environment variables. `XBOX360_TITLE_ID` defaults to `474F4432`, `XBOX360_TITLE_NAME` to `Godot Xbox 360`, and `XBOX360_TITLE_VERSION` to `0.1.0.0`. For example:
 
@@ -144,17 +161,28 @@ The PowerPC CI workflow now runs both builds and uploads the two files as the `g
 
 Export the project to a filename such as `MyGame.xex`. Godot creates `MyGame.pck` beside it using the standard resource export pipeline. The runtime reads the XAM loaded-image path and changes its extension to `.pck`, so the pair must keep the same basename and reside in the same title directory.
 
-The host editor build has compiled the exporter and generated registration source. CI now verifies the editor binary and runs `scripts/validate_editor_export.sh` to exercise debug/release export with mock XEX templates and confirm sidecar PCK output. A green run of that smoke test and the newly added separate-template CI builds is still pending.
+The host-editor workflow builds the editor, verifies the exporter symbol, and runs `scripts/validate_editor_export.sh`. The validation script now uses valid synthetic XEX2 templates, three presets, per-preset title metadata checks, include/exclude and script-mode checks, default template lookup and PCK entry/MD5 checks. A green CI run and the separate debug/release template builds remain pending.
+
+### Editor and template release bundle
+
+CI names template artifacts `godot-xbox360-export-templates-<VERSION>-<commit>` and release bundles `godot-xbox360-release-<VERSION>-<commit>`. Build a bundle locally with:
+
+```bash
+python3 scripts/package_release.py dist --version "$(cat VERSION)" --templates-dir godot-port --editor /path/to/custom-godot-editor
+bash scripts/install_editor_bundle.sh dist/godot-xbox360-<VERSION>
+```
+
+The ZIP contains matching debug/release templates under `templates/3.5.3.stable/`, an optional custom editor, per-template manifests, `release-manifest.json` and `SHA256SUMS`. No `.tpz` package is required.
 
 ### Legacy manual PCK workflow
 
-For an already-built runtime XEX, `scripts/export_and_package.sh` remains available to export a PCK with an existing desktop preset and manually copy the runtime/PCK pair. This is a fallback helper, not the native Xbox export preset.
+For an already-built runtime XEX, `scripts/export_and_package.sh` remains available to export a PCK with an existing desktop preset and manually copy the runtime/PCK pair. It is a fallback helper, not the native Xbox export preset.
 
 ## 3D reference scene
 
 The desktop test project now starts in `godot-demo/scenes/Basic3D.tscn`: a rotating coloured cube and sphere lit by a directional light, with a colour background and ambient light. This scene exercises the first 3D path and is useful for desktop comparison, but it has not yet been rendered by a cross-built Xbox 360 XEX. Avoid treating desktop output as proof of hardware rendering.
 
-The 3D backend is deliberately constrained. It supports ordinary `MeshInstance` triangle geometry and a small set of common material/light features; it has a back-to-front average-depth triangle pass for common transparency, but this is not exact for intersecting surfaces. Custom shaders, normal maps, PBR response, shadows, skinning, particles, reflection probes and GI are not implemented. See `docs/PORT_STATUS.md` for the precise boundary.
+The 3D backend is deliberately constrained. It supports ordinary `MeshInstance` triangle geometry and a small set of common material/light features, including mipmapped/anisotropic/sRGB-aware albedo sampling, alpha-scissor cutouts, emission, approximate specular/roughness, depth fog, tone mapping and colour adjustment. It has a stably tie-ordered average-depth triangle pass for common transparency, but this is not exact for intersecting surfaces. Custom shaders, normal maps, PBR response, shadows, sky rendering, skinning, particles, reflection probes and GI are not implemented. See `docs/PORT_STATUS.md` for the precise boundary.
 
 ## Runtime controls
 
@@ -168,7 +196,9 @@ The xsdk audio adapter targets 48 kHz and uses the SDK's stereo/surround speaker
 bash scripts/run_host_tests.sh
 ```
 
-Run `bash scripts/run_host_tests.sh` from the repository root. The host suite checks source and installer invariants and compiles portable C++ helper fixtures, including software rasterization, audio conversion, filesystem paths, timing, input and XEX title metadata validation. It does not compile the complete Godot overlay against the PowerPC SDK, build an XEX, exercise the host editor exporter or validate Xbox hardware behavior. `tests/bench_software_3d.cpp` measures only the standalone CPU rasterizer on the host and is not a console-performance result.
+Run `bash scripts/run_host_tests.sh` from the repository root. The host suite passed locally and covers source/installer invariants, XEX metadata patching, PCK parsing, release packaging, setup preflight, OS/TLS/path helpers, shared texture sampler and material/environment features, deterministic 2D/3D reference digests, plus CPU 2D/3D benchmark smoke runs. `scripts/ci_checks.sh` also checks formatting, pins and generated files. These commands do not compile the complete Godot overlay against the PowerPC SDK, build an XEX, run the host editor exporter or validate Xbox hardware. Benchmark numbers are host-only.
+
+Use `bash scripts/setup.sh --check` to check local prerequisites and `bash scripts/setup.sh --build` for the clean-checkout install/build path.
 
 ## Cross-build automation
 
@@ -192,4 +222,4 @@ New files in this development kit are MIT-licensed; see `LICENSE`. Godot and xsd
 
 After producing and copying the XEX template, `scripts/build_godot_port.sh` invokes `scripts/write_build_manifest.py`. The resulting `<template>.manifest.json` sidecar records the actual Godot and xsdk commit hashes, whether each matches the pinned revision, build target, PowerPC architecture, title ID/name/version, XEX byte size and SHA-256 digest. The manifest is written atomically. An explicitly overridden source revision is recorded as unpinned rather than being misreported as the baseline.
 
-The manifest describes one XEX. It is not a combined editor/template release bundle and does not prove that the target binary boots. Run `bash scripts/run_host_tests.sh` for the portable manifest and metadata unit tests; perform the pinned PowerPC build and console checks separately.
+The per-XEX manifest is combined into the versioned release bundle by `scripts/package_release.py`, which adds the editor (when supplied), `release-manifest.json` and `SHA256SUMS`. Neither the manifest nor the bundle proves that the target binary boots. Run `bash scripts/run_host_tests.sh` for host tests; perform the pinned PowerPC build and console checks separately.

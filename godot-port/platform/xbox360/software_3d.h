@@ -3,6 +3,7 @@
 
 #include <math.h>
 #include "texture_helpers.h"
+#include "rendering_features.h"
 #include <stddef.h>
 #include <stdint.h>
 
@@ -187,7 +188,8 @@ public:
             const Xbox360Software3DVertex &input_c, bool perspective_correct = true,
             const uint8_t *texture = 0, int texture_width = 0, int texture_height = 0,
             bool texture_repeat = true, bool texture_filter = false,
-            bool texture_mirrored_repeat = false) {
+            bool texture_mirrored_repeat = false, float alpha_scissor = -1.0f,
+            const Xbox360TextureSampling *sampling = 0) {
         if (!pixels || !depth_buffer || width <= 0 || height <= 0) return false;
         if (!finite(input_a.x) || !finite(input_a.y) || !finite(input_a.depth) ||
                 !finite(input_b.x) || !finite(input_b.y) || !finite(input_b.depth) ||
@@ -232,6 +234,17 @@ public:
         const bool edge1_top_left = top_left(c, a);
         const bool edge2_top_left = top_left(a, b);
         const double inverse_area = 1.0 / area;
+        float triangle_lod = 0.0f;
+        if (sampling && sampling->mipmaps && texture) {
+            const float uv_corners[3][2] = {
+                { a.u, a.v }, { b.u, b.v }, { c.u, c.v }
+            };
+            const float screen_corners[3][2] = {
+                { a.x, a.y }, { b.x, b.y }, { c.x, c.y }
+            };
+            triangle_lod = xbox360_texture_triangle_lod(uv_corners, screen_corners,
+                    texture_width, texture_height, sampling->anisotropy, sampling->lod_bias);
+        }
         const double edge0_step_x = -((double)c.y - b.y);
         const double edge1_step_x = -((double)a.y - c.y);
         const double edge2_step_x = -((double)b.y - a.y);
@@ -304,14 +317,25 @@ public:
                                     u = (double)wa * a.u + (double)wb * b.u + (double)wc * c.u;
                                     v = (double)wa * a.v + (double)wb * b.v + (double)wc * c.v;
                                 }
-                                color = modulate(color, sample_rgba8(texture, texture_width,
-                                        texture_height, u, v, texture_repeat, texture_mirrored_repeat, texture_filter));
+                                const uint32_t sampled = sampling ?
+                                        xbox360_sample_texture_rgba8(*sampling, u, v, triangle_lod) :
+                                        sample_rgba8(texture, texture_width, texture_height,
+                                                u, v, texture_repeat, texture_mirrored_repeat, texture_filter);
+                                color = modulate(color, sampled);
                             }
                             const uint32_t alpha = color >> 24;
-                            /* Transparent fragments do not write depth. The
-                             * scene adapter must draw opaque geometry first
-                             * and sort translucent geometry back-to-front. */
-                            if (alpha != 0u) {
+                            const bool scissor_active = alpha_scissor >= 0.0f &&
+                                    alpha_scissor == alpha_scissor;
+                            if (scissor_active && (float)alpha / 255.0f < alpha_scissor) continue;
+                            /* Alpha-scissor cutouts are opaque: write an opaque
+                             * colour and depth regardless of the passing alpha.
+                             * Other translucent fragments blend without writing
+                             * depth; the scene adapter sorts them back-to-front. */
+                            if (scissor_active) {
+                                pixels[offset] = (color & 0x00FFFFFFu) | 0xFF000000u;
+                                depth_buffer[offset] = depth;
+                                wrote_pixel = true;
+                            } else if (alpha != 0u) {
                                 pixels[offset] = blend(color, pixels[offset]);
                                 if (alpha == 255u) depth_buffer[offset] = depth;
                                 wrote_pixel = true;

@@ -3,18 +3,24 @@
 /**************************************************************************/
 /* Godot 3.5.3 Xbox 360 export preset.                                     */
 /* The XEX template is built separately with xsdk; Godot exports project   */
-/* resources to a sidecar PCK beside that template.                       */
+/* resources to a sidecar PCK beside that template. The exporter can also  */
+/* repackage per-project title ID/name/version into the copied XEX.        */
 /**************************************************************************/
 
 #include "export.h"
 
 #include "editor/editor_export.h"
+#include "platform/xbox360/xex_metadata_patch.h"
+
+#include <string>
+#include <vector>
 
 class EditorExportPlatformXbox360 : public EditorExportPlatformPC {
 public:
 	virtual void get_export_options(List<ExportOption> *r_options);
 	virtual bool get_option_visibility(const String &p_option, const Map<StringName, Variant> &p_options) const;
 	virtual void get_preset_features(const Ref<EditorExportPreset> &p_preset, List<String> *r_features);
+	virtual Error modify_template(const Ref<EditorExportPreset> &p_preset, bool p_debug, const String &p_path, int p_flags);
 
 	EditorExportPlatformXbox360();
 };
@@ -36,6 +42,13 @@ EditorExportPlatformXbox360::EditorExportPlatformXbox360() {
 
 void EditorExportPlatformXbox360::get_export_options(List<ExportOption> *r_options) {
 	EditorExportPlatformPC::get_export_options(r_options);
+
+	// Per-project title metadata is written into the copied XEX template by
+	// modify_template() using the XEX2 execution-info, resource entry and title
+	// database blocks. Distinct IDs isolate the XAM content-save namespace.
+	r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, "xbox360/title_id"), "474F4432"));
+	r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, "xbox360/title_name"), "Godot Xbox 360"));
+	r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, "xbox360/title_version"), "0.1.0.0"));
 
 	// Xbox 360 is always a 32-bit PowerPC target. Keep the shared PC export
 	// options for custom debug/release templates and PCK embedding, but make
@@ -62,6 +75,55 @@ void EditorExportPlatformXbox360::get_preset_features(const Ref<EditorExportPres
 	EditorExportPlatformPC::get_preset_features(p_preset, r_features);
 	r_features->push_back("xbox360");
 	r_features->push_back("powerpc");
+}
+
+Error EditorExportPlatformXbox360::modify_template(const Ref<EditorExportPreset> &p_preset,
+		bool p_debug, const String &p_path, int p_flags) {
+	(void)p_debug;
+	(void)p_flags;
+
+	const String title_id = p_preset->get("xbox360/title_id");
+	const String title_name = p_preset->get("xbox360/title_name");
+	const String title_version = p_preset->get("xbox360/title_version");
+	std::string error;
+	std::vector<uint8_t> xex;
+
+	{
+		FileAccessRef file = FileAccess::open(p_path, FileAccess::READ);
+		if (!file) {
+			add_message(EXPORT_MESSAGE_ERROR, TTR("Xbox 360 metadata"),
+					vformat(TTR("Cannot read the copied XEX template: \"%s\"."), p_path));
+			return ERR_FILE_CANT_OPEN;
+		}
+		const uint64_t length = file->get_len();
+		if (length == 0 || length > 512ull * 1024ull * 1024ull) {
+			add_message(EXPORT_MESSAGE_ERROR, TTR("Xbox 360 metadata"),
+					TTR("The copied XEX template is empty or too large."));
+			return ERR_INVALID_DATA;
+		}
+		xex.resize((size_t)length);
+		file->get_buffer(xex.data(), (int)length);
+		file->close();
+	}
+
+	if (!xbox360_xex::patch_metadata(xex, title_id.utf8().get_data(), title_name.utf8().get_data(),
+				title_version.utf8().get_data(), error)) {
+		add_message(EXPORT_MESSAGE_ERROR, TTR("Xbox 360 metadata"), String(error.c_str()));
+		return ERR_INVALID_DATA;
+	}
+
+	{
+		FileAccessRef file = FileAccess::open(p_path, FileAccess::WRITE);
+		if (!file) {
+			add_message(EXPORT_MESSAGE_ERROR, TTR("Xbox 360 metadata"),
+					vformat(TTR("Cannot write the patched XEX: \"%s\"."), p_path));
+			return ERR_FILE_CANT_WRITE;
+		}
+		file->store_buffer(xex.data(), (int)xex.size());
+		file->close();
+	}
+
+	return OK;
 }
 
 void register_xbox360_exporter() {

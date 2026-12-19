@@ -493,6 +493,9 @@ String OS_Xbox360::get_stdin_string(bool p_block) {
 
 Point2 OS_Xbox360::get_mouse_position() const { return Point2(); }
 int OS_Xbox360::get_mouse_button_state() const { return 0; }
+OS::MouseMode OS_Xbox360::get_mouse_mode() const { return MOUSE_MODE_VISIBLE; }
+void OS_Xbox360::set_mouse_mode(MouseMode p_mode) { (void)p_mode; }
+void OS_Xbox360::warp_mouse_position(const Point2 &p_to) { (void)p_to; }
 void OS_Xbox360::set_window_title(const String &p_title) { (void)p_title; }
 
 void OS_Xbox360::set_video_mode(const VideoMode &p_video_mode, int p_screen) {
@@ -522,6 +525,64 @@ const char *OS_Xbox360::get_audio_driver_name(int p_driver) const {
     return driver ? driver->get_name() : "Unknown";
 }
 Size2 OS_Xbox360::get_window_size() const { return Size2(video_mode.width, video_mode.height); }
+Point2 OS_Xbox360::get_window_position() const { return Point2(); }
+void OS_Xbox360::set_window_position(const Point2 &p_position) { (void)p_position; }
+void OS_Xbox360::set_window_size(const Size2 p_size) { (void)p_size; }
+void OS_Xbox360::set_window_fullscreen(bool p_enabled) { (void)p_enabled; }
+bool OS_Xbox360::is_window_fullscreen() const { return true; }
+void OS_Xbox360::set_window_resizable(bool p_enabled) { (void)p_enabled; }
+bool OS_Xbox360::is_window_resizable() const { return false; }
+void OS_Xbox360::set_window_minimized(bool p_enabled) { (void)p_enabled; }
+bool OS_Xbox360::is_window_minimized() const { return false; }
+void OS_Xbox360::set_window_maximized(bool p_enabled) { (void)p_enabled; }
+bool OS_Xbox360::is_window_maximized() const { return false; }
+bool OS_Xbox360::is_window_focused() const { return true; }
+
+bool OS_Xbox360::is_userfs_persistent() const {
+    /* user:// maps to save:/ only while the XAM package is mounted. A failed
+     * mount falls back to game:/, which is not persistent across title runs. */
+    return user_data_mounted;
+}
+
+void OS_Xbox360::set_keep_screen_on(bool p_enabled) { (void)p_enabled; }
+bool OS_Xbox360::is_keep_screen_on() const {
+    /* A running title owns the display; there is no idle screen blanking mode. */
+    return true;
+}
+
+void OS_Xbox360::set_ime_active(const bool p_active) { (void)p_active; }
+void OS_Xbox360::set_ime_position(const Point2 &p_pos) { (void)p_pos; }
+Point2 OS_Xbox360::get_ime_selection() const { return Point2(); }
+String OS_Xbox360::get_ime_text() const { return String(); }
+void OS_Xbox360::set_icon(const Ref<Image> &p_icon) { (void)p_icon; }
+void OS_Xbox360::set_native_icon(const String &p_filename) { (void)p_filename; }
+void OS_Xbox360::request_attention() {}
+String OS_Xbox360::get_model_name() const { return "Xbox 360"; }
+String OS_Xbox360::get_unique_id() const {
+    /* xsdk exposes no stable console serial or device ID; do not invent one. */
+    return String();
+}
+void OS_Xbox360::vibrate_handheld(int p_duration_ms) { (void)p_duration_ms; }
+void OS_Xbox360::set_screen_orientation(ScreenOrientation p_orientation) {
+    (void)p_orientation;
+}
+OS::ScreenOrientation OS_Xbox360::get_screen_orientation() const {
+    return SCREEN_LANDSCAPE;
+}
+
+Error OS_Xbox360::shell_open(String p_uri) {
+    (void)p_uri;
+    /* Titles run in the Xbox shell without a desktop browser/URI handler. */
+    return ERR_UNAVAILABLE;
+}
+
+Error OS_Xbox360::set_cwd(const String &p_cwd) {
+    (void)p_cwd;
+    /* xsdk has no process working directory; res:// and user:// are mapped to
+     * game:/ and save:/ explicitly through OS::get_executable_path() and
+     * OS_Xbox360::get_user_data_dir(). */
+    return ERR_UNAVAILABLE;
+}
 
 Error OS_Xbox360::execute(const String &p_path, const List<String> &p_arguments, bool p_blocking,
         ProcessID *r_child_id, String *r_pipe, int *r_exitcode, bool read_stderr,
@@ -553,6 +614,54 @@ int OS_Xbox360::get_processor_count() const {
      * the console's three dual-threaded CPU cores. */
     return XSDK_HARDWARE_THREADS;
 }
+
+int OS_Xbox360::get_screen_count() const { return 1; }
+int OS_Xbox360::get_current_screen() const { return 0; }
+void OS_Xbox360::set_current_screen(int p_screen) { (void)p_screen; }
+Point2 OS_Xbox360::get_screen_position(int p_screen) const { (void)p_screen; return Point2(); }
+Size2 OS_Xbox360::get_screen_size(int p_screen) const {
+    (void)p_screen;
+    return Size2(video_mode.width, video_mode.height);
+}
+int OS_Xbox360::get_screen_dpi(int p_screen) const {
+    (void)p_screen;
+    /* No physical DPI query exists in xsdk; report a logical desktop DPI. */
+    return 96;
+}
+float OS_Xbox360::get_screen_scale(int p_screen) const { (void)p_screen; return 1.0f; }
+float OS_Xbox360::get_screen_max_scale() const { return 1.0f; }
+float OS_Xbox360::get_screen_refresh_rate(int p_screen) const { (void)p_screen; return 60.0f; }
+
+OS::PowerState OS_Xbox360::get_power_state() {
+    /* A retail console runs from mains power and exposes no battery state. */
+    return POWERSTATE_NO_BATTERY;
+}
+int OS_Xbox360::get_power_seconds_left() { return -1; }
+int OS_Xbox360::get_power_percent_left() { return -1; }
+
+bool OS_Xbox360::has_virtual_keyboard() const {
+    /* Text entry uses OS_Xbox360::dialog_input_text() with XAM keyboard. */
+    return false;
+}
+void OS_Xbox360::show_virtual_keyboard(const String &p_existing_text,
+        const Rect2 &p_screen_rect, bool p_multiline, int p_max_input_length,
+        int p_cursor_start, int p_cursor_end) {
+    (void)p_existing_text; (void)p_screen_rect; (void)p_multiline;
+    (void)p_max_input_length; (void)p_cursor_start; (void)p_cursor_end;
+}
+void OS_Xbox360::hide_virtual_keyboard() {}
+int OS_Xbox360::get_virtual_keyboard_height() const { return 0; }
+
+Error OS_Xbox360::native_video_play(String p_path, float p_volume,
+        String p_audio_track, String p_subtitle_track) {
+    (void)p_path; (void)p_volume; (void)p_audio_track; (void)p_subtitle_track;
+    /* xsdk exposes no native video player; use VideoStreamPlayer in-engine. */
+    return ERR_UNAVAILABLE;
+}
+bool OS_Xbox360::native_video_is_playing() const { return false; }
+void OS_Xbox360::native_video_pause() {}
+void OS_Xbox360::native_video_unpause() {}
+void OS_Xbox360::native_video_stop() {}
 
 String OS_Xbox360::get_system_dir(SystemDir p_dir, bool p_shared_storage) const {
     (void)p_dir;

@@ -19,7 +19,7 @@
 static void close_audio_checked(const char *p_reason) {
     const NTSTATUS status = xsdk_audio_close();
     if (status != STATUS_SUCCESS) {
-        xsdk_log_write("godot audio: xsdk_audio_close during %s failed: 0x%08X",
+        xsdk_log_write("godot audio: xsdk_audio_close failed during %s: 0x%08X",
                 p_reason, (unsigned)status);
     }
 }

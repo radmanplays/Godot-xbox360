@@ -1,0 +1,246 @@
+#include "rendering_features.h"
+#include "software_3d.h"
+#include "software_canvas.h"
+
+#include <assert.h>
+#include <math.h>
+#include <stdint.h>
+#include <string.h>
+
+static uint32_t fnv1a(const uint32_t *data, size_t count) {
+    uint32_t hash = 2166136261u;
+    for (size_t i = 0; i < count; ++i) {
+        uint32_t word = data[i];
+        for (int byte = 0; byte < 4; ++byte) {
+            hash ^= (word >> (byte * 8)) & 255u;
+            hash *= 16777619u;
+        }
+    }
+    return hash;
+}
+
+int main() {
+    /* Texture flags, mip levels and LOD helpers. */
+    assert(xbox360_mipmap_level_size(256, 0) == 256);
+    assert(xbox360_mipmap_level_size(256, 1) == 128);
+    assert(xbox360_mipmap_level_size(256, 8) == 1);
+    assert(xbox360_mipmap_level_size(256, 20) == 1);
+    assert(xbox360_mipmap_chain_levels(1) == 1);
+    assert(xbox360_mipmap_chain_levels(8) == 4);
+    assert(xbox360_mipmap_chain_levels(0) == 0);
+    assert(xbox360_texture_lod_level(-1.0f, 4, true) == 0);
+    assert(xbox360_texture_lod_level(0.49f, 4, true) == 0);
+    assert(xbox360_texture_lod_level(0.51f, 4, true) == 1);
+    assert(xbox360_texture_lod_level(1.9f, 4, false) == 1);
+    assert(xbox360_texture_lod_level(99.0f, 4, true) == 3);
+    assert(xbox360_anisotropic_lod(3.0f, 4.0f, 8) == 1.0f);
+    assert(xbox360_anisotropic_lod(3.0f, 16.0f, 4) == 1.0f);
+    assert(xbox360_anisotropic_lod(1.0f, 4.0f, 1) == 1.0f);
+
+    /* Mip downsample averages in linear light for sRGB textures. */
+    const uint8_t checker_rgba[16] = {
+        0, 0, 0, 255, 255, 255, 255, 255,
+        255, 255, 255, 255, 0, 0, 0, 255
+    };
+    uint8_t one_texel[4];
+    xbox360_downsample_mip_rgba8(checker_rgba, 2, 2, one_texel, 1, 1, false);
+    assert(one_texel[0] == 128 && one_texel[1] == 128 && one_texel[2] == 128 && one_texel[3] == 255);
+    xbox360_downsample_mip_rgba8(checker_rgba, 2, 2, one_texel, 1, 1, true);
+    assert(one_texel[0] == 188 && one_texel[1] == 188 && one_texel[2] == 188 && one_texel[3] == 255);
+
+    /* Shared sampler: sRGB-aware bilinear filtering, mip levels, trilinear
+     * blend and mirrored wrap. */
+    const uint8_t black_white[8] = { 0, 0, 0, 255, 255, 255, 255, 255 };
+    Xbox360TextureMipLevel bw_level(&black_white[0], 2, 1);
+    Xbox360TextureSampling sampling;
+    sampling.mips = &bw_level;
+    sampling.mip_count = 1;
+    sampling.filter = true;
+    assert(xbox360_sample_texture_rgba8(sampling, 0.5, 0.5, 0.0f) == 0xFF808080u);
+    sampling.srgb_to_linear = true;
+    assert(xbox360_sample_texture_rgba8(sampling, 0.5, 0.5, 0.0f) == 0xFFBCBCBCu);
+    const uint8_t red_blue[16] = { 0, 0, 255, 255, 255, 0, 0, 255 };
+    Xbox360TextureMipLevel mip_levels[2] = {
+        Xbox360TextureMipLevel(red_blue, 1, 1),
+        Xbox360TextureMipLevel(red_blue + 4, 1, 1)
+    };
+    Xbox360TextureSampling mip_sampling;
+    mip_sampling.mips = mip_levels;
+    mip_sampling.mip_count = 2;
+    mip_sampling.filter = true;
+    mip_sampling.mipmaps = true;
+    mip_sampling.trilinear = true;
+    assert(xbox360_sample_texture_rgba8(mip_sampling, 0.5, 0.5, 0.5f) == 0xFF800080u);
+    mip_sampling.trilinear = false;
+    assert(xbox360_sample_texture_rgba8(mip_sampling, 0.5, 0.5, 0.9f) == 0xFF0000FFu);
+    mip_sampling.trilinear = true;
+    assert(xbox360_sample_texture_rgba8(mip_sampling, 0.5, 0.5, 1.0f) == 0xFFFF0000u);
+    mip_sampling.trilinear = false;
+    mip_sampling.mirrored_repeat = true;
+    Xbox360TextureMipLevel mirror_level(red_blue, 1, 1);
+    mip_sampling.mips = &mirror_level;
+    mip_sampling.mip_count = 1;
+    mip_sampling.mipmaps = false;
+    mip_sampling.filter = false;
+    assert(xbox360_sample_texture_rgba8(mip_sampling, 1.0, 0.0, 0.0f) == 0xFF0000FFu);
+
+    /* Triangle LOD uses texel footprint and anisotropic major/minor ratio. */
+    const float square_uv[3][2] = { { 0.0f, 0.0f }, { 1.0f, 0.0f }, { 0.0f, 1.0f } };
+    const float square_screen[3][2] = { { 0.0f, 0.0f }, { 2.0f, 0.0f }, { 0.0f, 2.0f } };
+    assert(fabsf(xbox360_texture_triangle_lod(square_uv, square_screen, 512, 512, 1, 0.0f) - 8.0f) < 0.01f);
+    const float stretch_screen[3][2] = { { 0.0f, 0.0f }, { 4.0f, 0.0f }, { 0.0f, 1.0f } };
+    assert(fabsf(xbox360_texture_triangle_lod(square_uv, stretch_screen, 64, 64, 1, 0.0f) - 6.0f) < 0.01f);
+    assert(fabsf(xbox360_texture_triangle_lod(square_uv, stretch_screen, 64, 64, 4, 0.0f) - 4.0f) < 0.01f);
+
+    /* sRGB/linear conversion is monotonic and round-trips mid-tones. */
+    assert(xbox360_srgb_to_linear_channel(0.0f) == 0.0f);
+    assert(fabsf(xbox360_srgb_to_linear_channel(1.0f) - 1.0f) < 1.0e-6f);
+    assert(xbox360_srgb_to_linear_channel(0.5f) < 0.5f);
+    for (int i = 0; i <= 255; i += 17) {
+        const float srgb = i / 255.0f;
+        const float round_trip = xbox360_linear_to_srgb_channel(xbox360_srgb_to_linear_channel(srgb));
+        assert(fabsf(round_trip - srgb) < 0.005f);
+    }
+    assert(xbox360_argb_to_linear(0xFF808080u) == 0xFF373737u);
+    assert(xbox360_argb_from_linear(0xFF373737u) == 0xFF808080u);
+
+    /* Emission and alpha scissor. */
+    assert(xbox360_apply_emission(0xFF404040u, 0xFFFFFFFFu, 0.0f, XBOX360_EMISSION_ADD, true) == 0xFF404040u);
+    assert(xbox360_apply_emission(0xFF000000u, 0xFFFFFFFFu, 1.0f, XBOX360_EMISSION_ADD, true) == 0xFFFFFFFFu);
+    assert(xbox360_apply_emission(0xFF808080u, 0xFF808080u, 1.0f, XBOX360_EMISSION_MULTIPLY, true) == 0xFFC0C0C0u);
+    assert(xbox360_alpha_scissor_pass(0x80FFFFFFu, 0.5f, true));
+    assert(!xbox360_alpha_scissor_pass(0x7FFFFFFFu, 0.5f, true));
+    assert(xbox360_alpha_scissor_pass(0x00FFFFFFu, 0.5f, false));
+    assert(!xbox360_alpha_scissor_pass(0xFFFFFFFFu, -1.0f, true));
+
+    /* Specular/roughness approximation. */
+    assert(fabsf(xbox360_specular_factor(1.0f, 0.0f, 0.5f) - 0.5f) < 1.0e-6f);
+    assert(xbox360_specular_factor(1.0f, 0.5f, 0.5f) > xbox360_specular_factor(0.2f, 0.5f, 0.5f));
+    assert(xbox360_specular_factor(0.0f, 0.5f, 0.5f) == 0.0f);
+    assert(xbox360_specular_factor(1.0f, 0.5f, 0.0f) == 0.0f);
+
+    /* Sky gradient, fog and water-vapor free environment helpers. */
+    const float top[3] = {0.1f, 0.2f, 0.8f};
+    const float horizon[3] = {0.8f, 0.7f, 0.6f};
+    const float ground_horizon[3] = {0.5f, 0.5f, 0.5f};
+    const float ground_bottom[3] = {0.1f, 0.1f, 0.1f};
+    float sky[3];
+    xbox360_sky_gradient(1.0f, top, horizon, ground_horizon, ground_bottom, sky);
+    assert(fabsf(sky[2] - 0.8f) < 1.0e-6f);
+    xbox360_sky_gradient(0.0f, top, horizon, ground_horizon, ground_bottom, sky);
+    assert(fabsf(sky[0] - 0.8f) < 1.0e-6f);
+    xbox360_sky_gradient(-1.0f, top, horizon, ground_horizon, ground_bottom, sky);
+    assert(fabsf(sky[0] - 0.1f) < 1.0e-6f);
+    assert(xbox360_fog_factor_depth(5.0f, 10.0f, 100.0f, 0.5f) == 0.0f);
+    assert(fabsf(xbox360_fog_factor_depth(55.0f, 10.0f, 100.0f, 0.0f) - 0.5f) < 1.0e-6f);
+    assert(xbox360_fog_factor_depth(55.0f, 10.0f, 100.0f, 1.0f) < 0.5f);
+    assert(xbox360_fog_factor_depth(200.0f, 10.0f, 100.0f, 0.5f) == 1.0f);
+    const float fog_color[3] = {0.2f, 0.3f, 0.4f};
+    const float scene_color[3] = {1.0f, 0.0f, 0.0f};
+    float fogged[3];
+    xbox360_apply_fog(scene_color, fog_color, 1.0f, fogged);
+    assert(fabsf(fogged[0] - 0.2f) < 1.0e-6f);
+
+    /* Tonemapping and color adjustment. */
+    assert(fabsf(xbox360_tonemap_channel(0.5f, XBOX360_TONE_LINEAR, 1.0f, 1.0f) - 0.5f) < 1.0e-6f);
+    assert(fabsf(xbox360_tonemap_channel(2.0f, XBOX360_TONE_REINHARD, 1.0f, 1.0f) - (2.0f / 3.0f)) < 1.0e-6f);
+    assert(xbox360_tonemap_channel(2.0f, XBOX360_TONE_ACES, 1.0f, 1.0f) > 0.5f);
+    assert(xbox360_tonemap_channel(2.0f, XBOX360_TONE_ACES_FITTED, 1.0f, 1.0f) <= 1.0f);
+    assert(xbox360_tonemap_channel(2.0f, XBOX360_TONE_FILMIC, 1.0f, 1.0f) > 0.0f);
+    const float hdr[3] = {0.2f, 0.4f, 0.6f};
+    float tonemapped[3];
+    xbox360_tonemap_color(hdr, XBOX360_TONE_REINHARD, 1.0f, 1.0f, tonemapped);
+    assert(tonemapped[2] > tonemapped[1] && tonemapped[1] > tonemapped[0]);
+    const float colorful[3] = {0.8f, 0.2f, 0.2f};
+    float adjusted[3];
+    xbox360_adjust_color(colorful, 0.5f, 1.0f, 0.0f, adjusted);
+    assert(fabsf(adjusted[0] - adjusted[1]) < 1.0e-5f && fabsf(adjusted[1] - adjusted[2]) < 1.0e-5f);
+    xbox360_adjust_color(colorful, 0.5f, 1.0f, 1.0f, adjusted);
+    assert(fabsf(adjusted[0] - colorful[0]) < 1.0e-6f);
+
+    /* Stable back-to-front transparent ordering. */
+    float depths[5] = {2.0f, 10.0f, 2.0f, 5.0f, 1.0f};
+    int order[5];
+    assert(xbox360_sort_transparent_back_to_front(depths, order, 5) == 5);
+    const int expected_order[5] = {1, 3, 0, 2, 4};
+    for (int i = 0; i < 5; ++i) assert(order[i] == expected_order[i]);
+    assert(xbox360_sort_transparent_back_to_front(nullptr, order, 5) == 0);
+
+    /* 3D alpha scissor parameter: cut out an alpha=0.25 fragment at 0.5,
+     * keep it at 0.25. */
+    uint32_t pixels[8 * 8];
+    float depth[8 * 8];
+    Xbox360Software3D renderer3d;
+    renderer3d.configure(pixels, depth, 8, 8);
+    for (size_t i = 0; i < 64; ++i) pixels[i] = 0xFF000000u;
+    renderer3d.clear_depth();
+    const Xbox360Software3DVertex ta(1, 1, 2, 0x40FF0000u);
+    const Xbox360Software3DVertex tb(7, 1, 2, 0x40FF0000u);
+    const Xbox360Software3DVertex tc(1, 7, 2, 0x40FF0000u);
+    assert(!renderer3d.draw_triangle(ta, tb, tc, false, nullptr, 0, 0, true, false, false, 0.5f));
+    assert(pixels[3 * 8 + 2] == 0xFF000000u);
+    assert(renderer3d.draw_triangle(ta, tb, tc, false, nullptr, 0, 0, true, false, false, 0.2f));
+    assert(pixels[3 * 8 + 2] == 0xFFFF0000u);
+    assert(fabsf(depth[3 * 8 + 2] - 2.0f) < 0.00001f);
+
+    /* The software canvas and 3D rasterizer both consume the shared sampler. */
+    uint32_t sampler_pixels[8 * 8];
+    Xbox360SoftwareCanvas sampler_canvas;
+    sampler_canvas.configure(sampler_pixels, 8, 8);
+    sampler_canvas.clear(0xFF000000u);
+    Xbox360TextureMipLevel bw_sampling_level(&black_white[0], 2, 1);
+    Xbox360TextureSampling bw_sampling;
+    bw_sampling.mips = &bw_sampling_level;
+    bw_sampling.mip_count = 1;
+    bw_sampling.filter = true;
+    bw_sampling.srgb_to_linear = true;
+    sampler_canvas.fill_textured_triangle(
+            Xbox360Point(0, 0), Xbox360Point(7, 0), Xbox360Point(0, 7),
+            Xbox360Point(0.5f, 0.5f), Xbox360Point(0.5f, 0.5f), Xbox360Point(0.5f, 0.5f),
+            black_white, 2, 1, 0xFFFFFFFFu, false, true, false,
+            false, 0.0f, 1.0f, 0.0f, 1.0f, &bw_sampling);
+    assert(sampler_pixels[1 * 8 + 1] == 0xFFBCBCBCu);
+    float sampler_depth[8 * 8];
+    uint32_t sampler3d_pixels[8 * 8];
+    Xbox360Software3D sampler3d;
+    sampler3d.configure(sampler3d_pixels, sampler_depth, 8, 8);
+    for (size_t i = 0; i < 64; ++i) sampler3d_pixels[i] = 0xFF000000u;
+    sampler3d.clear_depth();
+    const Xbox360Software3DVertex st0(1, 1, 2, 0xFFFFFFFFu, 0.5f, 0.5f);
+    const Xbox360Software3DVertex st1(7, 1, 2, 0xFFFFFFFFu, 0.5f, 0.5f);
+    const Xbox360Software3DVertex st2(1, 7, 2, 0xFFFFFFFFu, 0.5f, 0.5f);
+    assert(sampler3d.draw_triangle(st0, st1, st2, false, black_white, 2, 1,
+            false, true, false, -1.0f, &bw_sampling));
+    assert(sampler3d_pixels[3 * 8 + 2] == 0xFFBCBCBCu);
+
+    /* Deterministic 2D reference image: a colored quad, alpha-scissor-free
+     * 3D scene and canvas operations produce stable FNV-1a digests. */
+    uint32_t canvas_pixels[8 * 8];
+    Xbox360SoftwareCanvas canvas;
+    canvas.configure(canvas_pixels, 8, 8);
+    canvas.clear(0xFF101010u);
+    canvas.fill_rect(1, 1, 3, 2, 0xFF112233u);
+    canvas.fill_rect(2, 2, 2, 3, 0x8000FF00u);
+    canvas.set_blend_mode(XBOX360_CANVAS_BLEND_ADD);
+    canvas.fill_rect(5, 5, 2, 2, 0x40204080u);
+    assert(canvas_pixels[1 * 8 + 1] == 0xFF112233u);
+    assert(canvas_pixels[7 * 8 + 7] == 0xFF101010u);
+    const uint32_t canvas_digest = fnv1a(canvas_pixels, 64);
+    assert(canvas_digest == 0xC6D5988Du);
+
+    uint32_t scene_pixels[8 * 8];
+    float scene_depth[8 * 8];
+    Xbox360Software3D scene;
+    scene.configure(scene_pixels, scene_depth, 8, 8);
+    for (size_t i = 0; i < 64; ++i) scene_pixels[i] = 0xFF000000u;
+    scene.clear_depth();
+    const Xbox360Software3DVertex s0(0, 0, 2, 0xFFFF0000u);
+    const Xbox360Software3DVertex s1(8, 0, 2, 0xFF00FF00u);
+    const Xbox360Software3DVertex s2(8, 8, 2, 0xFF0000FFu);
+    const Xbox360Software3DVertex s3(0, 8, 2, 0xFFFFFFFFu);
+    assert(scene.draw_triangle(s0, s1, s2, false));
+    assert(scene.draw_triangle(s0, s2, s3, false));
+    const uint32_t scene_digest = fnv1a(scene_pixels, 64);
+    assert(scene_digest == 0xC68CCFF5u);
+    return 0;
+}

@@ -4,8 +4,8 @@ on:
   pull_request:
     paths:
       - "godot-port/platform/xbox360/**"
-      - "scripts/install_godot_port.sh"
-      - "scripts/patch_godot_xbox360.py"
+      - "scripts/**"
+      - "tests/**"
       - ".github/workflows/editor-export-validation.yml"
   workflow_dispatch:
 
@@ -24,11 +24,21 @@ jobs:
     env:
       GODOT_COMMIT: 6c814135b69d4e703956bacc2073b4b179ff5a00
       GODOT_SOURCE: /tmp/godot-3.5.3
+      GODOT_EDITOR: /tmp/godot-3.5.3/bin/godot.x11.opt.tools.64
       JOBS: "2"
 
     steps:
       - name: Check out port repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Read version metadata
+        run: |
+          VERSION="$(tr -d '\r\n' < VERSION)"
+          test -n "$VERSION"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "SHORT_SHA=${GITHUB_SHA::12}" >> "$GITHUB_ENV"
 
       - name: Install Godot X11 editor dependencies
         run: |
@@ -40,15 +50,29 @@ jobs:
             libgl1-mesa-dev libglu1-mesa-dev libasound2-dev \
             libpulse-dev libudev-dev xvfb
 
+      - name: Restore pinned Godot source cache
+        uses: actions/cache@v4
+        with:
+          path: /tmp/godot-src-cache
+          key: godot-src-${{ runner.os }}-${{ env.GODOT_COMMIT }}-v1
+
       - name: Fetch pinned Godot 3.5.3 source
         run: |
           # GitHub occasionally resets large filtered clones. Retry the complete
           # clone-and-checkout transaction so a partial promisor clone is discarded.
           for attempt in 1 2 3 4 5; do
             rm -rf "$GODOT_SOURCE"
-            if git clone --filter=blob:none https://github.com/godotengine/godot.git "$GODOT_SOURCE" &&
-                git -C "$GODOT_SOURCE" checkout --detach "$GODOT_COMMIT" &&
-                test "$(git -C "$GODOT_SOURCE" rev-parse HEAD)" = "$GODOT_COMMIT"; then
+            if [ -d /tmp/godot-src-cache/.git ]; then
+              cp -a /tmp/godot-src-cache "$GODOT_SOURCE"
+              git -C "$GODOT_SOURCE" checkout --detach "$GODOT_COMMIT"
+            else
+              git clone --filter=blob:none https://github.com/godotengine/godot.git "$GODOT_SOURCE" &&
+                git -C "$GODOT_SOURCE" checkout --detach "$GODOT_COMMIT"
+            fi
+            if [ "$(git -C "$GODOT_SOURCE" rev-parse HEAD 2>/dev/null || true)" = "$GODOT_COMMIT" ]; then
+              rm -rf /tmp/godot-src-cache
+              mkdir -p /tmp/godot-src-cache
+              cp -a "$GODOT_SOURCE/.git" /tmp/godot-src-cache/
               break
             fi
             if [ "$attempt" -eq 5 ]; then
@@ -70,14 +94,26 @@ jobs:
           scons platform=x11 tools=yes target=release_debug -j"$JOBS"
 
       - name: Verify Xbox 360 exporter is linked into the editor
-        env:
-          GODOT_EDITOR: /tmp/godot-3.5.3/bin/godot.x11.opt.tools.64
         run: |
           test -x "$GODOT_EDITOR"
           "$GODOT_EDITOR" --version
           nm -C "$GODOT_EDITOR" | grep -F "register_xbox360_exporter()"
 
-      - name: Export a project through the Xbox 360 preset
-        env:
-          GODOT_EDITOR: /tmp/godot-3.5.3/bin/godot.x11.opt.tools.64
+      - name: Export fixture projects through Xbox 360 presets
         run: bash scripts/validate_editor_export.sh
+
+      - name: Upload custom host editor
+        uses: actions/upload-artifact@v4
+        with:
+          name: godot-xbox360-editor-${{ env.VERSION }}-${{ env.SHORT_SHA }}
+          path: ${{ env.GODOT_EDITOR }}
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Package editor plus templates when templates are supplied
+        if: ${{ hashFiles('godot-port/xbox360_debug.xex', 'godot-port/xbox360_release.xex') != '' }}
+        run: |
+          python3 scripts/package_release.py dist --version "$VERSION" \
+            --templates-dir godot-port --editor "$GODOT_EDITOR"
+          (cd "dist/godot-xbox360-$VERSION" && sha256sum -c SHA256SUMS)
+          echo "Packaged custom editor bundle at dist/godot-xbox360-$VERSION.zip"

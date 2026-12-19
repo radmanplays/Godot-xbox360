@@ -161,13 +161,13 @@ def verify_build_manifest(xex_path, manifest_path=None, require_pinned=False):
         raise ValueError("Manifest title ID is not normalized")
     if artifact.get("filename") != xex_path.name:
         raise ValueError("Manifest XEX filename does not match the artifact")
-    if artifact.get("size_bytes") != xex_path.stat().st_size:
-        raise ValueError("Manifest XEX size does not match the artifact")
     expected_digest = artifact.get("sha256")
     if not isinstance(expected_digest, str) or not re.fullmatch(r"[0-9a-f]{64}", expected_digest):
         raise ValueError("Manifest XEX SHA-256 digest is malformed")
     if sha256_file(xex_path) != expected_digest:
         raise ValueError("Manifest XEX SHA-256 digest does not match the artifact")
+    if artifact.get("size_bytes") != xex_path.stat().st_size:
+        raise ValueError("Manifest XEX size does not match the artifact")
     return data
 
 

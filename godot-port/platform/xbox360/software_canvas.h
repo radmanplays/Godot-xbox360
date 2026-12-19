@@ -8,6 +8,7 @@
 #include <math.h>
 #include "texture_helpers.h"
 #include "material_helpers.h"
+#include "rendering_features.h"
 
 /* Small host-testable ARGB software drawing target used by the first Xbox 360
  * canvas renderer. Coordinates are screen pixels; all primitives are clipped.
@@ -495,10 +496,11 @@ public:
             const Xbox360Point &uv_c, const uint8_t *rgba, int texture_width,
             int texture_height, uint32_t modulate, bool repeat_uv = false, bool filter = false,
             bool mirrored_repeat = false, bool clip_uv = false, float clip_min_u = 0.0f, float clip_max_u = 1.0f,
-            float clip_min_v = 0.0f, float clip_max_v = 1.0f) {
+            float clip_min_v = 0.0f, float clip_max_v = 1.0f,
+            const Xbox360TextureSampling *sampling = 0) {
         fill_textured_triangle(a, b, c, uv_a, uv_b, uv_c, rgba, texture_width,
                 texture_height, modulate, modulate, modulate, repeat_uv, filter, mirrored_repeat,
-                clip_uv, clip_min_u, clip_max_u, clip_min_v, clip_max_v);
+                clip_uv, clip_min_u, clip_max_u, clip_min_v, clip_max_v, sampling);
     }
 
     void fill_textured_triangle(const Xbox360Point &input_a, const Xbox360Point &input_b,
@@ -508,7 +510,8 @@ public:
             uint32_t modulate_a, uint32_t modulate_b, uint32_t modulate_c,
             bool repeat_uv = false, bool filter = false, bool mirrored_repeat = false, bool clip_uv = false,
             float clip_min_u = 0.0f, float clip_max_u = 1.0f,
-            float clip_min_v = 0.0f, float clip_max_v = 1.0f) {
+            float clip_min_v = 0.0f, float clip_max_v = 1.0f,
+            const Xbox360TextureSampling *sampling = 0) {
         if (!valid_clip() || !rgba || texture_width <= 0 || texture_height <= 0 ||
                 !finite_float(input_a.x) || !finite_float(input_a.y) ||
                 !finite_float(input_b.x) || !finite_float(input_b.y) ||
@@ -527,6 +530,17 @@ public:
         }
         const double area = edge(a, b, c.x, c.y);
         if (fabs(area) < 0.0001) return;
+        float triangle_lod = 0.0f;
+        if (sampling && sampling->mipmaps) {
+            const float uv_corners[3][2] = {
+                { uv_a.x, uv_a.y }, { uv_b.x, uv_b.y }, { uv_c.x, uv_c.y }
+            };
+            const float screen_corners[3][2] = {
+                { a.x, a.y }, { b.x, b.y }, { c.x, c.y }
+            };
+            triangle_lod = xbox360_texture_triangle_lod(uv_corners, screen_corners,
+                    texture_width, texture_height, sampling->anisotropy, sampling->lod_bias);
+        }
 
         const float min_x_f = fminf(a.x, fminf(b.x, c.x));
         const float max_x_f = fmaxf(a.x, fmaxf(b.x, c.x));
@@ -559,48 +573,57 @@ public:
                     u = xbox360_clamp_uv_component(u, clip_min_u, clip_max_u);
                     v = xbox360_clamp_uv_component(v, clip_min_v, clip_max_v);
                 }
-                u = xbox360_texture_wrap_coordinate(u, repeat_uv, mirrored_repeat);
-                v = xbox360_texture_wrap_coordinate(v, repeat_uv, mirrored_repeat);
                 uint8_t sampled[4];
-                if (!filter) {
-                    int tx = (int)(u * texture_width);
-                    int ty = (int)(v * texture_height);
-                    if (tx >= texture_width) tx = texture_width - 1;
-                    if (ty >= texture_height) ty = texture_height - 1;
-                    const uint8_t *sample = rgba + (size_t)ty * row_bytes + (size_t)tx * 4;
-                    memcpy(sampled, sample, sizeof(sampled));
+                if (sampling) {
+                    const uint32_t argb = xbox360_sample_texture_rgba8(*sampling,
+                            u, v, triangle_lod);
+                    sampled[0] = (uint8_t)((argb >> 16) & 255u);
+                    sampled[1] = (uint8_t)((argb >> 8) & 255u);
+                    sampled[2] = (uint8_t)(argb & 255u);
+                    sampled[3] = (uint8_t)(argb >> 24);
                 } else {
-                    /* Godot's TEXTURE_FLAG_FILTER uses linear sampling. The
-                     * half-texel offset matches normalized GPU texture coords. */
-                    const float tex_x = u * texture_width - 0.5f;
-                    const float tex_y = v * texture_height - 0.5f;
-                    const int raw_x0 = (int)floorf(tex_x);
-                    const int raw_y0 = (int)floorf(tex_y);
-                    const int raw_x1 = raw_x0 + 1;
-                    const int raw_y1 = raw_y0 + 1;
-                    const float fx = tex_x - (float)raw_x0;
-                    const float fy = tex_y - (float)raw_y0;
-                    int x0 = raw_x0, x1 = raw_x1, y0 = raw_y0, y1 = raw_y1;
-                    if (repeat_uv && !mirrored_repeat) {
-                        if (x0 < 0) x0 += texture_width;
-                        if (x1 >= texture_width) x1 -= texture_width;
-                        if (y0 < 0) y0 += texture_height;
-                        if (y1 >= texture_height) y1 -= texture_height;
+                    u = xbox360_texture_wrap_coordinate(u, repeat_uv, mirrored_repeat);
+                    v = xbox360_texture_wrap_coordinate(v, repeat_uv, mirrored_repeat);
+                    if (!filter) {
+                        int tx = (int)(u * texture_width);
+                        int ty = (int)(v * texture_height);
+                        if (tx >= texture_width) tx = texture_width - 1;
+                        if (ty >= texture_height) ty = texture_height - 1;
+                        const uint8_t *sample = rgba + (size_t)ty * row_bytes + (size_t)tx * 4;
+                        memcpy(sampled, sample, sizeof(sampled));
                     } else {
-                        if (x0 < 0) x0 = 0; else if (x0 >= texture_width) x0 = texture_width - 1;
-                        if (x1 < 0) x1 = 0; else if (x1 >= texture_width) x1 = texture_width - 1;
-                        if (y0 < 0) y0 = 0; else if (y0 >= texture_height) y0 = texture_height - 1;
-                        if (y1 < 0) y1 = 0; else if (y1 >= texture_height) y1 = texture_height - 1;
-                    }
-                    const uint8_t *s00 = rgba + (size_t)y0 * row_bytes + (size_t)x0 * 4;
-                    const uint8_t *s10 = rgba + (size_t)y0 * row_bytes + (size_t)x1 * 4;
-                    const uint8_t *s01 = rgba + (size_t)y1 * row_bytes + (size_t)x0 * 4;
-                    const uint8_t *s11 = rgba + (size_t)y1 * row_bytes + (size_t)x1 * 4;
-                    for (int channel = 0; channel < 4; ++channel) {
-                        const float top = s00[channel] * (1.0f - fx) + s10[channel] * fx;
-                        const float bottom = s01[channel] * (1.0f - fx) + s11[channel] * fx;
-                        const float value = top * (1.0f - fy) + bottom * fy;
-                        sampled[channel] = (uint8_t)(value + 0.5f);
+                        /* Godot's TEXTURE_FLAG_FILTER uses linear sampling. The
+                         * half-texel offset matches normalized GPU texture coords. */
+                        const float tex_x = u * texture_width - 0.5f;
+                        const float tex_y = v * texture_height - 0.5f;
+                        const int raw_x0 = (int)floorf(tex_x);
+                        const int raw_y0 = (int)floorf(tex_y);
+                        const int raw_x1 = raw_x0 + 1;
+                        const int raw_y1 = raw_y0 + 1;
+                        const float fx = tex_x - (float)raw_x0;
+                        const float fy = tex_y - (float)raw_y0;
+                        int x0 = raw_x0, x1 = raw_x1, y0 = raw_y0, y1 = raw_y1;
+                        if (repeat_uv && !mirrored_repeat) {
+                            if (x0 < 0) x0 += texture_width;
+                            if (x1 >= texture_width) x1 -= texture_width;
+                            if (y0 < 0) y0 += texture_height;
+                            if (y1 >= texture_height) y1 -= texture_height;
+                        } else {
+                            if (x0 < 0) x0 = 0; else if (x0 >= texture_width) x0 = texture_width - 1;
+                            if (x1 < 0) x1 = 0; else if (x1 >= texture_width) x1 = texture_width - 1;
+                            if (y0 < 0) y0 = 0; else if (y0 >= texture_height) y0 = texture_height - 1;
+                            if (y1 < 0) y1 = 0; else if (y1 >= texture_height) y1 = texture_height - 1;
+                        }
+                        const uint8_t *s00 = rgba + (size_t)y0 * row_bytes + (size_t)x0 * 4;
+                        const uint8_t *s10 = rgba + (size_t)y0 * row_bytes + (size_t)x1 * 4;
+                        const uint8_t *s01 = rgba + (size_t)y1 * row_bytes + (size_t)x0 * 4;
+                        const uint8_t *s11 = rgba + (size_t)y1 * row_bytes + (size_t)x1 * 4;
+                        for (int channel = 0; channel < 4; ++channel) {
+                            const float top = s00[channel] * (1.0f - fx) + s10[channel] * fx;
+                            const float bottom = s01[channel] * (1.0f - fx) + s11[channel] * fx;
+                            const float value = top * (1.0f - fy) + bottom * fy;
+                            sampled[channel] = (uint8_t)(value + 0.5f);
+                        }
                     }
                 }
                 const uint32_t modulate = interpolate_argb(modulate_a, modulate_b,

@@ -107,7 +107,6 @@ class RasterizerStorageXbox360 : public RasterizerStorageDummy {
 
     Vector<TextureRevision> texture_revisions;
     void bump_texture_revision(RID p_texture);
-    uint32_t unsupported_texture_flags_logged = 0;
     enum UnsupportedRenderTargetEffect {
         UNSUPPORTED_RT_MSAA = 1u << 0,
         UNSUPPORTED_RT_FXAA = 1u << 1,
@@ -132,7 +131,6 @@ public:
     virtual RID shader_create();
     virtual void shader_set_code(RID p_shader, const String &p_code);
     virtual String shader_get_code(RID p_shader) const;
-    void report_unsupported_texture_flags(uint32_t p_flags);
     void report_unsupported_render_target_effect(uint32_t p_flag, const char *p_name) const;
 
     virtual void texture_allocate(RID p_texture, int p_width, int p_height, int p_depth_3d,
@@ -257,9 +255,27 @@ class RasterizerSceneXbox360 : public RasterizerSceneDummy {
         float background_energy;
         float ambient_energy;
         int canvas_max_layer;
+        bool fog_enabled;
+        bool fog_depth_enabled;
+        Color fog_color;
+        float fog_depth_begin;
+        float fog_depth_end;
+        float fog_depth_curve;
+        int tonemap_mode;
+        float tonemap_exposure;
+        float tonemap_white;
+        bool adjustment_enabled;
+        float adjustment_brightness;
+        float adjustment_contrast;
+        float adjustment_saturation;
         EnvironmentData() : background(VS::ENV_BG_CLEAR_COLOR),
                 background_color(0, 0, 0, 1), ambient_color(0.2f, 0.2f, 0.2f, 1),
-                background_energy(1.0f), ambient_energy(1.0f), canvas_max_layer(0) {}
+                background_energy(1.0f), ambient_energy(1.0f), canvas_max_layer(0),
+                fog_enabled(false), fog_depth_enabled(true), fog_color(0.5f, 0.5f, 0.5f, 1.0f),
+                fog_depth_begin(10.0f), fog_depth_end(100.0f), fog_depth_curve(0.0f),
+                tonemap_mode(0), tonemap_exposure(1.0f), tonemap_white(1.0f),
+                adjustment_enabled(false), adjustment_brightness(1.0f),
+                adjustment_contrast(1.0f), adjustment_saturation(1.0f) {}
     };
 
     struct LightInstanceData : public RID_Data {
@@ -280,9 +296,16 @@ class RasterizerSceneXbox360 : public RasterizerSceneDummy {
         bool mirrored_repeat;
         bool filter;
         bool has_alpha;
+        bool mipmaps;
+        bool anisotropic;
+        bool srgb;
+        Vector<int> mip_offsets;
+        Vector<int> mip_widths;
+        Vector<int> mip_heights;
         PoolVector<uint8_t> rgba;
         TextureCacheEntry() : revision(0), last_used_frame(0), byte_size(0), width(0), height(0),
-                repeat(false), mirrored_repeat(false), filter(false), has_alpha(false) {}
+                repeat(false), mirrored_repeat(false), filter(false), has_alpha(false),
+                mipmaps(false), anisotropic(false), srgb(false) {}
     };
 
     struct TransparentTriangle {
@@ -294,15 +317,11 @@ class RasterizerSceneXbox360 : public RasterizerSceneDummy {
         bool texture_mirrored_repeat;
         bool texture_filter;
         bool perspective_correct;
+        float alpha_scissor;
         TransparentTriangle() : depth(0.0f), use_texture(false), texture_repeat(true), texture_mirrored_repeat(false),
-                texture_filter(false), perspective_correct(true) {}
+                texture_filter(false), perspective_correct(true), alpha_scissor(-1.0f) {}
     };
 
-    struct TransparentTriangleSort {
-        bool operator()(const TransparentTriangle &a, const TransparentTriangle &b) const {
-            return a.depth > b.depth; // farther triangles first
-        }
-    };
 
 public:
     struct RenderLight {
@@ -427,9 +446,16 @@ class RasterizerCanvasXbox360 : public RasterizerCanvasDummy {
         bool repeat;
         bool mirrored_repeat;
         bool filter;
+        bool mipmaps;
+        bool anisotropic;
+        bool srgb;
+        Vector<int> mip_offsets;
+        Vector<int> mip_widths;
+        Vector<int> mip_heights;
         PoolVector<uint8_t> rgba;
         TextureCacheEntry() : revision(0), last_used_frame(0), byte_size(0),
-                width(0), height(0), repeat(false), mirrored_repeat(false), filter(false) {}
+                width(0), height(0), repeat(false), mirrored_repeat(false), filter(false),
+                mipmaps(false), anisotropic(false), srgb(false) {}
     };
 
     RasterizerStorageXbox360 *storage;
