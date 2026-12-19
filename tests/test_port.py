@@ -418,6 +418,8 @@ class PortTests(unittest.TestCase):
             self.assertIn("errno = socket_error", poll_error)
             resolve_xbox = ip_unix.split("void IP_Unix::_resolve_hostname(", 1)[1].split("#else", 1)[0]
             self.assertIn("hints.ai_family = AF_INET;", resolve_xbox)
+            self.assertIn("p_type != TYPE_IPV4 && p_type != TYPE_ANY", resolve_xbox)
+            self.assertNotIn("p_type == TYPE_IPV6", resolve_xbox)
             self.assertNotIn("if_nametoindex", ip_unix)
             interface_scan = ip_unix.split("void IP_Unix::get_local_interfaces", 1)[1]
             self.assertIn("if (!ifa->ifa_addr)", interface_scan)

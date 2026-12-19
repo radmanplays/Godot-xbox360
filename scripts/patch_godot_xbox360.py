@@ -521,7 +521,7 @@ else:
         ip_unix,
         "void IP_Unix::_resolve_hostname(",
         "#if defined(WINDOWS_ENABLED)",
-        "\tif (p_type == TYPE_IPV6) return; // xsdk DNS resolves IPv4 only.\n"
+        "\tif (p_type != TYPE_IPV4 && p_type != TYPE_ANY) return; // xsdk DNS resolves IPv4 only.\n"
         "\tstruct addrinfo hints;\n\tstruct addrinfo *result = nullptr;\n"
         "\tmemset(&hints, 0, sizeof(hints));\n\thints.ai_family = AF_INET;\n"
         "\tconst int error = getaddrinfo(p_hostname.utf8().get_data(), nullptr, &hints, &result);\n"
