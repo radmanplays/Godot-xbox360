@@ -330,8 +330,11 @@ void OS_Xbox360::release_controller_state(int p_device) {
         }
     }
     for (int i = 0; i < 6; i++) {
-        if (last_axes[p_device][i] != 0.0f) send_axis(p_device, i < 4 ? i : xbox360_trigger_axis_index(i - 4), 0.0f);
-        last_axes[p_device][i] = 0.0f;
+        const float neutral_value = xbox360_axis_neutral_value(i);
+        if (last_axes[p_device][i] != neutral_value) {
+            send_axis(p_device, i < 4 ? i : xbox360_trigger_axis_index(i - 4), neutral_value);
+        }
+        last_axes[p_device][i] = neutral_value;
     }
     last_buttons[p_device] = 0;
     input->stop_joy_vibration(p_device);

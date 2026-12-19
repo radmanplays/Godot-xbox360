@@ -1335,6 +1335,16 @@ NTSTATUS xsdk_audio_speakers(void) { return STATUS_SUCCESS; }
         self.assertIn("XamInputSetState((uint32_t)p_device, 0, &vibration)", source)
         self.assertIn("input->stop_joy_vibration(p_device)", source)
         self.assertIn("xbox360_axis_needs_event(last_axes[device][i], axes[i])", source)
+        self.assertIn("xbox360_axis_neutral_value(i)", source)
+        self.assertIn("send_axis(p_device, i < 4 ? i : xbox360_trigger_axis_index(i - 4), neutral_value)", source)
+        with tempfile.TemporaryDirectory() as temp_dir:
+            binary = Path(temp_dir) / "controller_input_helpers_test"
+            subprocess.check_call([
+                "c++", "-std=c++11", "-Wall", "-Wextra", "-Werror",
+                "-I", str(PORT), str(ROOT / "tests/test_controller_input_helpers.cpp"),
+                "-o", str(binary),
+            ])
+            subprocess.check_call([str(binary)])
         self.assertIn("magnitude < 10", (PORT / "audio_frame_converter.h").read_text(encoding="utf-8"))
         self.assertIn("return previous != current;", helper)
 

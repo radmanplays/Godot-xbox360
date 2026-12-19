@@ -29,6 +29,11 @@ static inline bool xbox360_vibration_expired(uint64_t now_usec, uint64_t start_u
     return (double)(now_usec - start_usec) >= (double)duration_seconds * 1000000.0;
 }
 
+/* Godot's two trigger axes use -1 as their released/resting value; stick axes use zero. */
+static inline float xbox360_axis_neutral_value(int axis_index) {
+    return axis_index == 4 || axis_index == 5 ? -1.0f : 0.0f;
+}
+
 static inline int xbox360_trigger_axis_index(int trigger_index) {
     if (trigger_index == 0) return 4;
     if (trigger_index == 1) return 5;
