@@ -213,7 +213,7 @@ The next work must stay on engine services and rendering until their code/CI gat
 3. **Input:** four-device state, reconnect cleanup, vibration and normalized axes.
 4. **Audio/lifecycle:** channel correctness, timeout/underrun accounting, restart and shutdown safety.
 5. **Viewport/storage renderer foundation:** independent render targets, texture exposure, resize and clear modes.
-6. **2D completion:** remaining CanvasItem semantics (shader pixels, particles, Canvas lights), font/UI behavior, full texture-flag handling and host image fixtures.
+6. **2D completion:** remaining CanvasItem semantics (shader pixels, particles, Canvas lights), full Control/theme/UI behavior, full texture-flag handling and host image fixtures. BitmapFont/DynamicFont glyph rectangles and CanvasItemMaterial blend-state selection are implemented; their integrated engine rendering still needs golden-scene verification.
 7. **3D completion:** geometry deformation/instancing, material semantics, transparency, then environment/shadow features.
 8. **Xenos backend:** GPU resource layer, shader subset, CanvasItem path, then 3D path; keep CPU tests as regression coverage.
 9. **Compatibility/diagnostics:** feature matrix, import/render fixtures, memory/performance benchmarks and predictable unsupported-feature reporting.
