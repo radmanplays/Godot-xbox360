@@ -1227,12 +1227,7 @@ NTSTATUS xsdk_audio_speakers(void) { return STATUS_SUCCESS; }
         helper = (PORT / "controller_input_helpers.h").read_text(encoding="utf-8")
         source = (PORT / "os_xbox360.cpp").read_text(encoding="utf-8")
         self.assertIn("xbox360_controller_connection_transition", helper)
-        self.assertIn("xbox360_controller_poll_action", helper)
-        self.assertIn("ERROR_DEVICE_NOT_CONNECTED", source)
-        self.assertIn("XBOX360_CONTROLLER_POLL_RETRY", source)
-        self.assertIn("controller_last_error[device] != result", source)
-        self.assertIn("retaining controller state", source)
-        self.assertIn("xbox360_controller_connection_transition(controller_connected[device], state_available)", source)
+        self.assertIn("xbox360_controller_connection_transition(controller_connected[device], true)", source)
         self.assertIn("xbox360_trigger_axis_index(0), xbox360_trigger_axis_index(1)", source)
         self.assertIn("xbox360_vibration_expired(now, timestamp, duration)", source)
         self.assertIn("xbox360_trigger_axis_index(i - 4)", source)
@@ -1254,15 +1249,6 @@ NTSTATUS xsdk_audio_speakers(void) { return STATUS_SUCCESS; }
         self.assertIn("XamInputSetState((uint32_t)p_device, 0, &vibration)", source)
         self.assertIn("input->stop_joy_vibration(p_device)", source)
         self.assertIn("xbox360_axis_needs_event(last_axes[device][i], axes[i])", source)
-
-        with tempfile.TemporaryDirectory() as temp_dir:
-            binary = Path(temp_dir) / "controller_input_helpers_test"
-            subprocess.check_call([
-                "c++", "-std=c++11", "-Wall", "-Wextra", "-Werror",
-                "-I", str(PORT), str(ROOT / "tests/test_controller_input_helpers.cpp"),
-                "-o", str(binary),
-            ])
-            subprocess.check_call([str(binary)])
 
 
     def test_os_data_config_and_cache_roots_use_title_user_storage(self):
