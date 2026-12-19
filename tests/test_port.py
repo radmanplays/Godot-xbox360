@@ -603,6 +603,8 @@ NTSTATUS xsdk_audio_speakers(void) { return STATUS_SUCCESS; }
         self.assertIn("xsdk_audio_stats(&stats)", source)
         self.assertIn("frame_timeout_count", source)
         self.assertIn("frame_error_count", source)
+        self.assertIn("speaker configuration query failed", source)
+        self.assertIn("unknown speaker configuration", source)
 
     def test_software_canvas_host_unit_test(self):
         with tempfile.TemporaryDirectory() as temp_dir:

@@ -48,10 +48,18 @@ Error AudioDriverXsdk::init() {
     audio_opened = true;
 
     XsdkAudioSpeakers speakers = XSDK_AUDIO_SPEAKERS_STEREO;
-    if (NT_SUCCESS(xsdk_audio_speakers(&speakers)) && speakers == XSDK_AUDIO_SPEAKERS_SURROUND) {
+    const NTSTATUS speaker_status = xsdk_audio_speakers(&speakers);
+    if (!NT_SUCCESS(speaker_status)) {
+        xsdk_log_write("godot audio: speaker configuration query failed: 0x%08X; using stereo",
+                (unsigned)speaker_status);
+    }
+    if (NT_SUCCESS(speaker_status) && speakers == XSDK_AUDIO_SPEAKERS_SURROUND) {
         channels = 6;
         speaker_mode = SPEAKER_SURROUND_51;
     } else {
+        if (NT_SUCCESS(speaker_status) && speakers != XSDK_AUDIO_SPEAKERS_STEREO) {
+            xsdk_log_write("godot audio: unknown speaker configuration %u; using stereo", (unsigned)speakers);
+        }
         channels = 2;
         speaker_mode = SPEAKER_MODE_STEREO;
     }
