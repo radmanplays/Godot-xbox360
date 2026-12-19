@@ -159,6 +159,7 @@ public:
     virtual RID material_create();
     virtual void material_set_shader(RID p_material, RID p_shader);
     virtual RID material_get_shader(RID p_material) const;
+    int material_get_cull_mode(RID p_material) const;
     virtual void material_set_param(RID p_material, const StringName &p_param, const Variant &p_value);
     virtual Variant material_get_param(RID p_material, const StringName &p_param) const;
     virtual Variant material_get_param_default(RID p_material, const StringName &p_param) const;
@@ -303,7 +304,6 @@ private:
     int width;
     int height;
     uint64_t cache_frame;
-    bool unsupported_culling_logged;
     bool unsupported_shadows_logged;
     bool unsupported_reflections_logged;
     bool unsupported_sky_logged;

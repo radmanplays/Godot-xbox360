@@ -10,6 +10,12 @@ static uint32_t pixel_at(const uint32_t *pixels, int width, int x, int y) {
 }
 
 int main() {
+    assert(!xbox360_software_3d_should_cull(1.0, XBOX360_SOFTWARE_3D_CULL_BACK));
+    assert(xbox360_software_3d_should_cull(-1.0, XBOX360_SOFTWARE_3D_CULL_BACK));
+    assert(xbox360_software_3d_should_cull(1.0, XBOX360_SOFTWARE_3D_CULL_FRONT));
+    assert(!xbox360_software_3d_should_cull(-1.0, XBOX360_SOFTWARE_3D_CULL_FRONT));
+    assert(!xbox360_software_3d_should_cull(1.0, XBOX360_SOFTWARE_3D_CULL_DISABLED));
+
     uint32_t pixels[16 * 16];
     float depth[16 * 16];
     Xbox360Software3D renderer;

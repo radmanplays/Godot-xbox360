@@ -1097,6 +1097,14 @@ RID RasterizerStorageXbox360::material_get_shader(RID p_material) const {
     return material ? material->shader : RID();
 }
 
+int RasterizerStorageXbox360::material_get_cull_mode(RID p_material) const {
+    const RID shader = material_get_shader(p_material);
+    if (!shader.is_valid()) return XBOX360_MATERIAL_CULL_BACK;
+    const String source = shader_get_code(shader);
+    const CharString source_utf8 = source.utf8();
+    return xbox360_material_cull_mode_from_shader_source(source_utf8.get_data());
+}
+
 void RasterizerStorageXbox360::material_set_param(RID p_material,
         const StringName &p_param, const Variant &p_value) {
     MaterialData *material = material_owner.getornull(p_material);
@@ -1646,7 +1654,6 @@ RasterizerSceneXbox360::RasterizerSceneXbox360(RasterizerStorageXbox360 *p_stora
     width = 0;
     height = 0;
     cache_frame = 0;
-    unsupported_culling_logged = false;
     unsupported_shadows_logged = false;
     unsupported_reflections_logged = false;
     unsupported_sky_logged = false;
@@ -1812,11 +1819,6 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
         bool perspective_correct, const Color &ambient, const Vector<RenderLight> &lights) {
     if (!instance || !instance->visible || !mesh.is_valid() ||
             !VisualServer::get_singleton()) return;
-    if (!unsupported_culling_logged) {
-        unsupported_culling_logged = true;
-        xsdk_log_write("godot 3D: backface and per-material cull modes are unsupported; software mesh surfaces are double-sided");
-    }
-
     VisualServer *visual_server = VisualServer::get_singleton();
     const int surface_count = visual_server->mesh_get_surface_count(mesh);
     if (surface_count <= 0) return;
@@ -1859,6 +1861,8 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
         if (!surface_material.is_valid() && storage) {
             surface_material = storage->mesh_surface_get_material(mesh, surface);
         }
+        const int material_cull_mode = storage ?
+                storage->material_get_cull_mode(surface_material) : XBOX360_MATERIAL_CULL_BACK;
         RID albedo_texture;
         if (surface_material.is_valid() && storage) {
             const Variant albedo = storage->material_get_param(surface_material, StringName("albedo"));
@@ -1995,6 +1999,10 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
                             pack_color(cv[v]->color), cv[v]->uv.x, cv[v]->uv.y);
                 }
                 if (valid) {
+                    const double signed_screen_area =
+                            ((double)screen[1].x - screen[0].x) * ((double)screen[2].y - screen[0].y) -
+                            ((double)screen[1].y - screen[0].y) * ((double)screen[2].x - screen[0].x);
+                    if (xbox360_software_3d_should_cull(signed_screen_area, material_cull_mode)) continue;
                     const bool transparent = surface_albedo.a < 0.999f || texture_has_alpha ||
                             cv[0]->color.a < 0.999f || cv[1]->color.a < 0.999f || cv[2]->color.a < 0.999f;
                     if (transparent) {

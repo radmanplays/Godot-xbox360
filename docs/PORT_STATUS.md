@@ -68,7 +68,7 @@ All 12 pinned Godot 3.5.3 CanvasItem command enum values have explicit dispatch 
 ### Not implemented or not yet compatible
 
 - Xenos GPU-accelerated draws, shader translation or GLES; the 3D renderer is CPU-only.
-- Shadow maps, shadow receiving, reflection probes, GI probes, sky rendering, fog/post-processing, SSAO/SSR/DOF/glow and physical material response/PBR. Backface and per-material cull modes are not implemented; CPU mesh surfaces are currently double-sided, with one-time diagnostics for culling, shadow, reflection and sky features.
+- Shadow maps, shadow receiving, reflection probes, GI probes, sky rendering, fog/post-processing, SSAO/SSR/DOF/glow and physical material response/PBR. Backface culling and per-material front/back/disabled cull modes are implemented from shader `render_mode` tokens using the pinned GLES3 clockwise-front convention. Shadow, reflection and sky features remain unsupported and are reported.
 - Custom spatial shaders, shader uniforms, normal maps, specular/metallic/roughness workflows, emission, UV2/lightmaps, triplanar/detail textures, texture mipmaps, anisotropic filtering and mirrored-repeat modes.
 - Skeletal deformation, blend shapes, particles, immediate geometry, LOD and proper material-overlay/next-pass rendering. MultiMesh storage renders 2D CanvasItem instances and 3D `MultiMeshInstance` geometry through the CPU scene path, including per-instance transforms/colors and visible-instance limits. Physics interpolation and custom-data shader semantics remain unsupported.
 - Exact transparent-object sorting for intersecting/cyclic geometry, per-object sorting semantics, and alpha-scissor modes. The current back-to-front average-depth triangle sort is only an approximation.

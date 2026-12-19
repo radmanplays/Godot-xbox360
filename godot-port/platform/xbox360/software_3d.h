@@ -8,6 +8,11 @@
 /* Small host-testable triangle/depth rasterizer used by the Godot 3D scene
  * adapter. Coordinates are screen pixels with (0,0) at the upper-left;
  * depth is positive camera-space distance (smaller is nearer). */
+enum Xbox360Software3DCullMode { XBOX360_SOFTWARE_3D_CULL_BACK=0, XBOX360_SOFTWARE_3D_CULL_FRONT=1, XBOX360_SOFTWARE_3D_CULL_DISABLED=2 };
+/* Pinned GLES3 uses GL_CW; the CPU target has a top-left origin, so positive
+ * signed screen-space area identifies a front-facing triangle. */
+static inline bool xbox360_software_3d_should_cull(double area,int mode){if(area==0.0||mode==XBOX360_SOFTWARE_3D_CULL_DISABLED)return false;const bool front=area>0.0;if(mode==XBOX360_SOFTWARE_3D_CULL_FRONT)return front;return !front;}
+
 struct Xbox360Software3DVertex {
     float x;
     float y;

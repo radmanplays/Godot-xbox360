@@ -557,10 +557,11 @@ class PortTests(unittest.TestCase):
         self.assertIn("source_extent - destination_end_margin * scale_ratio", helper)
 
 
-    def test_3d_renderer_reports_unimplemented_culling_and_scene_effects(self):
+    def test_3d_renderer_implements_culling_and_reports_unimplemented_scene_effects(self):
         renderer = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
         header = (PORT / "rasterizer_xbox360.h").read_text(encoding="utf-8")
-        self.assertIn("backface and per-material cull modes are unsupported", renderer)
+        self.assertIn("material_get_cull_mode(surface_material)", renderer)
+        self.assertIn("xbox360_software_3d_should_cull", renderer)
         self.assertIn("shadow maps and shadow receiving are unsupported", renderer)
         self.assertIn("reflection probes and reflection atlases are unsupported", renderer)
         self.assertIn("sky environment rendering is unsupported", renderer)
@@ -1005,6 +1006,16 @@ class PortTests(unittest.TestCase):
         self.assertIn("while (!force_quit || xam_dialog_active)", source)
         self.assertIn("(quit_requested || force_quit) && !xam_dialog_active", source)
 
+
+    def test_material_cull_mode_helper(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            binary = Path(temp_dir) / "material_helpers_test"
+            subprocess.check_call([
+                "c++", "-std=c++11", "-Wall", "-Wextra", "-Werror",
+                "-I", str(PORT), str(ROOT / "tests/test_material_helpers.cpp"),
+                "-o", str(binary),
+            ])
+            subprocess.check_call([str(binary)])
 
     def test_xam_dialog_utf16_helpers(self):
         helper = PORT / "xam_dialog_helpers.h"
