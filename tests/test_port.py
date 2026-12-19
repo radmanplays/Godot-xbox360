@@ -602,6 +602,8 @@ class PortTests(unittest.TestCase):
         header = (PORT / "rasterizer_xbox360.h").read_text(encoding="utf-8")
         self.assertIn("material_get_cull_mode(surface_material)", renderer)
         self.assertIn("xbox360_software_3d_should_cull", renderer)
+        self.assertIn("spatial shader source is retained for cull metadata, but shader compilation/execution is unsupported", renderer)
+        self.assertIn("unsupported_material_shader_logged", header)
         self.assertIn("shadow maps and shadow receiving are unsupported", renderer)
         self.assertIn("reflection probes and reflection atlases are unsupported", renderer)
         self.assertIn("sky environment rendering is unsupported", renderer)

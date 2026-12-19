@@ -1702,6 +1702,7 @@ RasterizerSceneXbox360::RasterizerSceneXbox360(RasterizerStorageXbox360 *p_stora
     width = 0;
     height = 0;
     cache_frame = 0;
+    unsupported_material_shader_logged = false;
     unsupported_shadows_logged = false;
     unsupported_reflections_logged = false;
     unsupported_sky_logged = false;
@@ -1934,6 +1935,12 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
                 storage->material_get_cull_mode(surface_material) : XBOX360_MATERIAL_CULL_BACK;
         RID albedo_texture;
         if (surface_material.is_valid() && storage) {
+            const RID shader = storage->material_get_shader(surface_material);
+            if (shader.is_valid() && !storage->shader_get_code(shader).empty() &&
+                    !unsupported_material_shader_logged) {
+                unsupported_material_shader_logged = true;
+                xsdk_log_write("godot 3D: spatial shader source is retained for cull metadata, but shader compilation/execution is unsupported");
+            }
             const Variant albedo = storage->material_get_param(surface_material, StringName("albedo"));
             if (albedo.get_type() == Variant::COLOR) surface_albedo = albedo;
             const Variant texture = storage->material_get_param(surface_material, StringName("texture_albedo"));

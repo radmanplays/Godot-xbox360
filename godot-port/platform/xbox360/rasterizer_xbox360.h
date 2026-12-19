@@ -316,6 +316,7 @@ private:
     int width;
     int height;
     uint64_t cache_frame;
+    bool unsupported_material_shader_logged;
     bool unsupported_shadows_logged;
     bool unsupported_reflections_logged;
     bool unsupported_sky_logged;
