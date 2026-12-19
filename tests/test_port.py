@@ -1754,11 +1754,14 @@ int main(void) {
 #include <stddef.h>
 enum { XSDK_PATH_BYTES = 260 };
 static const char *start_path(const char *path, const char *base, char resolved[XSDK_PATH_BYTES]) { return path; }
-static int append_names(char resolved[XSDK_PATH_BYTES], const char *path){
+static int append_names(char resolved[XSDK_PATH_BYTES], const char *path)
+{
 	size_t root = 1;
 	size_t length = 1;
 	size_t name_bytes = 4;
 	if (name_bytes > 0 && path[name_bytes - 1] == ':') {
+		const int drive_error = xbox360_fatx_drive_prefix_error(path, name_bytes - 1);
+		if (drive_error) return drive_error;
 		if (!start_at_drive(resolved, path, name_bytes)) return ENAMETOOLONG;
 		return 0;
 	} else if (name_bytes == 2 && path[0] == '.' && path[1] == '.') {
