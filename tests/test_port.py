@@ -547,6 +547,21 @@ class PortTests(unittest.TestCase):
         self.assertIn("texture_size_with_proxy(RID p_texture) const", header)
         self.assertIn("return &storage_xbox360;", source)
 
+    def test_canvas_command_dispatch_covers_pinned_godot_enum(self):
+        renderer = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
+        header = (PORT / "rasterizer_xbox360.h").read_text(encoding="utf-8")
+        expected = {
+            "TYPE_LINE", "TYPE_POLYLINE", "TYPE_RECT", "TYPE_NINEPATCH",
+            "TYPE_PRIMITIVE", "TYPE_POLYGON", "TYPE_MESH", "TYPE_MULTIMESH",
+            "TYPE_PARTICLES", "TYPE_CIRCLE", "TYPE_TRANSFORM", "TYPE_CLIP_IGNORE",
+        }
+        dispatched = set(re.findall(r"case Command::(TYPE_[A-Z0-9_]+):", renderer))
+        self.assertEqual(dispatched, expected)
+        self.assertIn("unsupported_command_mask", header)
+        self.assertIn("godot canvas: unsupported CanvasItem command type %d", renderer)
+        self.assertIn("unsupported_unknown_logged", renderer)
+
+
     def test_renderer_matches_godot_35_canvas_command_layout(self):
         renderer = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
         self.assertIn("polyline->triangles", renderer)

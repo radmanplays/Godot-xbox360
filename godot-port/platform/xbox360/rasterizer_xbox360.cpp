@@ -675,8 +675,22 @@ void RasterizerCanvasXbox360::canvas_render_items(Item *item, int p_z, const Col
                     }
                 } break;
 
-                // CanvasItem particles and material shaders are unsupported by the CPU renderer.
-                default: break;
+                // Godot 3.5.3's TYPE_PARTICLES is not rendered by the CPU canvas.
+                case Command::TYPE_PARTICLES:
+                default: {
+                    const int command_type = (int)base->type;
+                    if (command_type >= 0 && command_type < 32) {
+                        const uint32_t bit = 1u << command_type;
+                        if (!(unsupported_command_mask & bit)) {
+                            unsupported_command_mask |= bit;
+                            xsdk_log_write("godot canvas: unsupported CanvasItem command type %d", command_type);
+                        }
+                    } else if (!unsupported_unknown_logged) {
+                        unsupported_unknown_logged = true;
+                        xsdk_log_write("godot canvas: unsupported CanvasItem command type outside known enum (%d)",
+                                command_type);
+                    }
+                } break;
             }
         }
     }

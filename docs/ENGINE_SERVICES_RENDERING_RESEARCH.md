@@ -137,6 +137,8 @@ Godot 3.5 Viewports can own separate 2D/3D worlds, act as render targets, expose
 
 ### 3.3 CanvasItem / 2D
 
+**Pinned command enum audit (`servers/visual/rasterizer.h`, `Item::Command`).** Godot 3.5.3 defines 12 CanvasItem command types: line, polyline, rect, nine-patch, primitive, polygon, mesh, multimesh, particles, circle, transform and clip-ignore. The Xbox dispatcher has explicit cases for all 12; 11 are implemented in the CPU renderer and `TYPE_PARTICLES` is explicitly unsupported. The default branch also reports unknown future/out-of-range command values. Unsupported known command types and unknown values are logged once per renderer instance rather than silently discarded. This is command-dispatch coverage, not feature parity: antialias flags, normal maps, polygon bones/weights, particle rendering and shader/material execution remain unsupported.
+
 **Already present.** The CPU canvas supports a subset of transformed primitives, polygons/triangle arrays, textured primitives, clipping and source-over alpha.
 
 A source audit found that the second triangle of `draw_textured_quad()` omitted the `filter` argument even though the first triangle received it. Both calls now pass the `TEXTURE_FLAG_FILTER`-derived value, and the host structural regression asserts that the two triangle calls remain symmetric. This is a source-level regression check, not a full scene golden-image test.
