@@ -1268,7 +1268,7 @@ NTSTATUS xsdk_audio_speakers(void) { return STATUS_SUCCESS; }
             (root / "src").mkdir()
             source = """#include <errno.h>
 #include <stddef.h>
-static int append_names(char resolved[260], const char *path) {
+enum { XSDK_PATH_BYTES = 260 };\nstatic int append_names(char resolved[XSDK_PATH_BYTES], const char *path) {
 	size_t root = 1;
 	size_t length = 1;
 	size_t name_bytes = 4;
