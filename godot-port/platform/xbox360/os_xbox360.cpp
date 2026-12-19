@@ -622,11 +622,13 @@ Error OS_Xbox360::dialog_input_text(String p_title, String p_description, String
             xam_dialog_title.ptr(), xam_dialog_description.ptr(),
             xam_dialog_default_text.ptr(), xam_dialog_keyboard_text.ptrw(),
             XBOX360_XAM_KEYBOARD_TEXT_CHARS, &xam_dialog_overlapped);
-    if (status == ERROR_IO_PENDING) {
+    const Xbox360XamDialogStartAction action = xbox360_xam_dialog_start_action(
+            status, ERROR_IO_PENDING, ERROR_SUCCESS);
+    if (action == XBOX360_XAM_DIALOG_START_PENDING) {
         xam_dialog_active = true;
         return OK;
     }
-    if (status == ERROR_SUCCESS) {
+    if (action == XBOX360_XAM_DIALOG_START_SUCCESS) {
         Object *target = ObjectDB::get_instance(xam_dialog_object);
         if (target) {
             target->call_deferred(xam_dialog_callback, true,

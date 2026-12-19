@@ -1476,6 +1476,14 @@ int main(void) {
         self.assertIn("xbox360_xam_dialog_should_exit(quit_requested, force_quit, xam_dialog_active)", source)
         self.assertIn("xbox360_xam_dialog_start_action", source)
         self.assertIn("xbox360_xam_dialog_completion_action", source)
+        keyboard_start = source.split("Error OS_Xbox360::dialog_input_text", 1)[1].split(
+            "void OS_Xbox360::clear_xam_dialog", 1)[0]
+        self.assertIn("xbox360_xam_dialog_start_action", keyboard_start)
+        self.assertNotIn("if (status == ERROR_IO_PENDING)", keyboard_start)
+        message_box = source.split("Error OS_Xbox360::dialog_show", 1)[1].split(
+            "Error OS_Xbox360::dialog_input_text", 1)[0]
+        self.assertLess(message_box.index("p_buttons.size() > XBOX360_XAM_MESSAGE_BOX_MAX_BUTTONS"),
+                message_box.index("xam_dialog_buttons.resize(button_count)"))
 
 
     def test_shader_source_is_retained_for_material_render_modes(self):
