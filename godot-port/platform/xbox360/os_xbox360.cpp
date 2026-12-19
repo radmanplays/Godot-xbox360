@@ -18,6 +18,7 @@
 #include "xsdk/gpu.h"
 #include "xsdk/log.h"
 #include "xsdk/system.h"
+#include "xsdk/thread.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -545,6 +546,12 @@ String OS_Xbox360::get_name() const { return "Xbox 360 (xsdk)"; }
 
 String OS_Xbox360::get_locale() const {
     return String(xbox360_locale_for_language(xsdk_system_language()));
+}
+
+int OS_Xbox360::get_processor_count() const {
+    /* Match xsdk sysconf(_SC_NPROCESSORS_ONLN): six hardware threads across
+     * the console's three dual-threaded CPU cores. */
+    return XSDK_HARDWARE_THREADS;
 }
 
 String OS_Xbox360::get_system_dir(SystemDir p_dir, bool p_shared_storage) const {

@@ -1335,6 +1335,12 @@ int main(void) {
         self.assertIn('"UNIX_ENABLED"', detector)
         self.assertIn('"PTHREAD_NO_RENAME"', detector)
         self.assertIn('class OS_Xbox360 : public OS_Unix', (PORT / "os_xbox360.h").read_text(encoding="utf-8"))
+        header = (PORT / "os_xbox360.h").read_text(encoding="utf-8")
+        source = (PORT / "os_xbox360.cpp").read_text(encoding="utf-8")
+        self.assertIn("virtual int get_processor_count() const;", header)
+        self.assertIn('#include "xsdk/thread.h"', source)
+        processor_count = source.split("int OS_Xbox360::get_processor_count() const", 1)[1].split("\n}", 1)[0]
+        self.assertIn("return XSDK_HARDWARE_THREADS;", processor_count)
 
     def test_audio_worker_is_stopped_by_audio_server_before_os_finalize(self):
         os_source = (PORT / "os_xbox360.cpp").read_text(encoding="utf-8")
