@@ -696,6 +696,21 @@ class PortTests(unittest.TestCase):
         self.assertIn("bool repeat;", header)
 
 
+    def test_mirrored_repeat_and_unsupported_sampler_flags(self):
+        canvas = (PORT / "software_canvas.h").read_text(encoding="utf-8")
+        software_3d = (PORT / "software_3d.h").read_text(encoding="utf-8")
+        renderer = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
+        header = (PORT / "rasterizer_xbox360.h").read_text(encoding="utf-8")
+        self.assertIn("xbox360_texture_wrap_coordinate(u, repeat_uv, mirrored_repeat)", canvas)
+        self.assertIn("xbox360_texture_wrap_coordinate_double(u, repeat, mirrored_repeat)", software_3d)
+        self.assertIn("VS::TEXTURE_FLAG_MIRRORED_REPEAT", renderer)
+        self.assertIn("const bool use_mirrored_repeat = mirrored_repeat && !tile", renderer)
+        self.assertIn("mipmapped texture sampling is unavailable", renderer)
+        self.assertIn("anisotropic texture filtering is unavailable", renderer)
+        self.assertIn("sRGB-to-linear texture conversion is unavailable", renderer)
+        self.assertIn("unsupported_texture_flags_logged", header)
+
+
     def test_texture_rect_clip_uv_matches_source_region(self):
         renderer = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
         canvas = (PORT / "software_canvas.h").read_text(encoding="utf-8")
