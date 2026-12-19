@@ -976,6 +976,8 @@ class PortTests(unittest.TestCase):
         self.assertIn("XAM_OVERLAPPED xam_dialog_overlapped", header)
         self.assertIn("Vector<uint16_t> xam_dialog_keyboard_text", header)
         self.assertIn("call_deferred(xam_dialog_callback", source)
+        self.assertIn("while (!force_quit || xam_dialog_active)", source)
+        self.assertIn("(quit_requested || force_quit) && !xam_dialog_active", source)
 
 
     def test_xam_dialog_utf16_helpers(self):

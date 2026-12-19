@@ -435,14 +435,14 @@ void OS_Xbox360::run() {
     force_quit = false;
     main_loop->init();
     bool quit_requested = false;
-    while (!force_quit) {
+    while (!force_quit || xam_dialog_active) {
         const bool system_ui_open = xsdk_system_ui_open();
         poll_xam_dialog();
         if (!system_ui_open) poll_controller();
         if (Main::iteration()) quit_requested = true;
         /* XAM owns the overlapped structure and keyboard buffer until its
          * completion event is observed. Keep presenting while it is pending. */
-        if (quit_requested && !xam_dialog_active) break;
+        if ((quit_requested || force_quit) && !xam_dialog_active) break;
     }
     main_loop->finish();
 }
