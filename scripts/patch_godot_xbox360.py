@@ -32,7 +32,7 @@ def find_matching_brace(text, open_brace):
         elif quote:
             if escaped:
                 escaped = False
-            elif char == "\\\\":
+            elif char == chr(92):
                 escaped = True
             elif char == quote:
                 quote = None
