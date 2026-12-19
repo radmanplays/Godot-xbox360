@@ -165,6 +165,22 @@ int main() {
             Xbox360Point(0, 0), Xbox360Point(1, 0), Xbox360Point(0, 1), texture, 1, 1, 0xFFFFFFFFu);
     assert(pixel_at(pixels, 8, 1, 1) == 0xFFFF0000u);
 
+    /* CANVAS_RECT_CLIP_UV clamps the interpolated fragment UV. Clamping
+     * vertices first would produce texel 3 (blue); per-fragment clamp at
+     * u=0.25 selects texel 2 (green). */
+    const uint8_t clip_texture[8 * 4] = {
+        255, 0, 0, 255, 255, 255, 0, 255,
+        0, 255, 0, 255, 0, 0, 255, 255,
+        255, 255, 255, 255, 0, 255, 255, 255,
+        255, 0, 255, 255, 0, 0, 0, 255
+    };
+    canvas.clear(0xFF000000u);
+    canvas.fill_textured_triangle(
+            Xbox360Point(0, 0), Xbox360Point(7, 0), Xbox360Point(0, 7),
+            Xbox360Point(-1.0f, 0.5f), Xbox360Point(1.0f, 0.5f), Xbox360Point(1.0f, 0.5f),
+            clip_texture, 8, 1, 0xFFFFFFFFu, false, false, true, 0.25f, 0.75f, 0.0f, 1.0f);
+    assert(pixel_at(pixels, 8, 1, 1) == 0xFF00FF00u);
+
     /* Repeated texture coordinates wrap like the CANVAS_RECT_TILE path;
      * ordinary texture coordinates clamp to the final texel. */
     const uint8_t stripe_texture[8] = { 255, 0, 0, 255, 0, 0, 255, 255 };

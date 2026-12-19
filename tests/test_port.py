@@ -613,7 +613,9 @@ class PortTests(unittest.TestCase):
         canvas = (PORT / "software_canvas.h").read_text(encoding="utf-8")
         self.assertIn("CANVAS_RECT_CLIP_UV", renderer)
         self.assertIn("fabsf(source.size.x)", renderer)
-        self.assertIn("xbox360_clamp_uv_component", canvas)
+        self.assertIn("clip_uv, clip_min_u, clip_max_u, clip_min_v, clip_max_v", renderer)
+        self.assertIn("xbox360_clamp_uv_component(u, clip_min_u, clip_max_u)", canvas)
+        self.assertIn("xbox360_clamp_uv_component(v, clip_min_v, clip_max_v)", canvas)
 
     def test_canvas_2d_mesh_triangle_commands_are_supported(self):
         renderer = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")

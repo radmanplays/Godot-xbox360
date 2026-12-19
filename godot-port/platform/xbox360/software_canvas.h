@@ -427,9 +427,12 @@ public:
     void fill_textured_triangle(const Xbox360Point &a, const Xbox360Point &b,
             const Xbox360Point &c, const Xbox360Point &uv_a, const Xbox360Point &uv_b,
             const Xbox360Point &uv_c, const uint8_t *rgba, int texture_width,
-            int texture_height, uint32_t modulate, bool repeat_uv = false, bool filter = false) {
+            int texture_height, uint32_t modulate, bool repeat_uv = false, bool filter = false,
+            bool clip_uv = false, float clip_min_u = 0.0f, float clip_max_u = 1.0f,
+            float clip_min_v = 0.0f, float clip_max_v = 1.0f) {
         fill_textured_triangle(a, b, c, uv_a, uv_b, uv_c, rgba, texture_width,
-                texture_height, modulate, modulate, modulate, repeat_uv, filter);
+                texture_height, modulate, modulate, modulate, repeat_uv, filter,
+                clip_uv, clip_min_u, clip_max_u, clip_min_v, clip_max_v);
     }
 
     void fill_textured_triangle(const Xbox360Point &input_a, const Xbox360Point &input_b,
@@ -437,7 +440,9 @@ public:
             const Xbox360Point &input_uv_b, const Xbox360Point &input_uv_c,
             const uint8_t *rgba, int texture_width, int texture_height,
             uint32_t modulate_a, uint32_t modulate_b, uint32_t modulate_c,
-            bool repeat_uv = false, bool filter = false) {
+            bool repeat_uv = false, bool filter = false, bool clip_uv = false,
+            float clip_min_u = 0.0f, float clip_max_u = 1.0f,
+            float clip_min_v = 0.0f, float clip_max_v = 1.0f) {
         if (!valid_clip() || !rgba || texture_width <= 0 || texture_height <= 0 ||
                 !finite_float(input_a.x) || !finite_float(input_a.y) ||
                 !finite_float(input_b.x) || !finite_float(input_b.y) ||
@@ -482,6 +487,12 @@ public:
                 float u = weight_a * uv_a.x + weight_b * uv_b.x + weight_c * uv_c.x;
                 float v = weight_a * uv_a.y + weight_b * uv_b.y + weight_c * uv_c.y;
                 if (!finite_float(u) || !finite_float(v)) continue;
+                /* GLES3 applies CANVAS_RECT_CLIP_UV after interpolation in the
+                 * fragment shader. Clamp each sample, not the triangle corners. */
+                if (clip_uv) {
+                    u = xbox360_clamp_uv_component(u, clip_min_u, clip_max_u);
+                    v = xbox360_clamp_uv_component(v, clip_min_v, clip_max_v);
+                }
                 if (repeat_uv) {
                     u -= floorf(u);
                     v -= floorf(v);
