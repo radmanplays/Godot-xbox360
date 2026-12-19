@@ -226,6 +226,11 @@ else:
     !defined(__HAIKU__) && !defined(__midipix__)"""
     replace_once(mbedtls_entropy_poll, old_unix_guard, new_unix_guard)
     replace_once(mbedtls_net_sockets, old_unix_guard, new_unix_guard)
+    replace_once(
+        mbedtls_net_sockets,
+        '#include "common.h"',
+        '#include "common.h"\n#ifdef XBOX360_ENABLED\n#include <poll.h>\n#endif'
+    )
 
     wrap_function(
         mbedtls_entropy_poll,
@@ -237,6 +242,51 @@ else:
         "\t*olen = len;\n\treturn 0;"
     )
 
+
+    # Mbed TLS uses select() for per-socket waits, but xsdk socket descriptors
+    # can exceed FD_SETSIZE. Its poll() implementation safely waits on one high fd.
+    wrap_function(
+        mbedtls_net_sockets,
+        "int mbedtls_net_poll(",
+        "/*\\n * Portable usleep helper",
+        "\tint fd = ctx->fd;\n"
+        "\tif (fd < 0) return MBEDTLS_ERR_NET_INVALID_CONTEXT;\n"
+        "\tif (rw & ~(MBEDTLS_NET_POLL_READ | MBEDTLS_NET_POLL_WRITE)) return MBEDTLS_ERR_NET_BAD_INPUT_DATA;\n"
+        "\tstruct pollfd descriptor;\n"
+        "\tdescriptor.fd = fd;\n\tdescriptor.events = 0;\n\tdescriptor.revents = 0;\n"
+        "\tif (rw & MBEDTLS_NET_POLL_READ) descriptor.events |= POLLIN;\n"
+        "\tif (rw & MBEDTLS_NET_POLL_WRITE) descriptor.events |= POLLOUT;\n"
+        "\tconst int wait_ms = timeout == (uint32_t)-1 ? -1 :\n"
+        "\t\t(timeout > 0x7FFFFFFFu ? 0x7FFFFFFF : (int)timeout);\n"
+        "\tint ret;\n"
+        "\tdo { ret = poll(&descriptor, 1, wait_ms); } while (ret < 0 && errno == EINTR);\n"
+        "\tif (ret < 0) return MBEDTLS_ERR_NET_POLL_FAILED;\n"
+        "\tif (ret == 0) return 0;\n"
+        "\tif (descriptor.revents & (POLLERR | POLLNVAL)) return MBEDTLS_ERR_NET_POLL_FAILED;\n"
+        "\tret = 0;\n"
+        "\tif (descriptor.revents & POLLIN) ret |= MBEDTLS_NET_POLL_READ;\n"
+        "\tif (descriptor.revents & POLLOUT) ret |= MBEDTLS_NET_POLL_WRITE;\n"
+        "\treturn ret;"
+    )
+    wrap_function(
+        mbedtls_net_sockets,
+        "int mbedtls_net_recv_timeout(",
+        "/*\\n * Write at most 'len' characters",
+        "\tint fd = ((mbedtls_net_context *)ctx)->fd;\n"
+        "\tif (fd < 0) return MBEDTLS_ERR_NET_INVALID_CONTEXT;\n"
+        "\tstruct pollfd descriptor;\n"
+        "\tdescriptor.fd = fd;\n\tdescriptor.events = POLLIN;\n\tdescriptor.revents = 0;\n"
+        "\tconst int wait_ms = timeout == 0 ? -1 :\n"
+        "\t\t(timeout > 0x7FFFFFFFu ? 0x7FFFFFFF : (int)timeout);\n"
+        "\tconst int ret = poll(&descriptor, 1, wait_ms);\n"
+        "\tif (ret == 0) return MBEDTLS_ERR_SSL_TIMEOUT;\n"
+        "\tif (ret < 0) {\n"
+        "\t\tif (errno == EINTR) return MBEDTLS_ERR_SSL_WANT_READ;\n"
+        "\t\treturn MBEDTLS_ERR_NET_RECV_FAILED;\n\t}\n"
+        "\tif (descriptor.revents & (POLLERR | POLLNVAL)) return MBEDTLS_ERR_NET_RECV_FAILED;\n"
+        "\tif (!(descriptor.revents & (POLLIN | POLLHUP))) return MBEDTLS_ERR_NET_RECV_FAILED;\n"
+        "\treturn mbedtls_net_recv(ctx, buf, len);"
+    )
 
     # xsdk is IPv4-only and does not declare sockaddr_in6. Reject a peer with
     # any other address family instead of compiling Mbed TLS's IPv6 branch.

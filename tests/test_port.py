@@ -182,11 +182,26 @@ int mbedtls_platform_entropy_poll(void *data,
 """, encoding="utf-8")
 
     net = source / "thirdparty/mbedtls/library/net_sockets.c"
-    net.write_text("""#if !defined(unix) && !defined(__unix__) && !defined(__unix) && \\
+    net.write_text("""#include "common.h"
+#if !defined(unix) && !defined(__unix__) && !defined(__unix) && \\
     !defined(__APPLE__) && !defined(_WIN32) && !defined(__QNXNTO__) && \\
     !defined(__HAIKU__) && !defined(__midipix__)
 #error "This module only works on Unix and Windows, see MBEDTLS_NET_C in config.h"
 #endif
+int mbedtls_net_poll(mbedtls_net_context *ctx, uint32_t rw, uint32_t timeout) {
+    return select(ctx->fd + 1, NULL, NULL, NULL, NULL);
+}
+/*
+ * Portable usleep helper
+ */
+void mbedtls_net_usleep(unsigned long usec) {}
+int mbedtls_net_recv_timeout(void *ctx, unsigned char *buf, size_t len, uint32_t timeout) {
+    return select(((mbedtls_net_context *)ctx)->fd + 1, NULL, NULL, NULL, NULL);
+}
+/*
+ * Write at most 'len' characters
+ */
+int mbedtls_net_send(void *ctx, const unsigned char *buf, size_t len) { return 0; }
 void mbedtls_test_accept_ip_family(void) {
     if (client_addr.ss_family == AF_INET) {
             struct sockaddr_in *addr4 = (struct sockaddr_in *) &client_addr;
@@ -421,6 +436,18 @@ class PortTests(unittest.TestCase):
             xbox_net_accept = net_sockets.split("#ifdef XBOX360_ENABLED", 1)[1].split("#else", 1)[0]
             self.assertIn("return MBEDTLS_ERR_NET_ACCEPT_FAILED;", xbox_net_accept)
             self.assertNotIn("sockaddr_in6", xbox_net_accept)
+            self.assertIn("#include <poll.h>", net_sockets)
+            net_poll = net_sockets.split("int mbedtls_net_poll(", 1)[1].split(
+                "Portable usleep helper", 1)[0]
+            self.assertIn("poll(&descriptor, 1, wait_ms)", net_poll)
+            self.assertNotIn("select(", net_poll)
+            self.assertNotIn("check_fd(fd, 1)", net_poll)
+            recv_timeout = net_sockets.split("int mbedtls_net_recv_timeout(", 1)[1].split(
+                "Write at most 'len' characters", 1)[0]
+            self.assertIn("poll(&descriptor, 1, wait_ms)", recv_timeout)
+            self.assertIn("timeout == 0 ? -1", recv_timeout)
+            self.assertNotIn("select(", recv_timeout)
+            self.assertNotIn("check_fd(fd, 1)", recv_timeout)
             file_access = (source / "drivers/unix/file_access_unix.cpp").read_text(encoding="utf-8")
             self.assertIn('#include "platform/xbox360/fatx_path_helpers.h"', file_access)
             self.assertIn("xbox360_fatx_backup_path_fits(path.utf8().get_data())", file_access)
