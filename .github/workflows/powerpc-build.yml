@@ -76,6 +76,9 @@ jobs:
           key: xsdk-toolchain-${{ runner.os }}-${{ env.XSDK_COMMIT }}-gcc15.3-newlib4.6-v1
 
 
+      - name: Patch pinned xsdk audio callback lifecycle
+        run: python3 scripts/patch_xsdk_audio.py --root "$XSDK_ROOT"
+
       - name: Build xsdk runtime library and packaging tools
         run: |
           cd "$XSDK_ROOT"

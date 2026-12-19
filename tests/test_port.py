@@ -537,6 +537,52 @@ class PortTests(unittest.TestCase):
         self.assertNotIn("framebuffer[i]", begin_frame)
         self.assertNotIn("clear_depth()", begin_frame)
 
+
+    def test_xsdk_audio_callback_patcher_is_idempotent(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            (root / "src").mkdir()
+            source = """#include "xsdk/thread.h"
+typedef struct { uint32_t driver; uint32_t frames_ahead; uint32_t slots; } Audio;
+static Audio audio;
+static float *slot_frame(uint32_t slot) { return 0; }
+static uint32_t time_base(void) { return 0; }
+static void callback(const uint32_t *context) {
+    (void)context;
+    const uint32_t driver = __atomic_load_n(&audio.driver, __ATOMIC_ACQUIRE);
+    if (!driver) return;
+}
+static NTSTATUS create_once(void) { return STATUS_SUCCESS; }
+NTSTATUS xsdk_audio_open(uint32_t frames_ahead) {
+    const XAUDIO_RENDER_DRIVER_CLIENT client = { .callback = callback, .context = 0 };
+    return XAudioRegisterRenderDriverClient(&client, &audio.driver);
+}
+NTSTATUS xsdk_audio_close(void) {
+    const uint32_t driver = __atomic_exchange_n(&audio.driver, 0, __ATOMIC_ACQ_REL);
+    if (!driver) return STATUS_INVALID_HANDLE;
+    const NTSTATUS status = NtSetEvent(audio.event, NULL);
+    const uint32_t result = XAudioUnregisterRenderDriverClient(driver);
+    if (result != ERROR_SUCCESS) return STATUS_UNSUCCESSFUL;
+    if (!NT_SUCCESS(status)) return status;
+    return status;
+}
+NTSTATUS xsdk_audio_speakers(void) { return STATUS_SUCCESS; }
+"""
+            audio_path = root / "src" / "audio.c"
+            audio_path.write_text(source, encoding="utf-8")
+            patcher = ROOT / "scripts" / "patch_xsdk_audio.py"
+            command = ["python3", str(patcher), "--root", str(root), "--allow-unpinned"]
+            subprocess.check_call(command)
+            patched = audio_path.read_text(encoding="utf-8")
+            self.assertIn("uint32_t generation;", patched)
+            self.assertIn("uint32_t callback_active;", patched)
+            self.assertIn("context ? context[0] : 0", patched)
+            self.assertIn("__atomic_sub_fetch(&audio.callback_active", patched)
+            self.assertIn(".context = generation", patched)
+            self.assertIn("xsdk_thread_sleep(1)", patched)
+            subprocess.check_call(command)
+            self.assertEqual(audio_path.read_text(encoding="utf-8"), patched)
+
     def test_audio_driver_uses_xsdk(self):
         source = (PORT / "audio_driver_xsdk.cpp").read_text(encoding="utf-8")
         for token in ("xsdk_audio_open", "xsdk_audio_next_frame", "xsdk_audio_queue_frame", "xsdk_audio_close"):
