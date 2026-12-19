@@ -1094,6 +1094,8 @@ NTSTATUS xsdk_audio_speakers(void) { return STATUS_SUCCESS; }
         self.assertIn("UNSUPPORTED_RT_ALLOCATION", header)
         self.assertIn("p_width == target->width && p_height == target->height", renderer)
         self.assertIn("render-target allocation failure", renderer)
+        resize = renderer.split("void RasterizerStorageXbox360::render_target_set_size", 1)[1].split("RID RasterizerStorageXbox360::render_target_get_texture", 1)[0]
+        self.assertIn("render_target_update_texture(p_render_target)", resize)
         self.assertIn("report_unsupported_render_target_effect", renderer)
 
     def test_viewport_helpers(self):

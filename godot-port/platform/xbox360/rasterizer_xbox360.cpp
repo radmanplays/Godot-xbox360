@@ -925,6 +925,9 @@ void RasterizerStorageXbox360::render_target_set_size(RID p_render_target, int p
     target->height = p_height;
     target->used = false;
     texture_allocate(target->texture, p_width, p_height, 1, Image::FORMAT_RGBA8);
+    /* Publish the freshly zeroed CPU surface immediately. A newly allocated
+     * ViewportTexture can be sampled before its first draw/update pass. */
+    render_target_update_texture(p_render_target);
 }
 
 RID RasterizerStorageXbox360::render_target_get_texture(RID p_render_target) const {
