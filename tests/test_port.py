@@ -902,6 +902,16 @@ class PortTests(unittest.TestCase):
             ])
             subprocess.check_call([str(binary)])
 
+    def test_xam_save_wait_reports_long_pending_operations(self):
+        source = (PORT / "os_xbox360.cpp").read_text(encoding="utf-8")
+        wait = source.split("static uint32_t xbox360_wait_for_save", 1)[1].split(
+            "struct Xbox360ButtonMapping", 1)[0]
+        self.assertIn("xsdk_save_wait(p_save, 30000)", wait)
+        self.assertIn("p_status == ERROR_IO_INCOMPLETE", wait)
+        self.assertIn("XAM save operation remains pending", wait)
+        self.assertIn("wait_intervals * 30U", wait)
+
+
     def test_elapsed_ticks_use_monotonic_clock_not_wall_clock(self):
         source = (PORT / "os_xbox360.cpp").read_text(encoding="utf-8")
         header = (PORT / "os_xbox360.h").read_text(encoding="utf-8")
