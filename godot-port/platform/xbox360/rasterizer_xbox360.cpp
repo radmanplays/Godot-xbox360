@@ -1985,6 +1985,11 @@ void RasterizerSceneXbox360::environment_set_ambient_light(RID p_env, const Colo
     (void)p_sky_contribution;
 }
 
+void RasterizerSceneXbox360::set_debug_draw_mode(VS::ViewportDebugDraw p_debug_draw) {
+    if (p_debug_draw != VS::VIEWPORT_DEBUG_DRAW_DISABLED)
+        report_unsupported_environment_effect(UNSUPPORTED_ENV_DEBUG_DRAW, "viewport debug draw modes");
+}
+
 bool RasterizerSceneXbox360::is_environment(RID p_env) {
     return environment_owner.owns(p_env);
 }
@@ -2269,9 +2274,15 @@ void RasterizerSceneXbox360::render_scene(const Transform &p_cam_transform,
     EnvironmentData *environment = environment_owner.getornull(p_environment);
     if (environment) {
         ambient = environment->ambient_color * environment->ambient_energy;
-        if (environment->background == VS::ENV_BG_SKY && !unsupported_sky_logged) {
+        if ((environment->background == VS::ENV_BG_SKY ||
+                environment->background == VS::ENV_BG_COLOR_SKY) && !unsupported_sky_logged) {
             unsupported_sky_logged = true;
             xsdk_log_write("godot 3D: sky environment rendering is unsupported");
+        }
+        if (environment->background == VS::ENV_BG_CAMERA_FEED) {
+            report_unsupported_environment_effect(UNSUPPORTED_ENV_CAMERA_FEED, "camera-feed backgrounds");
+        } else if (environment->background == VS::ENV_BG_KEEP) {
+            report_unsupported_environment_effect(UNSUPPORTED_ENV_KEEP_BACKGROUND, "keep-previous-frame backgrounds");
         }
         if (environment->background == VS::ENV_BG_COLOR ||
                 environment->background == VS::ENV_BG_COLOR_SKY) {

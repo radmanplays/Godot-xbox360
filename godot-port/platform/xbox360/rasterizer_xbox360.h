@@ -336,7 +336,10 @@ private:
         UNSUPPORTED_ENV_TONEMAP = 1u << 5,
         UNSUPPORTED_ENV_ADJUSTMENT = 1u << 6,
         UNSUPPORTED_ENV_SKY_FOV = 1u << 7,
-        UNSUPPORTED_ENV_SKY_ORIENTATION = 1u << 8
+        UNSUPPORTED_ENV_SKY_ORIENTATION = 1u << 8,
+        UNSUPPORTED_ENV_CAMERA_FEED = 1u << 9,
+        UNSUPPORTED_ENV_KEEP_BACKGROUND = 1u << 10,
+        UNSUPPORTED_ENV_DEBUG_DRAW = 1u << 11
     };
     enum UnsupportedSceneInstance {
         UNSUPPORTED_INSTANCE_IMMEDIATE = 1u << 0,
@@ -387,6 +390,7 @@ public:
     virtual void environment_set_fog_depth(RID p_env, bool p_enable, float p_depth_begin, float p_depth_end, float p_depth_curve, bool p_transmit, float p_transmit_curve);
     virtual void environment_set_fog_height(RID p_env, bool p_enable, float p_min_height, float p_max_height, float p_height_curve);
     virtual bool is_environment(RID p_env);
+    virtual void set_debug_draw_mode(VS::ViewportDebugDraw p_debug_draw);
     virtual VS::EnvironmentBG environment_get_background(RID p_env);
     virtual void render_scene(const Transform &p_cam_transform, const CameraMatrix &p_cam_projection,
             const int p_eye, bool p_cam_ortogonal, InstanceBase **p_cull_result, int p_cull_count,
