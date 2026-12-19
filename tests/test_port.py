@@ -394,6 +394,7 @@ class PortTests(unittest.TestCase):
                 "bool NetSocketPosix::is_open", 1)[0]
             reuse_port_xbox = reuse_port.split("#ifdef XBOX360_ENABLED", 1)[1].split("#else", 1)[0]
             self.assertIn("SO_REUSEPORT is unsupported on Xbox 360", reuse_port_xbox)
+            self.assertIn("ERR_FAIL_COND(!is_open());", reuse_port_xbox)
             self.assertNotIn("setsockopt", reuse_port_xbox)
             self.assertNotIn("#define SO_REUSEPORT SO_REUSEADDR", net_socket)
             poll_error = net_socket.split("if (ret < 0 || pfd.revents & POLLERR)", 1)[1].split(

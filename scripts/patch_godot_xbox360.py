@@ -438,6 +438,7 @@ else:
         net_socket,
         "void NetSocketPosix::set_reuse_port_enabled(bool p_enabled)",
         "bool NetSocketPosix::is_open() const",
+        "\tERR_FAIL_COND(!is_open());\n"
         "\t(void)p_enabled;\n"
         "\tstatic bool warned = false;\n"
         "\tif (!warned) {\n"
