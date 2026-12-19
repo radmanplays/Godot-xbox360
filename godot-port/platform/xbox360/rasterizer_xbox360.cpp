@@ -1710,6 +1710,7 @@ RasterizerSceneXbox360::RasterizerSceneXbox360(RasterizerStorageXbox360 *p_stora
     unsupported_mesh_topology_logged = false;
     unsupported_tangent_logged = false;
     unsupported_skinning_logged = false;
+    unsupported_scene_instances_logged = 0;
 }
 
 RID RasterizerSceneXbox360::light_instance_create(RID p_light) {

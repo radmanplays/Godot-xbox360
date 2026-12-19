@@ -690,6 +690,7 @@ NTSTATUS xsdk_audio_speakers(void) { return STATUS_SUCCESS; }
         self.assertIn("VS::INSTANCE_GI_PROBE", renderer)
         self.assertIn("VS::INSTANCE_LIGHTMAP_CAPTURE", renderer)
         self.assertIn("report_unsupported_scene_instance", renderer)
+        self.assertIn("unsupported_scene_instances_logged = 0", renderer)
         self.assertIn("unsupported_sky_logged", header)
 
 
