@@ -578,12 +578,12 @@ void RasterizerCanvasXbox360::draw_multimesh(RID rid, const Transform2D &transfo
 void RasterizerCanvasXbox360::canvas_render_items(Item *item, int p_z, const Color &p_modulate,
         Light *p_light, const Transform2D &p_transform) {
     typedef Item::Command Command;
-    (void)p_z;
     (void)p_transform;
-    if (p_light) {
-        log_canvas_unsupported_once(unsupported_canvas_lights_logged, "2D canvas lights");
-    }
-
+    /* GLES3 draws a canvas item once normally, then redraws it once per
+     * intersecting light with the light-pass blend equations. The base pass
+     * includes canvas modulate; light passes use Item::final_modulate only.
+     * Light2D MASK is not exposed by the 3.5 resource and follows the GLES3
+     * MIX blend path like the pinned engine. */
     for (Item *ci = item; ci; ci = ci->next) {
         if (!ci->visible) continue;
         Item *material_owner = ci->material_owner ? ci->material_owner : ci;
@@ -591,24 +591,101 @@ void RasterizerCanvasXbox360::canvas_render_items(Item *item, int p_z, const Col
         const int item_blend_mode = storage && item_material.is_valid() ?
                 storage->material_get_canvas_blend_mode(item_material) :
                 (int)XBOX360_CANVAS_BLEND_MIX;
-        canvas.set_blend_mode((Xbox360CanvasBlendMode)item_blend_mode);
+        const int item_light_mode = storage && item_material.is_valid() ?
+                storage->material_get_canvas_light_mode(item_material) :
+                (int)XBOX360_CANVAS_LIGHT_MODE_SHADED;
         if (ci->material.is_valid() || ci->material_owner) {
             log_canvas_unsupported_once(unsupported_canvas_material_logged,
-                    "CanvasItem shader pixel execution, custom parameters and lighting");
+                    "CanvasItem shader pixel execution and custom parameters");
         }
-        const Color item_modulate = ci->final_modulate * p_modulate;
-        if (item_modulate.a <= 0.001f && item_blend_mode != XBOX360_CANVAS_BLEND_MUL &&
-                item_blend_mode != XBOX360_CANVAS_BLEND_DISABLED) continue;
+        const Color base_item_modulate = ci->final_modulate * p_modulate;
+        const bool base_alpha_ok = !(base_item_modulate.a <= 0.001f &&
+                item_blend_mode != XBOX360_CANVAS_BLEND_MUL &&
+                item_blend_mode != XBOX360_CANVAS_BLEND_DISABLED);
+        const bool draw_base = base_alpha_ok &&
+                item_light_mode != XBOX360_CANVAS_LIGHT_MODE_LIGHT_ONLY;
+        const bool can_receive_lights = item_light_mode != XBOX360_CANVAS_LIGHT_MODE_UNSHADED &&
+                (item_blend_mode == XBOX360_CANVAS_BLEND_MIX ||
+                item_blend_mode == XBOX360_CANVAS_BLEND_PREMULTIPLIED_ALPHA);
 
-        canvas.reset_clip();
-        if (ci->final_clip_owner) {
-            set_clip_rect(canvas, ci->final_clip_rect);
+        /* Collect up to Godot GLES3's 16 lights per item. Sampling views pin
+         * texture data for the whole item so command texture fetches cannot
+         * invalidate a light pointer. */
+        static const uint8_t white_light_pixel[4] = { 255, 255, 255, 255 };
+        Xbox360TextureSamplingView<TextureCacheEntry> light_views[16];
+        Xbox360CanvasLightContext light_contexts[16];
+        int light_count = 0;
+        if (can_receive_lights) {
+            Light *light = p_light;
+            while (light) {
+                if (!light->enabled ||
+                        (ci->light_mask & light->item_mask) == 0 ||
+                        p_z < light->z_min || p_z > light->z_max ||
+                        !ci->global_rect_cache.intersects_transformed(light->xform_cache, light->rect_cache)) {
+                    light = light->next_ptr;
+                    continue;
+                }
+                if (light_count >= 16) {
+                    log_canvas_unsupported_once(unsupported_canvas_lights_logged,
+                            "more than 16 lights on one CanvasItem");
+                    break;
+                }
+                const uint8_t *light_rgba = white_light_pixel;
+                int light_width = 1;
+                int light_height = 1;
+                bool light_filter = false;
+                if (light->texture.is_valid()) {
+                    TextureCacheEntry *light_texture = get_texture_cache(light->texture);
+                    if (light_texture) {
+                        light_views[light_count].reset(*light_texture);
+                        light_rgba = light_views[light_count].read.ptr();
+                        light_width = light_texture->width;
+                        light_height = light_texture->height;
+                        light_filter = light_texture->filter;
+                    }
+                }
+                Xbox360CanvasLightContext &context = light_contexts[light_count];
+                context.rgba = light_rgba;
+                context.width = light_width;
+                context.height = light_height;
+                context.filter = light_filter;
+                context.ux = light->light_shader_xform.elements[0].x;
+                context.uy = light->light_shader_xform.elements[1].x;
+                context.u0 = light->light_shader_xform.elements[2].x;
+                context.vx = light->light_shader_xform.elements[0].y;
+                context.vy = light->light_shader_xform.elements[1].y;
+                context.v0 = light->light_shader_xform.elements[2].y;
+                context.color[0] = light->color.r;
+                context.color[1] = light->color.g;
+                context.color[2] = light->color.b;
+                context.color[3] = light->color.a * light->energy;
+                context.mode = (int)light->mode;
+                ++light_count;
+                light = light->next_ptr;
+            }
         }
+        const int pass_count = light_count + (draw_base ? 1 : 0);
+        if (pass_count == 0) continue;
 
-        /* Godot 3.5 has already folded the canvas transform into
-         * Item::final_transform and final_clip_rect before this callback. */
-        Transform2D item_transform = ci->final_transform;
-        for (int command_index = 0; command_index < ci->commands.size(); ++command_index) {
+        for (int render_pass = 0; render_pass < pass_count; ++render_pass) {
+            const bool base_pass = draw_base && render_pass == 0;
+            const int light_index = draw_base ? render_pass - 1 : render_pass;
+            const Color item_modulate = base_pass ? base_item_modulate : ci->final_modulate;
+            canvas.reset_clip();
+            if (ci->final_clip_owner) {
+                set_clip_rect(canvas, ci->final_clip_rect);
+            }
+            if (base_pass) {
+                canvas.end_light_pass();
+                canvas.set_blend_mode((Xbox360CanvasBlendMode)item_blend_mode);
+            } else {
+                canvas.begin_light_pass(&light_contexts[light_index]);
+            }
+
+            /* Godot 3.5 has already folded the canvas transform into
+             * Item::final_transform and final_clip_rect before this callback. */
+            Transform2D item_transform = ci->final_transform;
+            for (int command_index = 0; command_index < ci->commands.size(); ++command_index) {
             Command *base = ci->commands[command_index];
             if (!base) continue;
 
@@ -835,7 +912,10 @@ void RasterizerCanvasXbox360::canvas_render_items(Item *item, int p_z, const Col
                 } break;
             }
         }
+        }
+        canvas.end_light_pass();
     }
+    canvas.end_light_pass();
     canvas.reset_clip();
     canvas.set_blend_mode(XBOX360_CANVAS_BLEND_MIX);
 }
@@ -1291,6 +1371,14 @@ int RasterizerStorageXbox360::material_get_canvas_blend_mode(RID p_material) con
     const String source = shader_get_code(shader);
     const CharString source_utf8 = source.utf8();
     return (int)xbox360_canvas_blend_mode_from_shader_source(source_utf8.get_data());
+}
+
+int RasterizerStorageXbox360::material_get_canvas_light_mode(RID p_material) const {
+    const RID shader = material_get_shader(p_material);
+    if (!shader.is_valid()) return XBOX360_CANVAS_LIGHT_MODE_SHADED;
+    const String source = shader_get_code(shader);
+    const CharString source_utf8 = source.utf8();
+    return xbox360_canvas_light_mode_from_shader_source(source_utf8.get_data());
 }
 
 void RasterizerStorageXbox360::material_set_param(RID p_material,

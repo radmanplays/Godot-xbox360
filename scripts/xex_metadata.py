@@ -32,12 +32,22 @@ def validate_title_metadata(title_id, title_name, title_version):
         raise ValueError("title name must not be empty or whitespace")
     if any(ord(character) < 0x20 or ord(character) == 0x7F for character in title_name):
         raise ValueError("title name must not contain ASCII control characters")
+    if not isinstance(title_version, str) or not title_version:
+        raise ValueError("title version must use major.minor.build.fix")
     parts = title_version.split(".")
-    if len(parts) != 4 or any(not part.isdigit() for part in parts):
+    if len(parts) != 4 or any(not part for part in parts):
         raise ValueError("title version must use four non-negative decimal components")
+    # Same bounded, ASCII-only accumulation as title_metadata.py and
+    # xex_metadata_patch.h; do not pass long components to int().
     for label, part, bits in zip(("major", "minor", "build", "fix"), parts, _VERSION_WIDTHS):
-        if int(part, 10) >= (1 << bits):
-            raise ValueError("title version %s component is out of range" % label)
+        limit = 1 << bits
+        value = 0
+        for character in part:
+            if character < "0" or character > "9":
+                raise ValueError("title version must use four non-negative decimal components")
+            value = value * 10 + (ord(character) - ord("0"))
+            if value >= limit:
+                raise ValueError("title version %s component must be less than %d" % (label, limit))
     return title_id.upper(), title_name, title_version
 
 

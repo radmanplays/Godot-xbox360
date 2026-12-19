@@ -163,13 +163,13 @@ A source audit found that the second triangle of `draw_textured_quad()` omitted 
 - CanvasItem modulation, self-modulation, per-vertex color and `CanvasItemMaterial` mix/add/subtract/multiply/premultiplied-alpha/disabled blend-mode dispatch. Shader pixels and custom material parameters remain unsupported.
 - `TEXTURE_FLAG_FILTER`, `TEXTURE_FLAG_MIPMAPS`, `TEXTURE_FLAG_ANISOTROPIC_FILTER` and `TEXTURE_FLAG_CONVERT_TO_LINEAR` are consumed by the shared CPU sampler in 2D CanvasItem and 3D material paths. Repeat/clamp/mirrored-repeat selection and mip-chain generation are supported.
 - CanvasItem mesh and MultiMesh commands are implemented. Particle rendering, polygon skeleton/bone data and custom draw commands remain unsupported.
-- CanvasItemMaterial blend-state metadata is implemented, but shader pixel execution/custom parameters, CanvasItem `unshaded`/`light_only` behavior, Canvas lights/shadows and screen-reading effects remain unsupported.
+- CanvasItemMaterial blend-state metadata is implemented, including `unshaded`/`light_only` light-mode parsing. Basic 2D Light2D Add/Subtract/Mix passes and CanvasModulate are implemented in the CPU light-pass path; shader pixel execution/custom parameters, light shadows/occluders, normal maps, distinct MASK behavior, >16 stacked lights and screen-reading effects remain unsupported.
 - Font atlas/glyph drawing, clipping and transform edge cases required by Control/UI scenes.
 
 **Implementation direction.** Work from Godot 3.5's `RasterizerCanvas::canvas_render_items` command switch and storage accessors. Add one command family at a time with a host-rendered fixture and pixel comparison. Avoid implementing an approximate command while reporting it as fully supported.
 
 
-**Unsupported-command diagnostics.** The Xbox CanvasItem dispatcher logs each unimplemented `Command::TYPE_*` value once (with an aggregate bucket for out-of-range values) instead of silently ignoring it. CanvasItemMaterial blend-mode dispatch is implemented in the CPU path; particle rendering, shader pixel execution/custom parameters, Canvas lighting and advanced texture sampling remain incomplete.
+**Unsupported-command diagnostics.** The Xbox CanvasItem dispatcher logs each unimplemented `Command::TYPE_*` value once (with an aggregate bucket for out-of-range values) instead of silently ignoring it. CanvasItemMaterial blend-mode dispatch is implemented in the CPU path; particle rendering, shader pixel execution/custom parameters, basic CanvasModulate/Light2D passes are implemented, while light shadows/normal maps and advanced texture sampling remain incomplete.
 ### 3.4 3D geometry, materials and scene effects
 
 **Already present.** The current CPU scene path handles basic indexed/unindexed triangles, strips/fans, camera transforms, clipping, depth, normals, vertex colors, UV0, basic albedo textures and diffuse directional/omni/spot lighting.
@@ -186,7 +186,7 @@ A source audit found that the second triangle of `draw_textured_quad()` omitted 
 - Godot's Spatial shader language is not directly the same as the subset of GLSL accepted by xost. Shader support needs an explicit compiler path and a documented accepted subset; accepting arbitrary ShaderMaterial while silently ignoring its shader is incorrect.
 
 **Remaining scene effects.**
-- Shadow maps and shadow receiving, reflection/GI probes, sky rendering, SSAO, SSR, DOF, glow, auto exposure, fog ramps/sun scattering/transmission/height fog and PBR remain unsupported. Depth fog, linear/Reinhard/filmic/ACES tonemapping and color adjustment are integrated into the scene post-process path. The scene adapter diagnoses unsupported enabled effect categories; ambient/background color and direct linear lighting remain implemented.
+- Shadow maps and shadow receiving, reflection/GI probes, sky rendering, SSAO, SSR, DOF, glow, auto exposure, fog ramps/sun scattering/transmission/height fog and PBR remain unsupported. Depth fog, exact Godot 3.5.3 GLES3 linear/Reinhard/filmic/ACES/ACES-fitted tonemapping and color adjustment are integrated into the scene post-process path. The scene adapter diagnoses unsupported enabled effect categories; ambient/background color and direct linear lighting remain implemented.
 - Object-level transparency ordering and exact handling of intersecting/cyclic geometry remain open; the average-depth per-triangle sort now uses a stable tie-order helper and is not correct for intersecting geometry.
 
 **Implementation direction.** Build a feature matrix from the Godot 3.5 rasterizer interface and material flags. Implement geometry features that reuse existing CPU buffers first, then material sampling and transparency. Keep expensive screen-space effects and a full PBR path behind the Xenos GPU backend milestone unless a host reference implementation is both correct and affordable.
@@ -213,7 +213,7 @@ The next work must stay on engine services and rendering until their code/CI gat
 3. **Input:** four-device state, reconnect cleanup, vibration and normalized axes.
 4. **Audio/lifecycle:** channel correctness, timeout/underrun accounting, restart and shutdown safety.
 5. **Viewport/storage renderer foundation:** independent render targets, texture exposure, resize and clear modes.
-6. **2D completion:** remaining CanvasItem semantics (shader pixels, particles, Canvas lights), full Control/theme/UI behavior, full texture-flag handling and host image fixtures. BitmapFont/DynamicFont glyph rectangles and CanvasItemMaterial blend-state selection are implemented; their integrated engine rendering still needs golden-scene verification.
+6. **2D completion:** remaining CanvasItem semantics (shader pixels, particles, light shadows/normal maps, full Control/theme/UI behavior), full texture-flag handling and host image fixtures beyond the small reference tests. BitmapFont/DynamicFont glyph rectangles and CanvasItemMaterial blend-state selection are implemented; their integrated engine rendering still needs golden-scene verification.
 7. **3D completion:** geometry deformation/instancing, material semantics, transparency, then environment/shadow features.
 8. **Xenos backend:** GPU resource layer, shader subset, CanvasItem path, then 3D path; keep CPU tests as regression coverage.
 9. **Compatibility/diagnostics:** feature matrix, import/render fixtures, memory/performance benchmarks and predictable unsupported-feature reporting.

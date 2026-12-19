@@ -18,7 +18,11 @@ xsdk_root = env["XSDK_ROOT"]
 title_id = os.environ.get("XBOX360_TITLE_ID", "474F4432")
 title_name = os.environ.get("XBOX360_TITLE_NAME", "Godot Xbox 360")
 title_version = os.environ.get("XBOX360_TITLE_VERSION", "0.1.0.0")
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+# SConscript files have no Python script-file global. Resolve paths through
+# SCons so both source-tree and overlay builds find the validator module.
+metadata_dir = env.Dir("#platform/xbox360").abspath
+if metadata_dir not in sys.path:
+    sys.path.insert(0, metadata_dir)
 from title_metadata import validate_title_metadata
 
 try:
@@ -47,7 +51,7 @@ command = " ".join([
 ])
 xex = env.Command(xex_target, prog, command)
 env.Depends(xex, elf2xex)
-env.Depends(xex, os.path.join(os.path.dirname(os.path.abspath(__file__)), "title_metadata.py"))
+env.Depends(xex, env.File("#platform/xbox360/title_metadata.py"))
 # SCons does not infer dependencies from the custom LINKCOM string. Re-link
 # when xsdk's linker script or static runtime library changes.
 env.Depends(prog, [xsdk_linker_script, xsdk_library])

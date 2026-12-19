@@ -182,6 +182,7 @@ public:
     virtual RID material_get_shader(RID p_material) const;
     int material_get_cull_mode(RID p_material) const;
     int material_get_canvas_blend_mode(RID p_material) const;
+    int material_get_canvas_light_mode(RID p_material) const;
     virtual void material_set_param(RID p_material, const StringName &p_param, const Variant &p_value);
     virtual Variant material_get_param(RID p_material, const StringName &p_param) const;
     virtual Variant material_get_param_default(RID p_material, const StringName &p_param) const;

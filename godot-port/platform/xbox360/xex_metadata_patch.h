@@ -142,27 +142,37 @@ static inline void sha1_bytes(const uint8_t *data, size_t size, uint8_t digest[2
 }
 
 static inline bool parse_version(const std::string &text, uint32_t &r_version, std::string &r_error) {
-    unsigned long parts[4] = { 0, 0, 0, 0 };
-    int part = 0;
-    size_t start = 0;
     if (text.empty()) {
         r_error = "title version must use major.minor.build.fix";
         return false;
     }
+    /* Limits are exclusive: 4/4/16/8 bits for major/minor/build/fix. */
+    const uint32_t limits[4] = { 16u, 16u, 65536u, 256u };
+    uint32_t parts[4] = { 0, 0, 0, 0 };
+    int part = 0;
+    size_t start = 0;
     for (size_t i = 0; i <= text.size(); ++i) {
         if (i == text.size() || text[i] == '.') {
             if (i == start || part >= 4) {
                 r_error = "title version must use four non-negative decimal components";
                 return false;
             }
-            unsigned long value = 0;
+            uint32_t value = 0;
+            const uint32_t limit = limits[part];
             for (size_t j = start; j < i; ++j) {
-                if (text[j] < '0' || text[j] > '9') {
+                const char digit_char = text[j];
+                if (digit_char < '0' || digit_char > '9') {
                     r_error = "title version must use four non-negative decimal components";
                     return false;
                 }
-                value = value * 10ul + (unsigned long)(text[j] - '0');
-                if (value > 0xFFFFFFFFul) value = 0xFFFFFFFFul;
+                /* value is always below limit <= 65536 here, so multiply and
+                 * add cannot overflow before the range check. Reject as soon
+                 * as the component reaches its limit; long strings stop early. */
+                value = value * 10u + (uint32_t)(digit_char - '0');
+                if (value >= limit) {
+                    r_error = "title version component is out of range (4/4/16/8 bits)";
+                    return false;
+                }
             }
             parts[part++] = value;
             start = i + 1;
@@ -172,15 +182,7 @@ static inline bool parse_version(const std::string &text, uint32_t &r_version, s
         r_error = "title version must use four non-negative decimal components";
         return false;
     }
-    const unsigned long limits[4] = { 16ul, 16ul, 65536ul, 256ul };
-    for (int i = 0; i < 4; ++i) {
-        if (parts[i] >= limits[i]) {
-            r_error = "title version component is out of range (4/4/16/8 bits)";
-            return false;
-        }
-    }
-    r_version = ((uint32_t)parts[0] << 28) | ((uint32_t)parts[1] << 24) |
-            ((uint32_t)parts[2] << 8) | (uint32_t)parts[3];
+    r_version = (parts[0] << 28) | (parts[1] << 24) | (parts[2] << 8) | parts[3];
     return true;
 }
 

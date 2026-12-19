@@ -25,6 +25,26 @@ grep -q "$GODOT_PIN" scripts/build_godot_port.sh || fail "build script is missin
 grep -q "$XSDK_PIN" .github/workflows/powerpc-build.yml || fail "PowerPC workflow is missing the pinned xsdk commit"
 note "source revision pins are consistent"
 
+# 1b. VERSION must match the newest CHANGELOG release heading. Workflows,
+# package_release.py and artifact names read VERSION, so this keeps release
+# metadata, manifests, bundles and docs on one version.
+python3 - <<'PY'
+from pathlib import Path
+import re
+import sys
+version = Path("VERSION").read_text(encoding="utf-8").strip()
+if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.]+)?", version):
+    raise SystemExit("VERSION is not a valid release version: %r" % version)
+headings = [line[3:].strip() for line in Path("CHANGELOG.md").read_text(encoding="utf-8").splitlines() if line.startswith("## ")]
+if not headings or headings[0].split()[0] != version:
+    raise SystemExit("VERSION %r does not match newest CHANGELOG heading %r" % (version, headings[0] if headings else ""))
+for path in ("README.md", "godot-port/platform/xbox360/PORTING_NOTES.md", "docs/PORT_STATUS.md"):
+    text = Path(path).read_text(encoding="utf-8")
+    if "0.5.1-experimental" in text and "benchmark" not in text.lower():
+        raise SystemExit("%s still references the old 0.5.1 release version" % path)
+print("[ci] VERSION matches newest CHANGELOG release: %s" % version)
+PY
+
 # 2. Formatting: shell syntax, Python byte-compile and whitespace in owned code.
 bash -n scripts/*.sh
 python3 - <<'PY'

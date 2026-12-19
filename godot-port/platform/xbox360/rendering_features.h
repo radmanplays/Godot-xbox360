@@ -389,39 +389,192 @@ static inline void xbox360_apply_fog(const float color[3], const float fog_color
     for (int i = 0; i < 3; ++i) out[i] = color[i] + (fog_color[i] - color[i]) * factor;
 }
 
-/* Godot Environment tonemapping approximations on linear HDR channels. */
+/* Godot 3.5.3 2D Light2D modes (VisualServer::CanvasLightMode). The 3.5
+ * Light2D resource exposes Add/Subtract/Mix; MASK is kept for API parity and
+ * follows the GLES3 light-pass blend path (same blend as MIX). */
+enum Xbox360CanvasLightMode {
+    XBOX360_CANVAS_LIGHT_ADD = 0,
+    XBOX360_CANVAS_LIGHT_SUB = 1,
+    XBOX360_CANVAS_LIGHT_MIX = 2,
+    XBOX360_CANVAS_LIGHT_MASK = 3
+};
+
+/* One canvas light pass. The affine coefficients map a screen pixel to light
+ * texture UV; color[3] holds light colour alpha times energy, matching the
+ * GLES3 shader where alpha carries energy. */
+struct Xbox360CanvasLightContext {
+    const uint8_t *rgba;
+    int width;
+    int height;
+    bool filter;
+    float ux, uy, u0;
+    float vx, vy, v0;
+    float color[4];
+    int mode;
+    Xbox360CanvasLightContext() : rgba(0), width(0), height(0), filter(false),
+            ux(0), uy(0), u0(0), vx(0), vy(0), v0(0), mode(XBOX360_CANVAS_LIGHT_ADD) {
+        color[0] = color[1] = color[2] = 1.0f;
+        color[3] = 1.0f;
+    }
+};
+
+/* Composite one GLES3 light-pass sample over the destination framebuffer.
+ * base is the item's lit-pass source colour (without the canvas modulate).
+ * The GLES3 pass blends src.rgb with (SRC_ALPHA, ONE) for ADD, reverse
+ * subtract for SUB, and (SRC_ALPHA, ONE_MINUS_SRC_ALPHA) for MIX/MASK. The
+ * source alpha and RGB already include the sampled light texture and colour.
+ * Opaque targets keep their destination alpha; transparent targets follow the
+ * GLES3 alpha equations. */
+static inline uint32_t xbox360_canvas_light_blend(uint32_t dest, uint32_t base,
+        uint32_t light_argb, const float light_color[4], int mode, bool transparent_target) {
+    const double base_a = (double)((base >> 24) & 255u) / 255.0;
+    const double base_r = (double)((base >> 16) & 255u) / 255.0;
+    const double base_g = (double)((base >> 8) & 255u) / 255.0;
+    const double base_b = (double)(base & 255u) / 255.0;
+    const double light_a = ((double)((light_argb >> 24) & 255u) / 255.0) * light_color[3];
+    const double light_r = ((double)((light_argb >> 16) & 255u) / 255.0) * light_color[0];
+    const double light_g = ((double)((light_argb >> 8) & 255u) / 255.0) * light_color[1];
+    const double light_b = ((double)(light_argb & 255u) / 255.0) * light_color[2];
+    const double src_r = base_r * light_r;
+    const double src_g = base_g * light_g;
+    const double src_b = base_b * light_b;
+    const double src_a = base_a * light_a;
+    const double dst_a = (double)((dest >> 24) & 255u) / 255.0;
+    const double dst_r = (double)((dest >> 16) & 255u) / 255.0;
+    const double dst_g = (double)((dest >> 8) & 255u) / 255.0;
+    const double dst_b = (double)(dest & 255u) / 255.0;
+    double out_r = dst_r, out_g = dst_g, out_b = dst_b, out_a = dst_a;
+
+    if (mode == XBOX360_CANVAS_LIGHT_ADD) {
+        out_r = dst_r + src_r * src_a;
+        out_g = dst_g + src_g * src_a;
+        out_b = dst_b + src_b * src_a;
+        if (transparent_target) out_a = dst_a + src_a * src_a;
+    } else if (mode == XBOX360_CANVAS_LIGHT_SUB) {
+        out_r = dst_r - src_r * src_a;
+        out_g = dst_g - src_g * src_a;
+        out_b = dst_b - src_b * src_a;
+        if (transparent_target) out_a = dst_a - src_a * src_a;
+    } else {
+        /* MIX and MASK (GLES3 3.5.3 uses the same blend for both). */
+        const double keep = 1.0 - src_a;
+        out_r = src_r * src_a + dst_r * keep;
+        out_g = src_g * src_a + dst_g * keep;
+        out_b = src_b * src_a + dst_b * keep;
+        if (transparent_target) out_a = src_a * src_a + dst_a * keep;
+    }
+    out_r = xbox360_clampf((float)out_r, 0.0f, 1.0f);
+    out_g = xbox360_clampf((float)out_g, 0.0f, 1.0f);
+    out_b = xbox360_clampf((float)out_b, 0.0f, 1.0f);
+    out_a = xbox360_clampf((float)out_a, 0.0f, 1.0f);
+    return (xbox360_float_to_u8((float)out_a) << 24) |
+            (xbox360_float_to_u8((float)out_r) << 16) |
+            (xbox360_float_to_u8((float)out_g) << 8) |
+            xbox360_float_to_u8((float)out_b);
+}
+
+/* Godot 3.5.3 GLES3 tonemapping (drivers/gles3/shaders/tonemap.glsl).
+ * The caller applies exposure first, matching color.rgb *= full_exposure.
+ * Linear returns the exposed HDR value (the shader clamps later); Reinhard,
+ * filmic, ACES and ACES-fitted clamp to [0, 1]. */
+static inline float xbox360_tonemap_aces_curve(float color, float white) {
+    const float exposure_bias = 0.85f;
+    const float A = 2.51f * exposure_bias * exposure_bias;
+    const float B = 0.03f * exposure_bias;
+    const float C = 2.43f * exposure_bias * exposure_bias;
+    const float D = 0.59f * exposure_bias;
+    const float E = 0.14f;
+    const float color_tonemapped = (color * (A * color + B)) / (color * (C * color + D) + E);
+    const float white_tonemapped = (white * (A * white + B)) / (white * (C * white + D) + E);
+    if (white_tonemapped <= 0.0f || white_tonemapped != white_tonemapped) return 0.0f;
+    return xbox360_clampf(color_tonemapped / white_tonemapped, 0.0f, 1.0f);
+}
+
+static inline float xbox360_tonemap_aces_fitted_curve(float color) {
+    const float A = 0.0245786f;
+    const float B = 0.000090537f;
+    const float C = 0.983729f;
+    const float D = 0.432951f;
+    const float E = 0.238081f;
+    return (color * (color + A) - B) / (color * (C * color + D) + E);
+}
+
 static inline float xbox360_tonemap_channel(float value, int mode, float exposure, float white) {
     if (value != value) return 0.0f;
     value = fmaxf(value, 0.0f) * (exposure > 0.0f ? exposure : 1.0f);
+    if (!(white > 0.0f) || white != white) white = 1.0f;
     switch (mode) {
         case XBOX360_TONE_REINHARD:
-            return value / (1.0f + value);
+            return xbox360_clampf((white * value + value) / (value * white + white), 0.0f, 1.0f);
         case XBOX360_TONE_FILMIC: {
-            /* Uncharted 2 style approximation, then clamp. */
-            const float a = 0.15f, b = 0.50f, c = 0.10f, d = 0.20f, e = 0.02f, f = 0.30f;
-            const float result = ((value * (a * value + c * b) + d * e) /
-                    (value * (a * value + b) + d * f)) - e / f;
-            const float white_scale = ((white * (a * white + c * b) + d * e) /
-                    (white * (a * white + b) + d * f)) - e / f;
-            return white_scale > 0.0f ? result / white_scale : result;
+            /* GLES3 tonemap_filmic with exposure_bias 2.0 baked into A/B. */
+            const float A = 0.22f * 2.0f * 2.0f;
+            const float B = 0.30f * 2.0f;
+            const float C = 0.10f;
+            const float D = 0.20f;
+            const float E = 0.01f;
+            const float F = 0.30f;
+            const float color_tonemapped = ((value * (A * value + C * B) + D * E) /
+                    (value * (A * value + B) + D * F)) - E / F;
+            const float white_tonemapped = ((white * (A * white + C * B) + D * E) /
+                    (white * (A * white + B) + D * F)) - E / F;
+            if (white_tonemapped <= 0.0f || white_tonemapped != white_tonemapped) return 0.0f;
+            return xbox360_clampf(color_tonemapped / white_tonemapped, 0.0f, 1.0f);
         }
         case XBOX360_TONE_ACES:
+            return xbox360_tonemap_aces_curve(value, white);
         case XBOX360_TONE_ACES_FITTED: {
-            /* Narkowicz ACES fit, matching the sRGB-ish output range. */
-            const float x = value * 0.6f;
-            const float result = (x * (2.51f * x + 0.03f)) / (x * (2.43f * x + 0.59f) + 0.14f);
-            return xbox360_clampf(result, 0.0f, 1.0f);
+            /* ACES-fitted mixes RGB channels through fitted matrices, so the
+             * scalar channel helper evaluates it on an equal-channel colour. */
+            const float exposure_bias = 1.8f;
+            const float v = value * exposure_bias;
+            const float c = xbox360_tonemap_aces_fitted_curve(v);
+            const float white_scaled = white * exposure_bias;
+            const float white_tonemapped = xbox360_tonemap_aces_fitted_curve(white_scaled);
+            if (white_tonemapped <= 0.0f || white_tonemapped != white_tonemapped) return 0.0f;
+            return xbox360_clampf(c / white_tonemapped, 0.0f, 1.0f);
         }
         case XBOX360_TONE_LINEAR:
         default:
-            if (white > 0.0f && white != 1.0f) return value / white;
             return value;
     }
 }
 
 static inline void xbox360_tonemap_color(const float color[3], int mode, float exposure,
         float white, float out[3]) {
-    for (int i = 0; i < 3; ++i) out[i] = xbox360_tonemap_channel(color[i], mode, exposure, white);
+    const float used_exposure = exposure > 0.0f ? exposure : 1.0f;
+    const float used_white = (white > 0.0f && white == white) ? white : 1.0f;
+    if (mode != XBOX360_TONE_ACES_FITTED) {
+        for (int i = 0; i < 3; ++i) {
+            out[i] = xbox360_tonemap_channel(color[i] != color[i] ? 0.0f : color[i],
+                    mode, used_exposure, used_white);
+        }
+        return;
+    }
+
+    /* GLES3 tonemap_aces_fitted: exposure, input matrix, curve, output
+     * matrix, then divide by the scalar white curve with white * 1.8. */
+    const float exposure_bias = 1.8f;
+    const float r = fmaxf(color[0] != color[0] ? 0.0f : color[0], 0.0f) * used_exposure;
+    const float g = fmaxf(color[1] != color[1] ? 0.0f : color[1], 0.0f) * used_exposure;
+    const float b = fmaxf(color[2] != color[2] ? 0.0f : color[2], 0.0f) * used_exposure;
+    const float in_r = exposure_bias * (0.59719f * r + 0.35458f * g + 0.04823f * b);
+    const float in_g = exposure_bias * (0.07600f * r + 0.90834f * g + 0.01566f * b);
+    const float in_b = exposure_bias * (0.02840f * r + 0.13383f * g + 0.83777f * b);
+    const float curve_r = xbox360_tonemap_aces_fitted_curve(in_r);
+    const float curve_g = xbox360_tonemap_aces_fitted_curve(in_g);
+    const float curve_b = xbox360_tonemap_aces_fitted_curve(in_b);
+    const float mapped_r = 1.60475f * curve_r - 0.53108f * curve_g - 0.07367f * curve_b;
+    const float mapped_g = -0.10208f * curve_r + 1.10813f * curve_g - 0.00605f * curve_b;
+    const float mapped_b = -0.00327f * curve_r - 0.07276f * curve_g + 1.07602f * curve_b;
+    const float white_tonemapped = xbox360_tonemap_aces_fitted_curve(used_white * exposure_bias);
+    if (!(white_tonemapped > 0.0f) || white_tonemapped != white_tonemapped) {
+        out[0] = out[1] = out[2] = 0.0f;
+        return;
+    }
+    out[0] = xbox360_clampf(mapped_r / white_tonemapped, 0.0f, 1.0f);
+    out[1] = xbox360_clampf(mapped_g / white_tonemapped, 0.0f, 1.0f);
+    out[2] = xbox360_clampf(mapped_b / white_tonemapped, 0.0f, 1.0f);
 }
 
 /* Environment color adjustment (brightness, contrast, saturation). */

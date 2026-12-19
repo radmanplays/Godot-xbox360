@@ -37,6 +37,37 @@ class Xbox360TitleMetadataTests(unittest.TestCase):
             with self.subTest(value=value), self.assertRaisesRegex(ValueError, "component"):
                 validate_title_metadata("474F4432", "Game", value)
 
+    def test_valid_version_boundaries(self):
+        for value in (
+            "0.0.0.0", "15.15.65535.255", "1.2.3.4", "0001.0002.00003.000004",
+            "9.9.9.9", "10.10.10000.100",
+        ):
+            with self.subTest(value=value):
+                self.assertEqual(
+                    validate_title_metadata("474F4432", "Game", value)[2], value
+                )
+
+    def test_version_rejects_empty_and_missing_or_extra_components(self):
+        for value in (
+            "", ".", "1", "1.0", "1.0.0", "1.0.0.0.0", "1.0.0.0.", ".1.0.0.0",
+            "1..0.0", "1.0..0", "1.0.0.", "1.0.0.0.1",
+        ):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                validate_title_metadata("474F4432", "Game", value)
+
+    def test_version_rejects_each_component_overflow_and_huge_inputs(self):
+        huge = "9" * 4096
+        for value in (
+            "16.0.0.0", "0.16.0.0", "0.0.65536.0", "0.0.0.256",
+            "17.0.0.0", "999.0.0.0", "0.65536.0.0", "0.0.4294967296.0",
+            "0.0.0.257", "65536.0.0.0", "0.0.99999999999999999999.0",
+            "%s.0.0.0" % huge, "0.%s.0.0" % huge, "0.0.%s.0" % huge,
+            "0.0.0.%s" % huge, "9999999999999999999999999999999999999999.0.0.0",
+            "\uff11.0.0.0", "1.\u0662.0.0",
+        ):
+            with self.subTest(value=value[:40]), self.assertRaises(ValueError):
+                validate_title_metadata("474F4432", "Game", value)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

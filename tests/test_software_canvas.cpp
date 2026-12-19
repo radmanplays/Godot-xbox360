@@ -247,6 +247,74 @@ int main() {
     assert(pixel_at(pixels, 8, 0, 4) == 0xFFFFFFFFu);
     assert(pixel_at(pixels, 8, 7, 4) == 0xFFFFFFFFu);
 
+    /* Canvas lights: additive/subtractive/mix passes follow the GLES3 light
+     * pass (base colour without canvas modulate, light texture * colour *
+     * energy, light-pass blend equations). */
+    {
+        uint32_t light_pixels[4 * 4];
+        Xbox360SoftwareCanvas light_canvas;
+        light_canvas.configure(light_pixels, 4, 4);
+        light_canvas.clear(0xFF202020u);
+        const uint8_t white_light[4] = { 255, 255, 255, 255 };
+        Xbox360CanvasLightContext light;
+        light.rgba = white_light;
+        light.width = 1;
+        light.height = 1;
+        light.filter = false;
+        /* Light rect covers the left half: pixel x=3 is outside [0, 1). */
+        light.ux = 1.0f / 2.0f; light.uy = 0.0f; light.u0 = 0.0f;
+        light.vx = 0.0f; light.vy = 1.0f / 4.0f; light.v0 = 0.0f;
+        light.color[0] = 1.0f; light.color[1] = 0.5f; light.color[2] = 0.25f;
+        light.color[3] = 1.0f;
+        /* ADD over 0x202020 with opaque 0x808080 item: adds item*light. */
+        light.mode = XBOX360_CANVAS_LIGHT_ADD;
+        light_canvas.begin_light_pass(&light);
+        light_canvas.put_pixel(1, 1, 0xFF808080u);
+        light_canvas.end_light_pass();
+        assert(light_pixels[1 * 4 + 1] == 0xFFA06040u);
+        /* Outside the light UV rectangle the light pass stays unchanged. */
+        light_canvas.begin_light_pass(&light);
+        light_canvas.put_pixel(3, 1, 0xFF808080u);
+        light_canvas.end_light_pass();
+        assert(light_pixels[1 * 4 + 3] == 0xFF202020u);
+        /* ADD respects source alpha: alpha 0x80 halves the added light. */
+        light_canvas.clear(0xFF202020u);
+        light_canvas.begin_light_pass(&light);
+        light_canvas.put_pixel(1, 1, 0x80808080u);
+        light_canvas.end_light_pass();
+        assert(light_pixels[1 * 4 + 1] == 0xFF604030u);
+        /* SUB subtracts item*light and clamps at zero. */
+        light_canvas.clear(0xFF808080u);
+        light.mode = XBOX360_CANVAS_LIGHT_SUB;
+        light_canvas.begin_light_pass(&light);
+        light_canvas.put_pixel(1, 1, 0xFFFFFFFFu);
+        light_canvas.end_light_pass();
+        assert(light_pixels[1 * 4 + 1] == 0xFF000140u);
+        /* MIX replaces with lit item weighted by source alpha. */
+        light_canvas.clear(0xFF808080u);
+        light.mode = XBOX360_CANVAS_LIGHT_MIX;
+        light_canvas.begin_light_pass(&light);
+        light_canvas.put_pixel(1, 1, 0xFF808080u);
+        light_canvas.end_light_pass();
+        assert(light_pixels[1 * 4 + 1] == 0xFF804020u);
+        /* Light alpha (energy) attenuates the pass. */
+        light.mode = XBOX360_CANVAS_LIGHT_ADD;
+        light.color[3] = 0.5f;
+        light_canvas.clear(0xFF000000u);
+        light_canvas.begin_light_pass(&light);
+        light_canvas.put_pixel(1, 1, 0xFFFFFFFFu);
+        light_canvas.end_light_pass();
+        assert(light_pixels[1 * 4 + 1] == 0xFF804020u);
+        /* MASK follows the pinned GLES3 MIX blend path. */
+        light.color[3] = 1.0f;
+        light_canvas.clear(0xFF808080u);
+        light.mode = XBOX360_CANVAS_LIGHT_MASK;
+        light_canvas.begin_light_pass(&light);
+        light_canvas.put_pixel(1, 1, 0xFF808080u);
+        light_canvas.end_light_pass();
+        assert(light_pixels[1 * 4 + 1] == 0xFF804020u);
+    }
+
     /* CanvasItemMaterial blend modes are tested against the CPU equations. */
     canvas.configure(pixels, 8, 8);
     canvas.set_transparent_target(false);

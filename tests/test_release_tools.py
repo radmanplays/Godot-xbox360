@@ -49,6 +49,19 @@ def make_fake_godot_repo(path):
     return path
 
 
+class VersionSyncTests(unittest.TestCase):
+    def test_version_file_matches_latest_changelog_release(self):
+        version = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
+        changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+        headings = [line[3:].strip() for line in changelog.splitlines()
+                    if line.startswith("## ")]
+        self.assertTrue(version)
+        self.assertRegex(version, r"^[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.]+)?$")
+        self.assertTrue(headings, "CHANGELOG.md has no release heading")
+        self.assertEqual(headings[0].split()[0], version,
+                         "VERSION must match the newest CHANGELOG release")
+
+
 class SetupPreflightTests(unittest.TestCase):
     def run_setup(self, env, args=("--check",)):
         full_env = dict(os.environ)

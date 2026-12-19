@@ -140,6 +140,7 @@ class Xbox360SoftwareCanvas {
     uint32_t *pixels;
     Xbox360CanvasBlendMode blend_mode;
     bool transparent_target;
+    const Xbox360CanvasLightContext *active_light;
     int width;
     int height;
     int clip_left;
@@ -209,10 +210,11 @@ class Xbox360SoftwareCanvas {
 
 public:
     Xbox360SoftwareCanvas() : pixels(0), blend_mode(XBOX360_CANVAS_BLEND_MIX),
-            transparent_target(false), width(0), height(0),
+            transparent_target(false), active_light(0), width(0), height(0),
             clip_left(0), clip_top(0), clip_right(0), clip_bottom(0) {}
 
     void configure(uint32_t *p_pixels, int p_width, int p_height) {
+        active_light = 0;
         pixels = p_pixels;
         width = p_width > 0 ? p_width : 0;
         height = p_height > 0 ? p_height : 0;
@@ -234,6 +236,12 @@ public:
     }
 
     void set_transparent_target(bool p_transparent) { transparent_target = p_transparent; }
+
+    /* Draw the current item again as one additive/subtractive/mix light pass.
+     * put_pixel then ignores the item blend mode and applies GLES3 light-pass
+     * equations, so callers must end the pass before normal drawing. */
+    void begin_light_pass(const Xbox360CanvasLightContext *p_light) { active_light = p_light; }
+    void end_light_pass() { active_light = 0; }
 
     void reset_clip() {
         clip_left = 0;
@@ -258,6 +266,26 @@ public:
     void put_pixel(int x, int y, uint32_t source) {
         if (!valid_clip() || x < clip_left || y < clip_top || x >= clip_right || y >= clip_bottom) return;
         uint32_t &dest = pixels[(size_t)y * (size_t)width + (size_t)x];
+        if (active_light) {
+            const Xbox360CanvasLightContext &light = *active_light;
+            if (!light.rgba || light.width <= 0 || light.height <= 0) return;
+            const double px = (double)x + 0.5;
+            const double py = (double)y + 0.5;
+            const double u = (double)light.ux * px + (double)light.uy * py + (double)light.u0;
+            const double v = (double)light.vx * px + (double)light.vy * py + (double)light.v0;
+            /* GLES3 treats pixels outside the light rectangle as unlit
+             * (light_outside_alpha is 0), regardless of texture repeat. */
+            if (!(u >= 0.0 && u < 1.0 && v >= 0.0 && v < 1.0)) return;
+            Xbox360TextureMipLevel level(light.rgba, light.width, light.height);
+            Xbox360TextureSampling sampling;
+            sampling.mips = &level;
+            sampling.mip_count = 1;
+            sampling.filter = light.filter;
+            const uint32_t light_argb = xbox360_sample_texture_rgba8(sampling, u, v, 0.0f);
+            dest = xbox360_canvas_light_blend(dest, source, light_argb, light.color,
+                    light.mode, transparent_target);
+            return;
+        }
         const uint32_t source_alpha = source >> 24;
         const uint32_t destination_alpha = dest >> 24;
         const uint32_t inverse = 255 - source_alpha;

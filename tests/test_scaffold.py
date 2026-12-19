@@ -3,6 +3,7 @@
 
 from pathlib import Path
 import ast
+import sys
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -43,6 +44,57 @@ class ScaffoldTests(unittest.TestCase):
         self.assertIn("if (buttons & INPUT_GAMEPAD_BACK) break", source)
         self.assertIn("if (width == 0 || height == 0)", source)
         self.assertEqual(source.count("XamInputGetState("), 1)
+
+    def test_scsub_works_without_python_file_global(self):
+        source_path = ROOT / "godot-port/platform/xbox360/SCsub"
+        source = source_path.read_text(encoding="utf-8")
+        self.assertNotIn("__file__", source)
+
+        class Node:
+            def __init__(self, path):
+                self.abspath = path
+
+        class Env(dict):
+            def __init__(self):
+                super().__init__(XSDK_ROOT="/opt/xsdk")
+                self.depends = []
+                self.default = []
+
+            def add_program(self, target, files):
+                return Node("/repo/bin/godot_xbox360")
+
+            def Dir(self, path):
+                assert path == "#platform/xbox360"
+                return Node(str(ROOT / "godot-port/platform/xbox360"))
+
+            def File(self, path):
+                assert path == "#platform/xbox360/title_metadata.py"
+                return Node(str(ROOT / "godot-port/platform/xbox360/title_metadata.py"))
+
+            def Command(self, target, source, command):
+                self.command = command
+                return Node("/repo/bin/godot_xbox360.xex")
+
+            def Depends(self, target, dependency):
+                self.depends.append((target, dependency))
+
+            def Default(self, target):
+                self.default.append(target)
+
+        env = Env()
+        old_path = list(sys.path)
+        metadata_dir = str(ROOT / "godot-port/platform/xbox360")
+        try:
+            namespace = {"env": env, "Import": lambda name: None}
+            exec(compile(source, str(source_path), "exec"), namespace)
+            self.assertIn(metadata_dir, namespace["sys"].path)
+            self.assertIn("validate_title_metadata", namespace)
+        finally:
+            sys.path[:] = old_path
+        dependencies = [dependency.abspath for _, dependency in env.depends if isinstance(dependency, Node)]
+        self.assertIn(str(ROOT / "godot-port/platform/xbox360/title_metadata.py"), dependencies)
+        self.assertIn("--title-id", env.command)
+        self.assertEqual(len(env.default), 1)
 
     def test_docs_do_not_claim_completed_engine_port(self):
         readme = (ROOT / "README.md").read_text(encoding="utf-8").lower()

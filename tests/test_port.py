@@ -1141,10 +1141,22 @@ int main(void) {
         self.assertIn("unsupported_sky_logged", header)
 
 
-    def test_canvas_renderer_reports_unsupported_lights_materials_and_effects(self):
+    def test_canvas_renderer_lights_materials_and_unsupported_effects(self):
         renderer = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
         header = (PORT / "rasterizer_xbox360.h").read_text(encoding="utf-8")
-        self.assertIn("if (p_light)", renderer)
+        self.assertIn("Light *light = p_light", renderer)
+        self.assertIn("light->next_ptr", renderer)
+        self.assertIn("ci->light_mask & light->item_mask", renderer)
+        self.assertIn("light->light_shader_xform", renderer)
+        self.assertIn("intersects_transformed(light->xform_cache, light->rect_cache)", renderer)
+        self.assertIn("canvas.begin_light_pass(&light_contexts[light_index])", renderer)
+        self.assertIn("canvas.end_light_pass()", renderer)
+        self.assertIn("light_count >= 16", renderer)
+        self.assertIn("more than 16 lights on one CanvasItem", renderer)
+        self.assertIn("xbox360_canvas_light_blend", (PORT / "software_canvas.h").read_text(encoding="utf-8"))
+        self.assertIn("material_get_canvas_light_mode", header)
+        self.assertIn("xbox360_canvas_light_mode_from_shader_source", renderer)
+        self.assertIn("ci->final_modulate", renderer)
         self.assertIn("ci->material.is_valid() || ci->material_owner", renderer)
         self.assertIn("normal_map.is_valid()", renderer)
         self.assertIn("line->antialiased", renderer)

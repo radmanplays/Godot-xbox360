@@ -141,12 +141,31 @@ int main() {
     xbox360_apply_fog(scene_color, fog_color, 1.0f, fogged);
     assert(fabsf(fogged[0] - 0.2f) < 1.0e-6f);
 
-    /* Tonemapping and color adjustment. */
+    /* Godot 3.5.3 GLES3 tonemapping: linear leaves the exposed HDR value,
+     * while Reinhard, filmic, ACES and ACES-fitted clamp to [0, 1]. */
     assert(fabsf(xbox360_tonemap_channel(0.5f, XBOX360_TONE_LINEAR, 1.0f, 1.0f) - 0.5f) < 1.0e-6f);
-    assert(fabsf(xbox360_tonemap_channel(2.0f, XBOX360_TONE_REINHARD, 1.0f, 1.0f) - (2.0f / 3.0f)) < 1.0e-6f);
-    assert(xbox360_tonemap_channel(2.0f, XBOX360_TONE_ACES, 1.0f, 1.0f) > 0.5f);
-    assert(xbox360_tonemap_channel(2.0f, XBOX360_TONE_ACES_FITTED, 1.0f, 1.0f) <= 1.0f);
-    assert(xbox360_tonemap_channel(2.0f, XBOX360_TONE_FILMIC, 1.0f, 1.0f) > 0.0f);
+    assert(fabsf(xbox360_tonemap_channel(0.5f, XBOX360_TONE_LINEAR, 2.0f, 4.0f) - 1.0f) < 1.0e-6f);
+    assert(fabsf(xbox360_tonemap_channel(2.0f, XBOX360_TONE_LINEAR, 1.0f, 1.0f) - 2.0f) < 1.0e-6f);
+    assert(fabsf(xbox360_tonemap_channel(2.0f, XBOX360_TONE_REINHARD, 1.0f, 1.0f) - 1.0f) < 1.0e-6f);
+    assert(fabsf(xbox360_tonemap_channel(2.0f, XBOX360_TONE_REINHARD, 1.0f, 4.0f) - (10.0f / 12.0f)) < 1.0e-6f);
+    assert(fabsf(xbox360_tonemap_channel(0.5f, XBOX360_TONE_FILMIC, 1.0f, 1.0f) - 0.69360417f) < 1.0e-4f);
+    assert(fabsf(xbox360_tonemap_channel(1.0f, XBOX360_TONE_FILMIC, 1.0f, 2.0f) - 0.79379885f) < 1.0e-4f);
+    assert(fabsf(xbox360_tonemap_channel(2.0f, XBOX360_TONE_FILMIC, 1.0f, 1.0f) - 1.0f) < 1.0e-6f);
+    assert(fabsf(xbox360_tonemap_channel(0.5f, XBOX360_TONE_ACES, 1.0f, 1.0f) - 0.73234506f) < 1.0e-4f);
+    assert(fabsf(xbox360_tonemap_channel(0.5f, XBOX360_TONE_ACES_FITTED, 1.0f, 1.0f) - 0.74777069f) < 1.0e-4f);
+    assert(fabsf(xbox360_tonemap_channel(0.5f, XBOX360_TONE_ACES, 1.0f, 1.0f) -
+            xbox360_tonemap_channel(0.5f, XBOX360_TONE_ACES_FITTED, 1.0f, 1.0f)) > 0.01f);
+    assert(xbox360_tonemap_channel(2.0f, XBOX360_TONE_ACES, 1.0f, 1.0f) == 1.0f);
+    assert(xbox360_tonemap_channel(2.0f, XBOX360_TONE_ACES_FITTED, 1.0f, 1.0f) == 1.0f);
+    const float fitted_input[3] = {0.8f, 0.4f, 0.2f};
+    float fitted_output[3];
+    xbox360_tonemap_color(fitted_input, XBOX360_TONE_ACES_FITTED, 1.0f, 1.0f, fitted_output);
+    assert(fabsf(fitted_output[0] - 0.96183321f) < 1.0e-4f);
+    assert(fabsf(fitted_output[1] - 0.66240432f) < 1.0e-4f);
+    assert(fabsf(fitted_output[2] - 0.40142745f) < 1.0e-4f);
+    float aces_output[3];
+    xbox360_tonemap_color(fitted_input, XBOX360_TONE_ACES, 1.0f, 1.0f, aces_output);
+    assert(fabsf(aces_output[0] - fitted_output[0]) > 0.01f);
     const float hdr[3] = {0.2f, 0.4f, 0.6f};
     float tonemapped[3];
     xbox360_tonemap_color(hdr, XBOX360_TONE_REINHARD, 1.0f, 1.0f, tonemapped);
@@ -182,6 +201,24 @@ int main() {
     assert(renderer3d.draw_triangle(ta, tb, tc, false, nullptr, 0, 0, true, false, false, 0.2f));
     assert(pixels[3 * 8 + 2] == 0xFFFF0000u);
     assert(fabsf(depth[3 * 8 + 2] - 2.0f) < 0.00001f);
+
+    /* Pure canvas light blend helper: ADD/SUB/MIX/MASK and transparent target
+     * alpha follow the GLES3 light-pass blend factors. */
+    {
+        const float white_light_color[4] = { 1.0f, 0.5f, 0.25f, 1.0f };
+        assert(xbox360_canvas_light_blend(0xFF808080u, 0xFF808080u, 0xFFFFFFFFu,
+                white_light_color, XBOX360_CANVAS_LIGHT_ADD, false) == 0xFFFFC0A0u);
+        assert(xbox360_canvas_light_blend(0xFF808080u, 0xFFFFFFFFu, 0xFFFFFFFFu,
+                white_light_color, XBOX360_CANVAS_LIGHT_SUB, false) == 0xFF000140u);
+        assert(xbox360_canvas_light_blend(0xFF808080u, 0xFF808080u, 0xFFFFFFFFu,
+                white_light_color, XBOX360_CANVAS_LIGHT_MIX, false) == 0xFF804020u);
+        assert(xbox360_canvas_light_blend(0xFF808080u, 0xFF808080u, 0xFFFFFFFFu,
+                white_light_color, XBOX360_CANVAS_LIGHT_MASK, false) == 0xFF804020u);
+        assert(xbox360_canvas_light_blend(0xFF808080u, 0xFF808080u, 0xFFFFFFFFu,
+                white_light_color, XBOX360_CANVAS_LIGHT_MIX, true) == 0xFF804020u);
+        assert(xbox360_canvas_light_blend(0x80202020u, 0xFF808080u, 0xFFFFFFFFu,
+                white_light_color, XBOX360_CANVAS_LIGHT_ADD, true) == 0xFFA06040u);
+    }
 
     /* The software canvas and 3D rasterizer both consume the shared sampler. */
     uint32_t sampler_pixels[8 * 8];

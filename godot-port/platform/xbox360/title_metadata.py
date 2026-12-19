@@ -21,19 +21,30 @@ def validate_title_metadata(title_id, title_name, title_version):
 
     if not isinstance(title_version, str):
         raise ValueError("XBOX360_TITLE_VERSION must use major.minor.build.fix")
+    if not title_version:
+        raise ValueError("XBOX360_TITLE_VERSION must use major.minor.build.fix")
     parts = title_version.split(".")
-    if len(parts) != len(_VERSION_WIDTHS) or any(
-        not re.fullmatch(r"[0-9]+", part) for part in parts
-    ):
+    if len(parts) != len(_VERSION_WIDTHS) or any(not part for part in parts):
         raise ValueError("XBOX360_TITLE_VERSION must use four non-negative decimal components")
 
+    # Accumulate each component with the same bounded rule as
+    # xex_metadata_patch.h. Never convert a whole component with int(), so an
+    # arbitrarily long string cannot overflow or hit Python's digit limit.
     labels = ("major", "minor", "build", "fix")
     for label, part, bits in zip(labels, parts, _VERSION_WIDTHS):
-        if int(part, 10) >= (1 << bits):
-            raise ValueError(
-                "XBOX360_TITLE_VERSION %s component must be less than %d"
-                % (label, 1 << bits)
-            )
+        limit = 1 << bits
+        value = 0
+        for character in part:
+            if character < "0" or character > "9":
+                raise ValueError(
+                    "XBOX360_TITLE_VERSION must use four non-negative decimal components"
+                )
+            value = value * 10 + (ord(character) - ord("0"))
+            if value >= limit:
+                raise ValueError(
+                    "XBOX360_TITLE_VERSION %s component must be less than %d"
+                    % (label, limit)
+                )
 
     return title_id.upper(), title_name, title_version
 

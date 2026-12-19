@@ -9,6 +9,12 @@ enum Xbox360MaterialCullMode {
     XBOX360_MATERIAL_CULL_DISABLED = 2
 };
 
+enum Xbox360CanvasShaderLightMode {
+    XBOX360_CANVAS_LIGHT_MODE_SHADED = 0,
+    XBOX360_CANVAS_LIGHT_MODE_UNSHADED = 1,
+    XBOX360_CANVAS_LIGHT_MODE_LIGHT_ONLY = 2
+};
+
 enum Xbox360CanvasBlendMode {
     XBOX360_CANVAS_BLEND_MIX = 0,
     XBOX360_CANVAS_BLEND_ADD = 1,
@@ -120,6 +126,28 @@ static inline Xbox360CanvasBlendMode xbox360_canvas_blend_mode_from_shader_sourc
     if (xbox360_shader_source_has_token(mode_begin, mode_end, "blend_mul")) return XBOX360_CANVAS_BLEND_MUL;
     if (xbox360_shader_source_has_token(mode_begin, mode_end, "blend_premul_alpha")) return XBOX360_CANVAS_BLEND_PREMULTIPLIED_ALPHA;
     return XBOX360_CANVAS_BLEND_MIX;
+}
+
+static inline int xbox360_canvas_light_mode_from_shader_source(const char *source) {
+    if (!source) return XBOX360_CANVAS_LIGHT_MODE_SHADED;
+    const char *source_end = source + strlen(source);
+    const char *shader_type = xbox360_shader_find_token(source, source_end, "shader_type");
+    if (!shader_type) return XBOX360_CANVAS_LIGHT_MODE_SHADED;
+    const char *type_end = xbox360_shader_statement_end(shader_type, source_end);
+    if (!xbox360_shader_source_has_token(shader_type, type_end, "canvas_item")) {
+        return XBOX360_CANVAS_LIGHT_MODE_SHADED;
+    }
+    const char *render_mode = xbox360_shader_find_token(type_end, source_end, "render_mode");
+    if (!render_mode) return XBOX360_CANVAS_LIGHT_MODE_SHADED;
+    const char *mode_begin = render_mode + strlen("render_mode");
+    const char *mode_end = xbox360_shader_statement_end(mode_begin, source_end);
+    if (xbox360_shader_source_has_token(mode_begin, mode_end, "unshaded")) {
+        return XBOX360_CANVAS_LIGHT_MODE_UNSHADED;
+    }
+    if (xbox360_shader_source_has_token(mode_begin, mode_end, "light_only")) {
+        return XBOX360_CANVAS_LIGHT_MODE_LIGHT_ONLY;
+    }
+    return XBOX360_CANVAS_LIGHT_MODE_SHADED;
 }
 
 #endif

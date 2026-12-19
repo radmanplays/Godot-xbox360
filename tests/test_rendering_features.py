@@ -23,6 +23,17 @@ class RenderingFeatureTests(unittest.TestCase):
         source = (PORT / "software_3d.h").read_text(encoding="utf-8")
         self.assertIn("alpha_scissor", source)
         self.assertIn("rendering_features.h", (ROOT / "tests/test_rendering_features.cpp").read_text(encoding="utf-8"))
+        features = (PORT / "rendering_features.h").read_text(encoding="utf-8")
+        canvas = (PORT / "software_canvas.h").read_text(encoding="utf-8")
+        renderer = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
+        self.assertIn("xbox360_tonemap_aces_curve", features)
+        self.assertIn("xbox360_tonemap_aces_fitted_curve", features)
+        self.assertNotIn("case XBOX360_TONE_ACES:\n        case XBOX360_TONE_ACES_FITTED:", features)
+        self.assertIn("xbox360_canvas_light_blend", features)
+        self.assertIn("begin_light_pass", canvas)
+        self.assertIn("active_light", canvas)
+        self.assertIn("Xbox360CanvasLightContext light_contexts[16]", renderer)
+        self.assertIn("xbox360_canvas_light_mode_from_shader_source", renderer)
 
 
 if __name__ == "__main__":

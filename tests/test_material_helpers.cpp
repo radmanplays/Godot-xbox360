@@ -11,4 +11,10 @@ assert(xbox360_canvas_blend_mode_from_shader_source("shader_type spatial; render
 assert(xbox360_canvas_blend_mode_from_shader_source("shader_type canvas_item; render_mode blend_additive;") == XBOX360_CANVAS_BLEND_MIX);
 assert(xbox360_canvas_blend_mode_from_shader_source("shader_type canvas_item; render_mode blend_sub, /* blend_mul */ blend_add;") == XBOX360_CANVAS_BLEND_ADD);
 assert(xbox360_canvas_blend_mode_from_shader_source("// shader_type canvas_item; render_mode blend_add;\nshader_type canvas_item; render_mode blend_mul;") == XBOX360_CANVAS_BLEND_MUL);
+assert(xbox360_canvas_light_mode_from_shader_source("shader_type canvas_item;") == XBOX360_CANVAS_LIGHT_MODE_SHADED);
+assert(xbox360_canvas_light_mode_from_shader_source("shader_type canvas_item; render_mode unshaded;") == XBOX360_CANVAS_LIGHT_MODE_UNSHADED);
+assert(xbox360_canvas_light_mode_from_shader_source("shader_type canvas_item; render_mode light_only;") == XBOX360_CANVAS_LIGHT_MODE_LIGHT_ONLY);
+assert(xbox360_canvas_light_mode_from_shader_source("shader_type spatial; render_mode unshaded;") == XBOX360_CANVAS_LIGHT_MODE_SHADED);
+assert(xbox360_canvas_light_mode_from_shader_source("shader_type canvas_item; render_mode blend_add, /* unshaded */ light_only;") == XBOX360_CANVAS_LIGHT_MODE_LIGHT_ONLY);
+assert(xbox360_canvas_light_mode_from_shader_source("// render_mode unshaded;\nshader_type canvas_item; render_mode blend_mix;") == XBOX360_CANVAS_LIGHT_MODE_SHADED);
 return 0;}

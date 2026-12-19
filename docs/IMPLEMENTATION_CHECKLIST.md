@@ -10,7 +10,9 @@ Persistent execution ledger for docs/ROADMAP.md. Update it when implementation o
 | Idempotent overlay installer and source patchers | IMPLEMENTED | install_godot_port.sh, patch_godot_xbox360.py and xsdk patchers; repeat clean-checkout fixtures |
 | PowerPC compiler selection, xsdk link and XEX packager | IMPLEMENTED | detect.py, platform SCsub and build_godot_port.sh; rebuild current head |
 | One-command clean setup with prerequisite diagnostics | IMPLEMENTED | `scripts/setup.sh` supports `--check`/`--build`, validates Python/Godot/xsdk pins and reports missing build tools; `tests/test_release_tools.py` covers preflight cases. Target build remains separate. |
-| Reproducible template metadata and artifact manifest | IMPLEMENTED | `write_build_manifest.py`, `verify_build_manifest.py`, CI artifact names with `VERSION`/commit, and `package_release.py` checksums/manifests. Host tests pass; current-head CI run pending. |
+| Reproducible template metadata and artifact manifest | IMPLEMENTED | `write_build_manifest.py`, `verify_build_manifest.py`, CI artifact names with `VERSION`/commit, and `package_release.py` checksums/manifests. `VERSION` now matches `0.7.0-experimental`; `ci_checks.sh` and `test_release_tools.py` guard the version/CHANGELOG match. Current-head PowerPC CI run pending. |
+| SCons overlay path resolution without Python `__file__` | IMPLEMENTED | `platform/xbox360/SCsub` uses `env.Dir("#platform/xbox360")` and `env.File("#platform/xbox360/title_metadata.py")`; `test_scaffold.py` executes the SConscript with a mock env and no `__file__`. PowerPC build verification pending. |
+| Overflow-safe C++/Python XEX version validation | IMPLEMENTED | `parse_version` and both Python validators accumulate bounded ASCII components with 4/4/16/8-bit limits before overflow; `test_xex_metadata_patch.py` compares C++ and Python accept/reject/value results for boundaries, malformed and 4096-digit inputs. |
 
 ## Stage 1 — OS and engine services
 
@@ -33,7 +35,8 @@ Persistent execution ledger for docs/ROADMAP.md. Update it when implementation o
 | Nine-patches, 2D mesh/MultiMesh and sampler subset | IMPLEMENTED | Helper fixtures and software canvas dispatch |
 | CanvasItemMaterial blend-mode dispatch | IMPLEMENTED | Six blend tokens and CPU equations; parser/pixel cases in commit 9ee79be |
 | Shared mipmap, anisotropic-LOD and sRGB-aware texture sampler | IMPLEMENTED | `rendering_features.h` sampler/LOD/downsample helpers wired into `software_canvas.h`, `software_3d.h` and both `rasterizer_xbox360.cpp` texture caches; `test_rendering_features.cpp` and source checks pass; target rendering unverified |
-| CanvasItem shader programs, custom params, Canvas lights and particles | BLOCKED | Requires shader/light/particle architecture; current path reports unsupported |
+| CanvasModulate and 2D Light2D Add/Subtract/Mix passes | IMPLEMENTED | Per-item GLES3-style light passes in `rasterizer_xbox360.cpp` with light texture/colour/energy/transform/scale/offset, z range, item mask, 16-light cap and `unshaded`/`light_only` metadata; `xbox360_canvas_light_blend` and software-canvas pixel tests cover ADD/SUB/MIX/MASK/energy/outside UV; source-wiring checks pass. Target rendering unverified; shadows, normal maps, distinct MASK and >16 stacked lights remain open. |
+| CanvasItem shader programs, custom params, particles, light shadows and normal maps | BLOCKED | Requires shader/particle/shadow architecture; current path reports unsupported |
 | Independent software Viewport color/depth targets | IMPLEMENTED | Viewport helpers and rasterizer; golden-scene fixtures remain |
 | BitmapFont/DynamicFont glyph atlas path | IMPLEMENTED | Pinned DynamicFont/BitmapFont emit textured-rect regions; Xbox TYPE_RECT texture cache converts source images to RGBA8; alpha/modulation pixel fixture added |
 | Full Control/UI theme, control and interaction semantics | IN PROGRESS | Basic geometry, texture, glyph and clipping paths exist; broader UI scene fixtures and unsupported effect coverage remain |
@@ -47,7 +50,7 @@ Persistent execution ledger for docs/ROADMAP.md. Update it when implementation o
 | Basic SpatialMaterial albedo and diffuse lights | IMPLEMENTED | rasterizer_xbox360.cpp; not PBR parity |
 | CPU MultiMesh expansion | IMPLEMENTED | MultiMesh helper tests and scene path |
 | Skeletons, blend shapes, particles, LOD and immediate geometry | NOT STARTED | Add deformation and scene-instance paths |
-| Basic emission, specular/roughness, alpha scissor, depth fog, tonemap and color adjustment | IMPLEMENTED | Material and environment states wired into `rasterizer_xbox360.cpp`; `software_3d.h` depth-writes cutout alpha-scissor fragments; host helpers and source checks pass; target rendering unverified |
+| Basic emission, specular/roughness, alpha scissor, depth fog, exact linear/Reinhard/filmic/ACES/ACES-fitted tonemap and color adjustment | IMPLEMENTED | Material and environment states wired into `rasterizer_xbox360.cpp`; `software_3d.h` depth-writes cutout alpha-scissor fragments; `rendering_features.h` matches GLES3 tonemap.glsl and host tests distinguish ACES from matrix-based ACES-fitted; target rendering unverified |
 | PBR, shadows, reflection/GI, sky, remaining post-processing and fog modes | IN PROGRESS | Sky gradient, auto-exposure, fog ramps/sun scattering/transmission/height and shadow/reflection/GI/PBR parity remain open; unsupported requests are diagnosed |
 | Reference-image comparisons and transparency stress scenes | IN PROGRESS | Deterministic 3D reference digest, stable tie-order helper and stable scene sorting are tested; intersecting/cyclic transparency golden scenes remain |
 | Xenos GPU resources/shaders/backend | NOT STARTED | Prove GPU API lifetime and shader-subset support first |
@@ -60,7 +63,7 @@ Persistent execution ledger for docs/ROADMAP.md. Update it when implementation o
 | Debug/release template parameterization | IMPLEMENTED | platform SCsub and build script; current artifacts not built here |
 | Per-XEX source/revision/title/size/SHA-256 manifest | IMPLEMENTED | `write_build_manifest.py` invoked after packaging; `tests/test_build_manifest.py` passed in local host suite |
 | Preset persistence, include/exclude and script-mode export tests | IMPLEMENTED | `validate_editor_export.sh` has three presets, include/exclude, text/binary scripts, default bundle templates and repeat-export assertions; `inspect_pck.py` host tests pass; Godot CI run pending |
-| Build-time XEX title ID/name/version validation | IMPLEMENTED | title_metadata.py mirrors the pinned elf2xex 4/4/16/8-bit version parser; host tests added |
+| Build-time XEX title ID/name/version validation | IMPLEMENTED | title_metadata.py mirrors the pinned elf2xex 4/4/16/8-bit version parser with overflow-safe bounded accumulation; C++/Python parity and boundary/overflow tests pass |
 | Per-preset XEX metadata and isolated save IDs | IMPLEMENTED | `xex_metadata_patch.h` patches XEX2 execution/resource/title-database metadata and rebuilds digests; exporter options and `modify_template()` wired; `test_xex_metadata_patch.py` passes. Target save-isolation test pending. |
 | Combined editor/template bundle, checksums and release packaging | IMPLEMENTED | `package_release.py`, `install_editor_bundle.sh` and CI bundle artifact; host tests pass |
 
