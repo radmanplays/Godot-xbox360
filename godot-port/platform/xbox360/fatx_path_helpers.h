@@ -18,6 +18,24 @@ static inline size_t xbox360_fatx_component_length(const char *p_path) {
     }
     return (size_t)(cursor - component);
 }
+/* xsdk's path.c passes ANSI_STRING bytes directly to the kernel. Godot's
+ * UTF-8 paths must therefore stay in the ASCII subset, and every component
+ * must fit FATX's 42-byte limit before any file or directory operation. */
+static inline bool xbox360_fatx_path_supported(const char *p_path) {
+    if (!p_path || !p_path[0]) return false;
+    const char *component = p_path;
+    for (const unsigned char *cursor = (const unsigned char *)p_path;; ++cursor) {
+        const unsigned char value = *cursor;
+        if (value && (value < 0x20 || value > 0x7E)) return false;
+        if (value == '/' || value == '\\\\' || value == 0) {
+            const size_t length = (size_t)((const char *)cursor - component);
+            if (length > XBOX360_FATX_MAX_COMPONENT_BYTES) return false;
+            component = (const char *)cursor + 1;
+            if (value == 0) break;
+        }
+    }
+    return true;
+}
 static inline bool xbox360_fatx_component_fits(const char *p_path) {
     const size_t length = xbox360_fatx_component_length(p_path);
     return length > 0 && length <= XBOX360_FATX_MAX_COMPONENT_BYTES;

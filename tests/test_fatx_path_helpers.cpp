@@ -2,6 +2,18 @@
 #include <assert.h>
 #include <string>
 int main() {
+    assert(xbox360_fatx_path_supported("save:/"));
+    assert(xbox360_fatx_path_supported("save:/profiles/config.cfg"));
+    assert(xbox360_fatx_path_supported("game:/project/main.pck"));
+    assert(xbox360_fatx_path_supported("relative/path/file.txt"));
+    assert(!xbox360_fatx_path_supported(""));
+    assert(!xbox360_fatx_path_supported(nullptr));
+    const std::string path_component_42 = std::string("save:/") + std::string(42, 'x');
+    const std::string path_component_43 = std::string("save:/") + std::string(43, 'x');
+    assert(xbox360_fatx_path_supported(path_component_42.c_str()));
+    assert(!xbox360_fatx_path_supported(path_component_43.c_str()));
+    assert(!xbox360_fatx_path_supported("save:/bad/\xC3\xA9.txt"));
+    assert(!xbox360_fatx_path_supported("save:/bad/line\nfeed"));
     assert(xbox360_fatx_component_length("save:/") == 0);
     assert(xbox360_fatx_component_length("save:/profiles/config.cfg") == 10);
     assert(xbox360_fatx_component_length("save:\\profiles\\config.cfg") == 10);

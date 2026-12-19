@@ -1258,6 +1258,41 @@ NTSTATUS xsdk_audio_speakers(void) { return STATUS_SUCCESS; }
         quad = renderer.split("static void draw_textured_quad", 1)[1].split("static void draw_nine_patch", 1)[0]
         self.assertEqual(quad.count("packed_modulate, repeat_uv, filter, use_mirrored_repeat, clip_uv"), 2)
 
+    def test_xsdk_fatx_path_patcher_is_idempotent(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            (root / "src").mkdir()
+            source = """#include <errno.h>
+#include <stddef.h>
+static int append_names(char resolved[260], const char *path) {
+    size_t root = 1;
+    size_t length = 1;
+    size_t name_bytes = 4;
+    if (name_bytes > 0 && path[name_bytes - 1] == ':') {
+        return 0;
+    } else if (name_bytes == 2 && path[0] == '.' && path[1] == '.') {
+        return 0;
+    } else if (name_bytes > 0 && !(name_bytes == 1 && path[0] == '.')) {
+        const size_t separator_bytes = length > root ? 1 : 0;
+        if (length + separator_bytes + name_bytes >= 260) return ENAMETOOLONG;
+        return 0;
+    }
+    return 0;
+}
+"""
+            path_file = root / "src" / "path.c"
+            path_file.write_text(source, encoding="utf-8")
+            patcher = ROOT / "scripts" / "patch_xsdk_fatx_paths.py"
+            command = ["python3", str(patcher), "--root", str(root), "--allow-unpinned"]
+            subprocess.check_call(command)
+            patched = path_file.read_text(encoding="utf-8")
+            self.assertIn("xbox360_fatx_component_error", patched)
+            self.assertIn("FATX_MAX_COMPONENT_BYTES", patched)
+            self.assertIn("return EILSEQ;", patched)
+            self.assertIn("if (component_error) return component_error;", patched)
+            subprocess.check_call(command)
+            self.assertEqual(path_file.read_text(encoding="utf-8"), patched)
+
     def test_fatx_path_helpers(self):
         helper = PORT / "fatx_path_helpers.h"
         self.assertTrue(helper.is_file())

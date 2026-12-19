@@ -1,0 +1,82 @@
+#!/usr/bin/env python3
+"""Patch the pinned xsdk path resolver for FATX component and ANSI-path limits."""
+
+import argparse
+from pathlib import Path
+import subprocess
+
+PINNED_XSDK_COMMIT = "9e6de98f6b5d737bce0fecd2864edae94bdd2637"
+
+
+def replace_once(text, old, new, marker):
+    if marker in text:
+        return text
+    if old not in text:
+        raise RuntimeError("Pinned xsdk path resolver changed; expected source fragment is missing")
+    return text.replace(old, new, 1)
+
+
+def patch_xsdk_paths(root):
+    path_file = root / "src" / "path.c"
+    if not path_file.is_file():
+        raise RuntimeError("xsdk source file is missing: " + str(path_file))
+    text = path_file.read_text(encoding="utf-8")
+    if "#include <errno.h>" not in text:
+        raise RuntimeError("Pinned xsdk path resolver lacks errno definitions")
+
+    helper = """/* FATX limits each component to 42 bytes. Godot passes UTF-8 strings
+ * through ANSI_STRING, so reject non-ASCII bytes instead of mis-decoding them. */
+static int xbox360_fatx_component_error(const char *component, size_t length)
+{
+    if (length > 42)
+        return ENAMETOOLONG;
+    for (size_t i = 0; i < length; i++) {
+        const unsigned char value = (unsigned char)component[i];
+        if (value < 0x20 || value > 0x7E)
+            return EILSEQ;
+    }
+    return 0;
+}
+
+"""
+    text = replace_once(
+        text,
+        "static int append_names(char resolved[XSDK_PATH_BYTES], const char *path)\n{",
+        helper + "static int append_names(char resolved[XSDK_PATH_BYTES], const char *path)\n{",
+        "xbox360_fatx_component_error",
+    )
+    old_branch = """\t\t} else if (name_bytes > 0 && !(name_bytes == 1 && path[0] == '.')) {
+\t\t\tconst size_t separator_bytes = length > root ? 1 : 0;"""
+    new_branch = """\t\t} else if (name_bytes > 0 && !(name_bytes == 1 && path[0] == '.')) {
+\t\t\tconst int component_error = xbox360_fatx_component_error(path, name_bytes);
+\t\t\tif (component_error) return component_error;
+\t\t\tconst size_t separator_bytes = length > root ? 1 : 0;"""
+    text = replace_once(
+        text, old_branch, new_branch,
+        "if (component_error) return component_error;",
+    )
+    path_file.write_text(text, encoding="utf-8")
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--root", required=True, type=Path)
+    parser.add_argument("--allow-unpinned", action="store_true")
+    args = parser.parse_args()
+    root = args.root.resolve()
+    if not args.allow_unpinned:
+        result = subprocess.run(
+            ["git", "-C", str(root), "rev-parse", "HEAD"],
+            check=True, capture_output=True, text=True,
+        )
+        if result.stdout.strip() != PINNED_XSDK_COMMIT:
+            raise SystemExit(
+                "Expected pinned xsdk commit " + PINNED_XSDK_COMMIT +
+                ", found " + result.stdout.strip()
+            )
+    patch_xsdk_paths(root)
+    print("Applied FATX/ANSI path validation to " + str(root / "src" / "path.c"))
+
+
+if __name__ == "__main__":
+    main()
