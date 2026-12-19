@@ -320,10 +320,21 @@ private:
     bool unsupported_shadows_logged;
     bool unsupported_reflections_logged;
     bool unsupported_sky_logged;
+    uint32_t unsupported_environment_effects_logged;
     bool unsupported_mesh_topology_logged;
     bool unsupported_tangent_logged;
     bool unsupported_skinning_logged;
 
+    enum UnsupportedEnvironmentEffect {
+        UNSUPPORTED_ENV_FOG = 1u << 0,
+        UNSUPPORTED_ENV_GLOW = 1u << 1,
+        UNSUPPORTED_ENV_SSR = 1u << 2,
+        UNSUPPORTED_ENV_SSAO = 1u << 3,
+        UNSUPPORTED_ENV_DOF = 1u << 4,
+        UNSUPPORTED_ENV_TONEMAP = 1u << 5,
+        UNSUPPORTED_ENV_ADJUSTMENT = 1u << 6
+    };
+    void report_unsupported_environment_effect(uint32_t p_flag, const char *p_name);
     void prune_texture_cache();
     static uint32_t pack_color(const Color &color);
     TextureCacheEntry *get_texture_cache(RID p_texture);
@@ -348,6 +359,18 @@ public:
     virtual void environment_set_bg_energy(RID p_env, float p_energy);
     virtual void environment_set_ambient_light(RID p_env, const Color &p_color,
             float p_energy = 1.0f, float p_sky_contribution = 0.0f);
+    virtual void environment_set_sky(RID p_env, RID p_sky);
+    virtual void environment_set_dof_blur_near(RID p_env, bool p_enable, float p_distance, float p_transition, float p_far_amount, VS::EnvironmentDOFBlurQuality p_quality);
+    virtual void environment_set_dof_blur_far(RID p_env, bool p_enable, float p_distance, float p_transition, float p_far_amount, VS::EnvironmentDOFBlurQuality p_quality);
+    virtual void environment_set_glow(RID p_env, bool p_enable, int p_level_flags, float p_intensity, float p_strength, float p_bloom_threshold, VS::EnvironmentGlowBlendMode p_blend_mode, float p_hdr_bleed_threshold, float p_hdr_bleed_scale, float p_hdr_luminance_cap, bool p_bicubic_upscale, bool p_high_quality);
+    virtual void environment_set_fog(RID p_env, bool p_enable, float p_begin, float p_end, RID p_gradient_texture);
+    virtual void environment_set_ssr(RID p_env, bool p_enable, int p_max_steps, float p_fade_int, float p_fade_out, float p_depth_tolerance, bool p_roughness);
+    virtual void environment_set_ssao(RID p_env, bool p_enable, float p_radius, float p_intensity, float p_radius2, float p_intensity2, float p_bias, float p_light_affect, float p_ao_channel_affect, const Color &p_color, VS::EnvironmentSSAOQuality p_quality, VS::EnvironmentSSAOBlur p_blur, float p_bilateral_sharpness);
+    virtual void environment_set_tonemap(RID p_env, VS::EnvironmentToneMapper p_tone_mapper, float p_exposure, float p_white, bool p_auto_exposure, float p_min_luminance, float p_max_luminance, float p_auto_exp_speed, float p_auto_exp_scale);
+    virtual void environment_set_adjustment(RID p_env, bool p_enable, float p_brightness, float p_contrast, float p_saturation, RID p_ramp);
+    virtual void environment_set_fog(RID p_env, bool p_enable, const Color &p_color, const Color &p_sun_color, float p_sun_amount);
+    virtual void environment_set_fog_depth(RID p_env, bool p_enable, float p_depth_begin, float p_depth_end, float p_depth_curve, bool p_transmit, float p_transmit_curve);
+    virtual void environment_set_fog_height(RID p_env, bool p_enable, float p_min_height, float p_max_height, float p_height_curve);
     virtual bool is_environment(RID p_env);
     virtual VS::EnvironmentBG environment_get_background(RID p_env);
     virtual void render_scene(const Transform &p_cam_transform, const CameraMatrix &p_cam_projection,

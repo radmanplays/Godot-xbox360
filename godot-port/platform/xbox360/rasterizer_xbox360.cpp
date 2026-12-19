@@ -1706,6 +1706,7 @@ RasterizerSceneXbox360::RasterizerSceneXbox360(RasterizerStorageXbox360 *p_stora
     unsupported_shadows_logged = false;
     unsupported_reflections_logged = false;
     unsupported_sky_logged = false;
+    unsupported_environment_effects_logged = 0;
     unsupported_mesh_topology_logged = false;
     unsupported_tangent_logged = false;
     unsupported_skinning_logged = false;
@@ -1830,6 +1831,98 @@ RID RasterizerSceneXbox360::environment_create() {
     EnvironmentData *environment = memnew(EnvironmentData);
     ERR_FAIL_COND_V(!environment, RID());
     return environment_owner.make_rid(environment);
+}
+
+void RasterizerSceneXbox360::report_unsupported_environment_effect(uint32_t p_flag, const char *p_name) {
+    if (unsupported_environment_effects_logged & p_flag) return;
+    unsupported_environment_effects_logged |= p_flag;
+    xsdk_log_write("godot 3D: environment %s is unsupported; ambient and background rendering remain active", p_name);
+}
+
+void RasterizerSceneXbox360::environment_set_sky(RID p_env, RID p_sky) {
+    (void)p_env;
+    if (p_sky.is_valid() && !unsupported_sky_logged) {
+        unsupported_sky_logged = true;
+        xsdk_log_write("godot 3D: sky environment rendering is unsupported");
+    }
+}
+
+void RasterizerSceneXbox360::environment_set_dof_blur_near(RID p_env, bool p_enable, float p_distance,
+        float p_transition, float p_far_amount, VS::EnvironmentDOFBlurQuality p_quality) {
+    (void)p_env; (void)p_distance; (void)p_transition; (void)p_far_amount; (void)p_quality;
+    if (p_enable) report_unsupported_environment_effect(UNSUPPORTED_ENV_DOF, "depth-of-field blur");
+}
+
+void RasterizerSceneXbox360::environment_set_dof_blur_far(RID p_env, bool p_enable, float p_distance,
+        float p_transition, float p_far_amount, VS::EnvironmentDOFBlurQuality p_quality) {
+    (void)p_env; (void)p_distance; (void)p_transition; (void)p_far_amount; (void)p_quality;
+    if (p_enable) report_unsupported_environment_effect(UNSUPPORTED_ENV_DOF, "depth-of-field blur");
+}
+
+void RasterizerSceneXbox360::environment_set_glow(RID p_env, bool p_enable, int p_level_flags,
+        float p_intensity, float p_strength, float p_bloom_threshold, VS::EnvironmentGlowBlendMode p_blend_mode,
+        float p_hdr_bleed_threshold, float p_hdr_bleed_scale, float p_hdr_luminance_cap,
+        bool p_bicubic_upscale, bool p_high_quality) {
+    (void)p_env; (void)p_level_flags; (void)p_intensity; (void)p_strength; (void)p_bloom_threshold;
+    (void)p_blend_mode; (void)p_hdr_bleed_threshold; (void)p_hdr_bleed_scale; (void)p_hdr_luminance_cap;
+    (void)p_bicubic_upscale; (void)p_high_quality;
+    if (p_enable) report_unsupported_environment_effect(UNSUPPORTED_ENV_GLOW, "glow");
+}
+
+void RasterizerSceneXbox360::environment_set_fog(RID p_env, bool p_enable, float p_begin,
+        float p_end, RID p_gradient_texture) {
+    (void)p_env; (void)p_begin; (void)p_end;
+    if (p_enable || p_gradient_texture.is_valid()) report_unsupported_environment_effect(UNSUPPORTED_ENV_FOG, "fog and fog gradients");
+}
+
+void RasterizerSceneXbox360::environment_set_ssr(RID p_env, bool p_enable, int p_max_steps,
+        float p_fade_int, float p_fade_out, float p_depth_tolerance, bool p_roughness) {
+    (void)p_env; (void)p_max_steps; (void)p_fade_int; (void)p_fade_out; (void)p_depth_tolerance; (void)p_roughness;
+    if (p_enable) report_unsupported_environment_effect(UNSUPPORTED_ENV_SSR, "screen-space reflections");
+}
+
+void RasterizerSceneXbox360::environment_set_ssao(RID p_env, bool p_enable, float p_radius,
+        float p_intensity, float p_radius2, float p_intensity2, float p_bias, float p_light_affect,
+        float p_ao_channel_affect, const Color &p_color, VS::EnvironmentSSAOQuality p_quality,
+        VS::EnvironmentSSAOBlur p_blur, float p_bilateral_sharpness) {
+    (void)p_env; (void)p_radius; (void)p_intensity; (void)p_radius2; (void)p_intensity2; (void)p_bias;
+    (void)p_light_affect; (void)p_ao_channel_affect; (void)p_color; (void)p_quality; (void)p_blur;
+    (void)p_bilateral_sharpness;
+    if (p_enable) report_unsupported_environment_effect(UNSUPPORTED_ENV_SSAO, "screen-space ambient occlusion");
+}
+
+void RasterizerSceneXbox360::environment_set_tonemap(RID p_env, VS::EnvironmentToneMapper p_tone_mapper,
+        float p_exposure, float p_white, bool p_auto_exposure, float p_min_luminance,
+        float p_max_luminance, float p_auto_exp_speed, float p_auto_exp_scale) {
+    (void)p_env; (void)p_min_luminance; (void)p_max_luminance; (void)p_auto_exp_speed; (void)p_auto_exp_scale;
+    if (p_tone_mapper != VS::ENV_TONE_MAPPER_LINEAR || fabsf(p_exposure - 1.0f) > 0.0001f ||
+            fabsf(p_white - 1.0f) > 0.0001f || p_auto_exposure) {
+        report_unsupported_environment_effect(UNSUPPORTED_ENV_TONEMAP, "non-default tone mapping and auto exposure");
+    }
+}
+
+void RasterizerSceneXbox360::environment_set_adjustment(RID p_env, bool p_enable, float p_brightness,
+        float p_contrast, float p_saturation, RID p_ramp) {
+    (void)p_env; (void)p_brightness; (void)p_contrast; (void)p_saturation;
+    if (p_enable || p_ramp.is_valid()) report_unsupported_environment_effect(UNSUPPORTED_ENV_ADJUSTMENT, "color adjustment");
+}
+
+void RasterizerSceneXbox360::environment_set_fog(RID p_env, bool p_enable, const Color &p_color,
+        const Color &p_sun_color, float p_sun_amount) {
+    (void)p_env; (void)p_color; (void)p_sun_color;
+    if (p_enable || p_sun_amount > 0.0f) report_unsupported_environment_effect(UNSUPPORTED_ENV_FOG, "fog and fog gradients");
+}
+
+void RasterizerSceneXbox360::environment_set_fog_depth(RID p_env, bool p_enable, float p_depth_begin,
+        float p_depth_end, float p_depth_curve, bool p_transmit, float p_transmit_curve) {
+    (void)p_env; (void)p_enable; (void)p_depth_begin; (void)p_depth_end; (void)p_depth_curve;
+    (void)p_transmit; (void)p_transmit_curve;
+}
+
+void RasterizerSceneXbox360::environment_set_fog_height(RID p_env, bool p_enable, float p_min_height,
+        float p_max_height, float p_height_curve) {
+    (void)p_env; (void)p_min_height; (void)p_max_height; (void)p_height_curve;
+    if (p_enable) report_unsupported_environment_effect(UNSUPPORTED_ENV_FOG, "fog and fog gradients");
 }
 
 void RasterizerSceneXbox360::environment_set_background(RID p_env, VS::EnvironmentBG p_bg) {
