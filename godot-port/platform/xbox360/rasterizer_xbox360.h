@@ -114,7 +114,10 @@ class RasterizerStorageXbox360 : public RasterizerStorageDummy {
         UNSUPPORTED_RT_DEBANDING = 1u << 2,
         UNSUPPORTED_RT_SHARPEN = 1u << 3,
         UNSUPPORTED_RT_DEPTH_TEXTURE = 1u << 4,
-        UNSUPPORTED_RT_EXTERNAL_TEXTURE = 1u << 5
+        UNSUPPORTED_RT_EXTERNAL_TEXTURE = 1u << 5,
+        UNSUPPORTED_RT_DIMENSIONS = 1u << 6,
+        UNSUPPORTED_RT_MEMORY_LIMIT = 1u << 7,
+        UNSUPPORTED_RT_ALLOCATION = 1u << 8
     };
     mutable uint32_t unsupported_render_target_effects_logged = 0;
     mutable RID_Owner<LightData> light_owner;

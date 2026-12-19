@@ -1089,6 +1089,11 @@ NTSTATUS xsdk_audio_speakers(void) { return STATUS_SUCCESS; }
         self.assertIn("multisample antialiasing", renderer)
         self.assertIn("depth-texture export", renderer)
         self.assertIn("external render-target textures", renderer)
+        self.assertIn("UNSUPPORTED_RT_DIMENSIONS", header)
+        self.assertIn("UNSUPPORTED_RT_MEMORY_LIMIT", header)
+        self.assertIn("UNSUPPORTED_RT_ALLOCATION", header)
+        self.assertIn("p_width == target->width && p_height == target->height", renderer)
+        self.assertIn("render-target allocation failure", renderer)
         self.assertIn("report_unsupported_render_target_effect", renderer)
 
     def test_viewport_helpers(self):

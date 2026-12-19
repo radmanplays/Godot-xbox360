@@ -874,7 +874,11 @@ void RasterizerStorageXbox360::render_target_set_position(RID p_render_target, i
 void RasterizerStorageXbox360::render_target_set_size(RID p_render_target, int p_width, int p_height) {
     RenderTargetData *target = render_target_get_data(p_render_target);
     ERR_FAIL_NULL(target);
-    if (p_width < 0 || p_height < 0 || p_width > 4096 || p_height > 4096) return;
+    if (p_width < 0 || p_height < 0 || p_width > 4096 || p_height > 4096) {
+        report_unsupported_render_target_effect(UNSUPPORTED_RT_DIMENSIONS,
+                "render-target dimensions outside the supported 0..4096 range");
+        return;
+    }
     if (p_width == 0 || p_height == 0) {
         if (target->pixels) memdelete_arr(target->pixels);
         if (target->depth) memdelete_arr(target->depth);
@@ -887,12 +891,17 @@ void RasterizerStorageXbox360::render_target_set_size(RID p_render_target, int p
         return;
     }
 
+    if (p_width == target->width && p_height == target->height && target->pixels && target->depth) return;
     const uint64_t pixel_count_64 = (uint64_t)p_width * (uint64_t)p_height;
     /* Color and depth surfaces are both 32-bit. Keep an individual software
      * target at or below 16 MiB before the sampled texture copy is accounted. */
     if (pixel_count_64 > (16u * 1024u * 1024u) / 8u ||
             pixel_count_64 > (uint64_t)SIZE_MAX / sizeof(uint32_t) ||
-            pixel_count_64 > (uint64_t)SIZE_MAX / sizeof(float)) return;
+            pixel_count_64 > (uint64_t)SIZE_MAX / sizeof(float)) {
+        report_unsupported_render_target_effect(UNSUPPORTED_RT_MEMORY_LIMIT,
+                "render-target allocation above the 16 MiB color/depth budget");
+        return;
+    }
     const size_t pixel_count = (size_t)pixel_count_64;
 
     uint32_t *new_pixels = memnew_arr(uint32_t, pixel_count);
@@ -900,6 +909,7 @@ void RasterizerStorageXbox360::render_target_set_size(RID p_render_target, int p
     if (!new_pixels || !new_depth) {
         if (new_pixels) memdelete_arr(new_pixels);
         if (new_depth) memdelete_arr(new_depth);
+        report_unsupported_render_target_effect(UNSUPPORTED_RT_ALLOCATION, "render-target allocation failure");
         return;
     }
     for (size_t i = 0; i < pixel_count; ++i) {
