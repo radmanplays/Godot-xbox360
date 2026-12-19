@@ -1,6 +1,6 @@
 # Xbox 360 platform port — implementation boundary
 
-This folder adds an experimental Godot 3.5.3 platform target for xsdk. It includes a restricted **CPU-based 2D software canvas renderer** and a first **CPU-based 3D mesh scene renderer**. It is not a finished production renderer and has not been built with the actual cross-toolchain in this environment.
+This folder adds an experimental Godot 3.5.3 platform target for xsdk. It includes a restricted **CPU-based 2D software canvas renderer** and a first **CPU-based 3D mesh scene renderer**. It is not a finished production renderer. The pinned PowerPC cross-build and XEX packaging now pass in GitHub Actions; runtime behavior on emulator/console remains unverified.
 
 ## Implemented in source
 
@@ -10,7 +10,8 @@ This folder adds an experimental Godot 3.5.3 platform target for xsdk. It includ
 - Correct signed trigger-axis range: -1 released and +1 fully pressed.
 - xsdk 48 kHz audio output driver with stereo/surround selection, planar float conversion and guarded teardown.
 - SCons compiler configuration for `powerpc-xsdk-elf`, static linking against `libxsdk.a`, and XEX packaging through xsdk's `elf2xex.py`.
-- Default sidecar PCK boot path (`game:\godot_xbox360.pck`) and a packaging script placing the runtime XEX and exported PCK together.
+- Bounded sidecar PCK path derivation from XAM's loaded XEX image name; the `.xex` suffix is replaced by `.pck`, matching Godot's standard PC exporter output basename.
+- Native Godot 3.5.3 `EditorExportPlatformPC`-based Xbox 360 preset, auto-discovered by SCons; it fixes the architecture to 32-bit PowerPC, disables desktop block-compression options and exports an XEX template plus sidecar PCK.
 - `RasterizerXbox360`, a restricted `RasterizerDummy`-derived platform rasterizer that initializes xsdk GPU/display ownership, renders into a 1280×720 CPU framebuffer and presents via `xsdk_texture_upload_rows` / `xsdk_present_*`.
 - `RasterizerCanvasXbox360`, which handles rectangles, lines, circles, Godot-triangulated polygons, indexed or sequential triangle arrays, triangle-strip polylines and basic textured rectangles (nearest-neighbour sampling, basic flips/regions/tiled rectangles, and per-vertex colour interpolation for supported triangle/line commands).
 - `RasterizerSceneXbox360`, wired through `Rasterizer::get_scene()`, which handles mesh instances with triangle, triangle-strip and triangle-fan surfaces; vertex positions, normals, colours and UV0; indexed and unindexed arrays; camera/model transforms; near/far clipping; perspective-correct interpolation; z-buffering; and basic solid-colour world backgrounds.
@@ -37,13 +38,13 @@ Textured rectangles are sampled from Godot image data using a CPU nearest-neighb
 
 ## Platform services still needing validation
 
-- Clean full-engine cross-build with pinned Godot 3.5.3 and the current xsdk toolchain.
+- Execute the generated XEX on Xbox 360 hardware or a compatible emulator and inspect startup/SDK logs. The full pinned Godot 3.5.3 PowerPC cross-build and XEX packaging now pass in CI.
 - Verify memory usage and allocation failures, frame pacing, image formats, texture uploads and display orientation on hardware.
-- Verify `game:` path semantics and sidecar PCK resource discovery on console.
+- Verify `game:` path semantics and loaded-image-derived sidecar PCK resource discovery on console.
 - Validate the bridged timer on hardware. The platform uses `KeQuerySystemTime` before renderer startup and the documented xsdk GPU clock afterwards, preserving the elapsed-time epoch; the XSDK clock's rate and monotonic behaviour still need target verification.
 - Mount per-user XAM save packages and map `user://` to persistent storage.
 - Validate channel layout, audio underruns, audio teardown and controller reconnect/vibration.
-- Implement the editor `EditorExportPlatform` and one-click XEX/PCK export preset.
+- Build a host Godot editor with the new exporter and validate preset creation, template selection, resource export and XEX/PCK output end to end; package and install official debug/release XEX templates.
 
 ## Build and test
 
@@ -56,4 +57,4 @@ python3 tests/test_scaffold.py
 python3 tests/test_port.py
 ```
 
-The host tests do not compile the Godot platform overlay, verify SDK ABI compatibility, create an XEX, or test a console. Do not treat a successful host test as a complete port validation.
+The host tests do not compile the Godot platform overlay, verify SDK ABI compatibility, create an XEX, or test a console. The separate PowerPC GitHub Actions workflow now compiles and packages the XEX successfully; neither CI nor host tests validate runtime behavior. Do not treat a successful build as complete port validation.

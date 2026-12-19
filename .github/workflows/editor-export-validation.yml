@@ -1,0 +1,83 @@
+name: Xbox 360 editor exporter validation
+
+on:
+  pull_request:
+    paths:
+      - "godot-port/platform/xbox360/**"
+      - "scripts/install_godot_port.sh"
+      - "scripts/patch_godot_xbox360.py"
+      - ".github/workflows/editor-export-validation.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: editor-export-validation-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  editor-exporter:
+    name: Build Godot editor with Xbox 360 exporter
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      GODOT_COMMIT: 6c814135b69d4e703956bacc2073b4b179ff5a00
+      GODOT_SOURCE: /tmp/godot-3.5.3
+      JOBS: "2"
+
+    steps:
+      - name: Check out port repository
+        uses: actions/checkout@v4
+
+      - name: Install Godot X11 editor dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes \
+            build-essential pkg-config python3 scons git \
+            libx11-dev libxcursor-dev libxinerama-dev libxrandr-dev \
+            libxrender-dev libxi-dev libxfixes-dev libxext-dev \
+            libgl1-mesa-dev libglu1-mesa-dev libasound2-dev \
+            libpulse-dev libudev-dev xvfb
+
+      - name: Fetch pinned Godot 3.5.3 source
+        run: |
+          # GitHub occasionally resets large filtered clones. Retry the complete
+          # clone-and-checkout transaction so a partial promisor clone is discarded.
+          for attempt in 1 2 3 4 5; do
+            rm -rf "$GODOT_SOURCE"
+            if git clone --filter=blob:none https://github.com/godotengine/godot.git "$GODOT_SOURCE" &&
+                git -C "$GODOT_SOURCE" checkout --detach "$GODOT_COMMIT" &&
+                test "$(git -C "$GODOT_SOURCE" rev-parse HEAD)" = "$GODOT_COMMIT"; then
+              break
+            fi
+            if [ "$attempt" -eq 5 ]; then
+              echo "Failed to fetch pinned Godot source after $attempt attempts." >&2
+              exit 1
+            fi
+            echo "Pinned Godot fetch failed; retrying in $((attempt * 10)) seconds." >&2
+            sleep "$((attempt * 10))"
+          done
+
+      - name: Install Xbox 360 platform and editor exporter
+        env:
+          GODOT_SOURCE: /tmp/godot-3.5.3
+        run: bash scripts/install_godot_port.sh
+
+      - name: Build host editor with all discovered export platforms
+        working-directory: /tmp/godot-3.5.3
+        run: |
+          scons platform=x11 tools=yes target=release_debug -j"$JOBS"
+
+      - name: Verify Xbox 360 exporter is linked into the editor
+        env:
+          GODOT_EDITOR: /tmp/godot-3.5.3/bin/godot.x11.opt.tools.64
+        run: |
+          test -x "$GODOT_EDITOR"
+          "$GODOT_EDITOR" --version
+          nm -C "$GODOT_EDITOR" | grep -F "register_xbox360_exporter()"
+
+      - name: Export a project through the Xbox 360 preset
+        env:
+          GODOT_EDITOR: /tmp/godot-3.5.3/bin/godot.x11.opt.tools.64
+        run: bash scripts/validate_editor_export.sh

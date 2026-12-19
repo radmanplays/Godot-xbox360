@@ -2,9 +2,11 @@
 #define GODOT_XBOX360_SOFTWARE_CANVAS_H
 
 #include <stdint.h>
+#include <string.h>
 #include <stddef.h>
 #include <float.h>
 #include <math.h>
+#include "texture_helpers.h"
 
 /* Small host-testable ARGB software drawing target used by the first Xbox 360
  * canvas renderer. Coordinates are screen pixels; all primitives are clipped.
@@ -30,6 +32,24 @@ struct Xbox360Point {
     Xbox360Point(float p_x, float p_y) : x(p_x), y(p_y) {}
 };
 
+/* Godot's CANVAS_RECT_CLIP_UV clamps the final UV to the source rectangle
+ * bounds, including when a flip encodes a negative source extent. */
+static inline float xbox360_clamp_uv_component(float value, float bound_a, float bound_b) {
+    const float lower = bound_a < bound_b ? bound_a : bound_b;
+    const float upper = bound_a > bound_b ? bound_a : bound_b;
+    if (!(value == value)) return lower;
+    if (value < lower) return lower;
+    if (value > upper) return upper;
+    return value;
+}
+
+static inline Xbox360Point xbox360_clamp_uv(const Xbox360Point &uv,
+        float min_u, float max_u, float min_v, float max_v) {
+    return Xbox360Point(
+            xbox360_clamp_uv_component(uv.x, min_u, max_u),
+            xbox360_clamp_uv_component(uv.y, min_v, max_v));
+}
+
 /* Godot 3.5's canvas_item_add_triangle_array stores unindexed triangles as
  * sequential groups of three vertices. Indexed commands use count as the
  * number of indices, not triangles. */
@@ -52,6 +72,64 @@ static inline bool xbox360_get_triangle_indices(const int *indices, int index_co
         r_b = (int)base + 1;
         r_c = (int)base + 2;
     }
+    return r_a >= 0 && r_b >= 0 && r_c >= 0 &&
+            r_a < vertex_count && r_b < vertex_count && r_c < vertex_count;
+}
+
+/* Godot 3.5 PrimitiveType values for triangles, triangle strips and fans.
+ * 2D CanvasItem Mesh commands currently support these filled topologies. */
+enum {
+    XBOX360_MESH_PRIMITIVE_TRIANGLES = 4,
+    XBOX360_MESH_PRIMITIVE_TRIANGLE_STRIP = 5,
+    XBOX360_MESH_PRIMITIVE_TRIANGLE_FAN = 6
+};
+
+static inline int xbox360_mesh_triangle_count(int primitive_type, int element_count) {
+    if (element_count < 0) return 0;
+    if (primitive_type == XBOX360_MESH_PRIMITIVE_TRIANGLES) return element_count / 3;
+    if (primitive_type == XBOX360_MESH_PRIMITIVE_TRIANGLE_STRIP ||
+            primitive_type == XBOX360_MESH_PRIMITIVE_TRIANGLE_FAN) {
+        return element_count >= 3 ? element_count - 2 : 0;
+    }
+    return 0;
+}
+
+static inline bool xbox360_mesh_get_triangle_indices(int primitive_type,
+        const int *indices, int index_count, int vertex_count, int triangle_index,
+        int &r_a, int &r_b, int &r_c) {
+    if (vertex_count < 3 || triangle_index < 0 || index_count < 0) return false;
+    const bool indexed = indices != 0 && index_count > 0;
+    const int element_count = indexed ? index_count : vertex_count;
+    if (triangle_index >= xbox360_mesh_triangle_count(primitive_type, element_count)) return false;
+
+    int element_a = 0;
+    int element_b = 0;
+    int element_c = 0;
+    if (primitive_type == XBOX360_MESH_PRIMITIVE_TRIANGLES) {
+        const int64_t base = (int64_t)triangle_index * 3;
+        element_a = (int)base;
+        element_b = (int)base + 1;
+        element_c = (int)base + 2;
+    } else if (primitive_type == XBOX360_MESH_PRIMITIVE_TRIANGLE_STRIP) {
+        element_a = triangle_index;
+        element_b = triangle_index + 1;
+        element_c = triangle_index + 2;
+        if ((triangle_index & 1) != 0) {
+            const int temp = element_b;
+            element_b = element_c;
+            element_c = temp;
+        }
+    } else if (primitive_type == XBOX360_MESH_PRIMITIVE_TRIANGLE_FAN) {
+        element_a = 0;
+        element_b = triangle_index + 1;
+        element_c = triangle_index + 2;
+    } else {
+        return false;
+    }
+
+    r_a = indexed ? indices[element_a] : element_a;
+    r_b = indexed ? indices[element_b] : element_b;
+    r_c = indexed ? indices[element_c] : element_c;
     return r_a >= 0 && r_b >= 0 && r_c >= 0 &&
             r_a < vertex_count && r_b < vertex_count && r_c < vertex_count;
 }
@@ -350,9 +428,12 @@ public:
     void fill_textured_triangle(const Xbox360Point &a, const Xbox360Point &b,
             const Xbox360Point &c, const Xbox360Point &uv_a, const Xbox360Point &uv_b,
             const Xbox360Point &uv_c, const uint8_t *rgba, int texture_width,
-            int texture_height, uint32_t modulate, bool repeat_uv = false) {
+            int texture_height, uint32_t modulate, bool repeat_uv = false, bool filter = false,
+            bool mirrored_repeat = false, bool clip_uv = false, float clip_min_u = 0.0f, float clip_max_u = 1.0f,
+            float clip_min_v = 0.0f, float clip_max_v = 1.0f) {
         fill_textured_triangle(a, b, c, uv_a, uv_b, uv_c, rgba, texture_width,
-                texture_height, modulate, modulate, modulate, repeat_uv);
+                texture_height, modulate, modulate, modulate, repeat_uv, filter, mirrored_repeat,
+                clip_uv, clip_min_u, clip_max_u, clip_min_v, clip_max_v);
     }
 
     void fill_textured_triangle(const Xbox360Point &input_a, const Xbox360Point &input_b,
@@ -360,7 +441,9 @@ public:
             const Xbox360Point &input_uv_b, const Xbox360Point &input_uv_c,
             const uint8_t *rgba, int texture_width, int texture_height,
             uint32_t modulate_a, uint32_t modulate_b, uint32_t modulate_c,
-            bool repeat_uv = false) {
+            bool repeat_uv = false, bool filter = false, bool mirrored_repeat = false, bool clip_uv = false,
+            float clip_min_u = 0.0f, float clip_max_u = 1.0f,
+            float clip_min_v = 0.0f, float clip_max_v = 1.0f) {
         if (!valid_clip() || !rgba || texture_width <= 0 || texture_height <= 0 ||
                 !finite_float(input_a.x) || !finite_float(input_a.y) ||
                 !finite_float(input_b.x) || !finite_float(input_b.y) ||
@@ -405,28 +488,66 @@ public:
                 float u = weight_a * uv_a.x + weight_b * uv_b.x + weight_c * uv_c.x;
                 float v = weight_a * uv_a.y + weight_b * uv_b.y + weight_c * uv_c.y;
                 if (!finite_float(u) || !finite_float(v)) continue;
-                if (repeat_uv) {
-                    u -= floorf(u);
-                    v -= floorf(v);
-                } else {
-                    if (u < 0.0f) u = 0.0f; else if (u > 1.0f) u = 1.0f;
-                    if (v < 0.0f) v = 0.0f; else if (v > 1.0f) v = 1.0f;
+                /* GLES3 applies CANVAS_RECT_CLIP_UV after interpolation in the
+                 * fragment shader. Clamp each sample, not the triangle corners. */
+                if (clip_uv) {
+                    u = xbox360_clamp_uv_component(u, clip_min_u, clip_max_u);
+                    v = xbox360_clamp_uv_component(v, clip_min_v, clip_max_v);
                 }
-                int tx = (int)(u * texture_width);
-                int ty = (int)(v * texture_height);
-                if (tx >= texture_width) tx = texture_width - 1;
-                if (ty >= texture_height) ty = texture_height - 1;
-                const uint8_t *sample = rgba + (size_t)ty * row_bytes + (size_t)tx * 4;
+                u = xbox360_texture_wrap_coordinate(u, repeat_uv, mirrored_repeat);
+                v = xbox360_texture_wrap_coordinate(v, repeat_uv, mirrored_repeat);
+                uint8_t sampled[4];
+                if (!filter) {
+                    int tx = (int)(u * texture_width);
+                    int ty = (int)(v * texture_height);
+                    if (tx >= texture_width) tx = texture_width - 1;
+                    if (ty >= texture_height) ty = texture_height - 1;
+                    const uint8_t *sample = rgba + (size_t)ty * row_bytes + (size_t)tx * 4;
+                    memcpy(sampled, sample, sizeof(sampled));
+                } else {
+                    /* Godot's TEXTURE_FLAG_FILTER uses linear sampling. The
+                     * half-texel offset matches normalized GPU texture coords. */
+                    const float tex_x = u * texture_width - 0.5f;
+                    const float tex_y = v * texture_height - 0.5f;
+                    const int raw_x0 = (int)floorf(tex_x);
+                    const int raw_y0 = (int)floorf(tex_y);
+                    const int raw_x1 = raw_x0 + 1;
+                    const int raw_y1 = raw_y0 + 1;
+                    const float fx = tex_x - (float)raw_x0;
+                    const float fy = tex_y - (float)raw_y0;
+                    int x0 = raw_x0, x1 = raw_x1, y0 = raw_y0, y1 = raw_y1;
+                    if (repeat_uv && !mirrored_repeat) {
+                        if (x0 < 0) x0 += texture_width;
+                        if (x1 >= texture_width) x1 -= texture_width;
+                        if (y0 < 0) y0 += texture_height;
+                        if (y1 >= texture_height) y1 -= texture_height;
+                    } else {
+                        if (x0 < 0) x0 = 0; else if (x0 >= texture_width) x0 = texture_width - 1;
+                        if (x1 < 0) x1 = 0; else if (x1 >= texture_width) x1 = texture_width - 1;
+                        if (y0 < 0) y0 = 0; else if (y0 >= texture_height) y0 = texture_height - 1;
+                        if (y1 < 0) y1 = 0; else if (y1 >= texture_height) y1 = texture_height - 1;
+                    }
+                    const uint8_t *s00 = rgba + (size_t)y0 * row_bytes + (size_t)x0 * 4;
+                    const uint8_t *s10 = rgba + (size_t)y0 * row_bytes + (size_t)x1 * 4;
+                    const uint8_t *s01 = rgba + (size_t)y1 * row_bytes + (size_t)x0 * 4;
+                    const uint8_t *s11 = rgba + (size_t)y1 * row_bytes + (size_t)x1 * 4;
+                    for (int channel = 0; channel < 4; ++channel) {
+                        const float top = s00[channel] * (1.0f - fx) + s10[channel] * fx;
+                        const float bottom = s01[channel] * (1.0f - fx) + s11[channel] * fx;
+                        const float value = top * (1.0f - fy) + bottom * fy;
+                        sampled[channel] = (uint8_t)(value + 0.5f);
+                    }
+                }
                 const uint32_t modulate = interpolate_argb(modulate_a, modulate_b,
                         modulate_c, weight_a, weight_b, weight_c);
                 const uint32_t ma = (modulate >> 24) & 255;
                 const uint32_t mr = (modulate >> 16) & 255;
                 const uint32_t mg = (modulate >> 8) & 255;
                 const uint32_t mb = modulate & 255;
-                const uint32_t r = ((uint32_t)sample[0] * mr + 127) / 255;
-                const uint32_t g = ((uint32_t)sample[1] * mg + 127) / 255;
-                const uint32_t bl = ((uint32_t)sample[2] * mb + 127) / 255;
-                const uint32_t al = ((uint32_t)sample[3] * ma + 127) / 255;
+                const uint32_t r = ((uint32_t)sampled[0] * mr + 127) / 255;
+                const uint32_t g = ((uint32_t)sampled[1] * mg + 127) / 255;
+                const uint32_t bl = ((uint32_t)sampled[2] * mb + 127) / 255;
+                const uint32_t al = ((uint32_t)sampled[3] * ma + 127) / 255;
                 put_pixel(x, y, (al << 24) | (r << 16) | (g << 8) | bl);
             }
         }

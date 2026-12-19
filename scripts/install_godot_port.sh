@@ -35,5 +35,6 @@ if [[ -e "$TARGET" ]]; then
   exit 2
 fi
 cp -a "$ROOT_DIR/godot-port/platform/xbox360" "$TARGET"
-echo "Installed Xbox 360 port files to: $TARGET"
+python3 "$ROOT_DIR/scripts/patch_godot_xbox360.py" "$GODOT_SOURCE"
+echo "Installed Xbox 360 port files and applied Godot 3.5.3 xsdk compatibility patches to: $GODOT_SOURCE"
 echo "Next: run scripts/build_godot_port.sh with GODOT_SOURCE set."

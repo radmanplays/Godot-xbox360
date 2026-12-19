@@ -4,6 +4,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 python3 tests/test_scaffold.py
 python3 tests/test_port.py
+python3 tests/test_export_workflow.py
 bash -n scripts/*.sh
 python3 -m py_compile godot-port/platform/xbox360/detect.py
 rm -rf godot-port/platform/xbox360/__pycache__

@@ -11,6 +11,7 @@
  * than reaching into DummyTexture/texture_owner, which are implementation
  * details and may be private in the pinned Godot 3.5.3 header. */
 class RasterizerStorageXbox360 : public RasterizerStorageDummy {
+    friend class RasterizerXbox360;
     struct LightData : public RID_Data {
         VS::LightType type;
         Color color;
@@ -36,6 +37,9 @@ class RasterizerStorageXbox360 : public RasterizerStorageDummy {
         }
     };
 
+    struct ShaderData : public RID_Data {
+        String code;
+    };
     struct MaterialParam {
         StringName name;
         Variant value;
@@ -61,18 +65,76 @@ class RasterizerStorageXbox360 : public RasterizerStorageDummy {
     };
     struct TextureRevision {
         RID texture;
+        RID render_target;
         uint32_t revision;
         TextureRevision() : revision(1) {}
+    };
+    struct RenderTargetData : public RID_Data {
+        RID texture;
+        uint32_t *pixels;
+        float *depth;
+        int width;
+        int height;
+        int position_x;
+        int position_y;
+        uint32_t flags;
+        bool used;
+        unsigned int external_texture;
+        unsigned int external_depth;
+        RenderTargetData() : pixels(NULL), depth(NULL), width(0), height(0),
+                position_x(0), position_y(0), flags(0), used(false),
+                external_texture(0), external_depth(0) {}
+    };
+    struct MultiMeshData : public RID_Data {
+        RID mesh;
+        int instance_count;
+        int visible_instances;
+        VS::MultimeshTransformFormat transform_format;
+        VS::MultimeshColorFormat color_format;
+        VS::MultimeshCustomDataFormat custom_data_format;
+        int transform_floats;
+        int color_floats;
+        int custom_floats;
+        int stride_floats;
+        PoolVector<float> data;
+        MultiMeshData() : instance_count(0), visible_instances(-1),
+                transform_format(VS::MULTIMESH_TRANSFORM_3D),
+                color_format(VS::MULTIMESH_COLOR_NONE),
+                custom_data_format(VS::MULTIMESH_CUSTOM_DATA_NONE),
+                transform_floats(12), color_floats(0), custom_floats(0),
+                stride_floats(12) {}
     };
 
     Vector<TextureRevision> texture_revisions;
     void bump_texture_revision(RID p_texture);
+    uint32_t unsupported_texture_flags_logged = 0;
+    enum UnsupportedRenderTargetEffect {
+        UNSUPPORTED_RT_MSAA = 1u << 0,
+        UNSUPPORTED_RT_FXAA = 1u << 1,
+        UNSUPPORTED_RT_DEBANDING = 1u << 2,
+        UNSUPPORTED_RT_SHARPEN = 1u << 3,
+        UNSUPPORTED_RT_DEPTH_TEXTURE = 1u << 4,
+        UNSUPPORTED_RT_EXTERNAL_TEXTURE = 1u << 5,
+        UNSUPPORTED_RT_DIMENSIONS = 1u << 6,
+        UNSUPPORTED_RT_MEMORY_LIMIT = 1u << 7,
+        UNSUPPORTED_RT_ALLOCATION = 1u << 8
+    };
+    mutable uint32_t unsupported_render_target_effects_logged = 0;
     mutable RID_Owner<LightData> light_owner;
+    mutable RID_Owner<ShaderData> shader_owner;
     mutable RID_Owner<MaterialData> material_owner;
+    mutable RID_Owner<RenderTargetData> render_target_owner;
+    mutable RID_Owner<MultiMeshData> multimesh_owner;
     Vector<SurfaceMaterialLink> surface_materials;
     Vector<MeshCustomAabb> custom_aabbs;
 
 public:
+    virtual RID shader_create();
+    virtual void shader_set_code(RID p_shader, const String &p_code);
+    virtual String shader_get_code(RID p_shader) const;
+    void report_unsupported_texture_flags(uint32_t p_flags);
+    void report_unsupported_render_target_effect(uint32_t p_flag, const char *p_name) const;
+
     virtual void texture_allocate(RID p_texture, int p_width, int p_height, int p_depth_3d,
             Image::Format p_format, VisualServer::TextureType p_type = VS::TEXTURE_TYPE_2D,
             uint32_t p_flags = VS::TEXTURE_FLAGS_DEFAULT);
@@ -83,6 +145,23 @@ public:
     virtual void texture_set_flags(RID p_texture, uint32_t p_flags);
     virtual void texture_set_proxy(RID p_proxy, RID p_base);
     uint32_t texture_get_revision(RID p_texture) const;
+    RenderTargetData *render_target_get_data(RID p_render_target);
+    const RenderTargetData *render_target_get_data(RID p_render_target) const;
+    void render_target_update_texture(RID p_render_target);
+    virtual RID render_target_create();
+    virtual void render_target_set_position(RID p_render_target, int p_x, int p_y);
+    virtual void render_target_set_size(RID p_render_target, int p_width, int p_height);
+    virtual RID render_target_get_texture(RID p_render_target) const;
+    virtual uint32_t render_target_get_depth_texture_id(RID p_render_target) const;
+    virtual void render_target_set_external_texture(RID p_render_target,
+            unsigned int p_texture_id, unsigned int p_depth_id);
+    virtual void render_target_set_flag(RID p_render_target, RenderTargetFlags p_flag, bool p_value);
+    virtual bool render_target_was_used(RID p_render_target);
+    virtual void render_target_clear_used(RID p_render_target);
+    virtual void render_target_set_msaa(RID p_render_target, VS::ViewportMSAA p_msaa);
+    virtual void render_target_set_use_fxaa(RID p_render_target, bool p_fxaa);
+    virtual void render_target_set_use_debanding(RID p_render_target, bool p_debanding);
+    virtual void render_target_set_sharpen_intensity(RID p_render_target, float p_intensity);
 
     virtual uint32_t texture_get_width(RID p_texture) const {
         Ref<Image> image = texture_get_data(p_texture, 0);
@@ -103,6 +182,7 @@ public:
     virtual RID material_create();
     virtual void material_set_shader(RID p_material, RID p_shader);
     virtual RID material_get_shader(RID p_material) const;
+    int material_get_cull_mode(RID p_material) const;
     virtual void material_set_param(RID p_material, const StringName &p_param, const Variant &p_value);
     virtual Variant material_get_param(RID p_material, const StringName &p_param) const;
     virtual Variant material_get_param_default(RID p_material, const StringName &p_param) const;
@@ -119,6 +199,31 @@ public:
     virtual AABB mesh_get_custom_aabb(RID p_mesh) const;
     virtual AABB mesh_get_aabb(RID p_mesh, RID p_skeleton) const;
     virtual VS::InstanceType get_base_type(RID p_rid) const;
+
+    /* CPU-backed MultiMesh storage. CanvasItem rendering currently consumes
+     * only 2D transforms; 3D transforms remain available to the storage API. */
+    virtual RID _multimesh_create();
+    virtual void _multimesh_allocate(RID p_multimesh, int p_instances,
+            VS::MultimeshTransformFormat p_transform_format,
+            VS::MultimeshColorFormat p_color_format,
+            VS::MultimeshCustomDataFormat p_data = VS::MULTIMESH_CUSTOM_DATA_NONE);
+    virtual int _multimesh_get_instance_count(RID p_multimesh) const;
+    virtual void _multimesh_set_mesh(RID p_multimesh, RID p_mesh);
+    virtual void _multimesh_instance_set_transform(RID p_multimesh, int p_index, const Transform &p_transform);
+    virtual void _multimesh_instance_set_transform_2d(RID p_multimesh, int p_index, const Transform2D &p_transform);
+    virtual void _multimesh_instance_set_color(RID p_multimesh, int p_index, const Color &p_color);
+    virtual void _multimesh_instance_set_custom_data(RID p_multimesh, int p_index, const Color &p_color);
+    virtual RID _multimesh_get_mesh(RID p_multimesh) const;
+    virtual Transform _multimesh_instance_get_transform(RID p_multimesh, int p_index) const;
+    virtual Transform2D _multimesh_instance_get_transform_2d(RID p_multimesh, int p_index) const;
+    virtual Color _multimesh_instance_get_color(RID p_multimesh, int p_index) const;
+    virtual Color _multimesh_instance_get_custom_data(RID p_multimesh, int p_index) const;
+    virtual void _multimesh_set_as_bulk_array(RID p_multimesh, const PoolVector<float> &p_array);
+    virtual void _multimesh_set_visible_instances(RID p_multimesh, int p_visible);
+    virtual int _multimesh_get_visible_instances(RID p_multimesh) const;
+    virtual AABB _multimesh_get_aabb(RID p_multimesh) const;
+    virtual RasterizerStorage::MMInterpolator *_multimesh_get_interpolator(RID p_multimesh) const;
+    bool multimesh_uses_2d_transform(RID p_multimesh) const;
 
     virtual RID light_create(VS::LightType p_type);
     virtual void light_set_color(RID p_light, const Color &p_color);
@@ -150,9 +255,10 @@ class RasterizerSceneXbox360 : public RasterizerSceneDummy {
         Color ambient_color;
         float background_energy;
         float ambient_energy;
+        int canvas_max_layer;
         EnvironmentData() : background(VS::ENV_BG_CLEAR_COLOR),
                 background_color(0, 0, 0, 1), ambient_color(0.2f, 0.2f, 0.2f, 1),
-                background_energy(1.0f), ambient_energy(1.0f) {}
+                background_energy(1.0f), ambient_energy(1.0f), canvas_max_layer(0) {}
     };
 
     struct LightInstanceData : public RID_Data {
@@ -170,10 +276,12 @@ class RasterizerSceneXbox360 : public RasterizerSceneDummy {
         int width;
         int height;
         bool repeat;
+        bool mirrored_repeat;
+        bool filter;
         bool has_alpha;
         PoolVector<uint8_t> rgba;
         TextureCacheEntry() : revision(0), last_used_frame(0), byte_size(0), width(0), height(0),
-                repeat(false), has_alpha(false) {}
+                repeat(false), mirrored_repeat(false), filter(false), has_alpha(false) {}
     };
 
     struct TransparentTriangle {
@@ -182,9 +290,11 @@ class RasterizerSceneXbox360 : public RasterizerSceneDummy {
         float depth;
         bool use_texture;
         bool texture_repeat;
+        bool texture_mirrored_repeat;
+        bool texture_filter;
         bool perspective_correct;
-        TransparentTriangle() : depth(0.0f), use_texture(false), texture_repeat(true),
-                perspective_correct(true) {}
+        TransparentTriangle() : depth(0.0f), use_texture(false), texture_repeat(true), texture_mirrored_repeat(false),
+                texture_filter(false), perspective_correct(true) {}
     };
 
     struct TransparentTriangleSort {
@@ -220,12 +330,45 @@ private:
     int width;
     int height;
     uint64_t cache_frame;
+    bool unsupported_material_shader_logged;
+    bool unsupported_shadows_logged;
+    bool unsupported_reflections_logged;
+    bool unsupported_sky_logged;
+    uint32_t unsupported_environment_effects_logged;
+    bool unsupported_mesh_topology_logged;
+    bool unsupported_tangent_logged;
+    bool unsupported_skinning_logged;
+    uint32_t unsupported_scene_instances_logged;
 
+    enum UnsupportedEnvironmentEffect {
+        UNSUPPORTED_ENV_FOG = 1u << 0,
+        UNSUPPORTED_ENV_GLOW = 1u << 1,
+        UNSUPPORTED_ENV_SSR = 1u << 2,
+        UNSUPPORTED_ENV_SSAO = 1u << 3,
+        UNSUPPORTED_ENV_DOF = 1u << 4,
+        UNSUPPORTED_ENV_TONEMAP = 1u << 5,
+        UNSUPPORTED_ENV_ADJUSTMENT = 1u << 6,
+        UNSUPPORTED_ENV_SKY_FOV = 1u << 7,
+        UNSUPPORTED_ENV_SKY_ORIENTATION = 1u << 8,
+        UNSUPPORTED_ENV_CAMERA_FEED = 1u << 9,
+        UNSUPPORTED_ENV_KEEP_BACKGROUND = 1u << 10,
+        UNSUPPORTED_ENV_DEBUG_DRAW = 1u << 11
+    };
+    enum UnsupportedSceneInstance {
+        UNSUPPORTED_INSTANCE_IMMEDIATE = 1u << 0,
+        UNSUPPORTED_INSTANCE_PARTICLES = 1u << 1,
+        UNSUPPORTED_INSTANCE_GI_PROBE = 1u << 2,
+        UNSUPPORTED_INSTANCE_LIGHTMAP_CAPTURE = 1u << 3
+    };
+    void report_unsupported_environment_effect(uint32_t p_flag, const char *p_name);
+    void report_unsupported_scene_instance(uint32_t p_flag, const char *p_name);
     void prune_texture_cache();
     static uint32_t pack_color(const Color &color);
     TextureCacheEntry *get_texture_cache(RID p_texture);
-    void render_mesh_instance(InstanceBase *instance, const Transform &view_transform,
-            const CameraMatrix &projection, bool perspective_correct, const Color &ambient,
+    void render_mesh_instance(InstanceBase *instance, RID mesh,
+            const Transform &object_transform, const Color &instance_color,
+            const Transform &view_transform, const CameraMatrix &projection,
+            bool perspective_correct, const Color &ambient,
             const Vector<RenderLight> &lights);
 
 public:
@@ -243,7 +386,24 @@ public:
     virtual void environment_set_bg_energy(RID p_env, float p_energy);
     virtual void environment_set_ambient_light(RID p_env, const Color &p_color,
             float p_energy = 1.0f, float p_sky_contribution = 0.0f);
+    virtual void environment_set_sky(RID p_env, RID p_sky);
+    virtual void environment_set_sky_custom_fov(RID p_env, float p_scale);
+    virtual void environment_set_sky_orientation(RID p_env, const Basis &p_orientation);
+    virtual void environment_set_canvas_max_layer(RID p_env, int p_max_layer);
+    virtual int environment_get_canvas_max_layer(RID p_env);
+    virtual void environment_set_dof_blur_near(RID p_env, bool p_enable, float p_distance, float p_transition, float p_far_amount, VS::EnvironmentDOFBlurQuality p_quality);
+    virtual void environment_set_dof_blur_far(RID p_env, bool p_enable, float p_distance, float p_transition, float p_far_amount, VS::EnvironmentDOFBlurQuality p_quality);
+    virtual void environment_set_glow(RID p_env, bool p_enable, int p_level_flags, float p_intensity, float p_strength, float p_bloom_threshold, VS::EnvironmentGlowBlendMode p_blend_mode, float p_hdr_bleed_threshold, float p_hdr_bleed_scale, float p_hdr_luminance_cap, bool p_bicubic_upscale, bool p_high_quality);
+    virtual void environment_set_fog(RID p_env, bool p_enable, float p_begin, float p_end, RID p_gradient_texture);
+    virtual void environment_set_ssr(RID p_env, bool p_enable, int p_max_steps, float p_fade_int, float p_fade_out, float p_depth_tolerance, bool p_roughness);
+    virtual void environment_set_ssao(RID p_env, bool p_enable, float p_radius, float p_intensity, float p_radius2, float p_intensity2, float p_bias, float p_light_affect, float p_ao_channel_affect, const Color &p_color, VS::EnvironmentSSAOQuality p_quality, VS::EnvironmentSSAOBlur p_blur, float p_bilateral_sharpness);
+    virtual void environment_set_tonemap(RID p_env, VS::EnvironmentToneMapper p_tone_mapper, float p_exposure, float p_white, bool p_auto_exposure, float p_min_luminance, float p_max_luminance, float p_auto_exp_speed, float p_auto_exp_scale);
+    virtual void environment_set_adjustment(RID p_env, bool p_enable, float p_brightness, float p_contrast, float p_saturation, RID p_ramp);
+    virtual void environment_set_fog(RID p_env, bool p_enable, const Color &p_color, const Color &p_sun_color, float p_sun_amount);
+    virtual void environment_set_fog_depth(RID p_env, bool p_enable, float p_depth_begin, float p_depth_end, float p_depth_curve, bool p_transmit, float p_transmit_curve);
+    virtual void environment_set_fog_height(RID p_env, bool p_enable, float p_min_height, float p_max_height, float p_height_curve);
     virtual bool is_environment(RID p_env);
+    virtual void set_debug_draw_mode(VS::ViewportDebugDraw p_debug_draw);
     virtual VS::EnvironmentBG environment_get_background(RID p_env);
     virtual void render_scene(const Transform &p_cam_transform, const CameraMatrix &p_cam_projection,
             const int p_eye, bool p_cam_ortogonal, InstanceBase **p_cull_result, int p_cull_count,
@@ -263,20 +423,35 @@ class RasterizerCanvasXbox360 : public RasterizerCanvasDummy {
         uint64_t byte_size;
         int width;
         int height;
+        bool repeat;
+        bool mirrored_repeat;
+        bool filter;
         PoolVector<uint8_t> rgba;
-        TextureCacheEntry() : revision(0), last_used_frame(0), byte_size(0), width(0), height(0) {}
+        TextureCacheEntry() : revision(0), last_used_frame(0), byte_size(0),
+                width(0), height(0), repeat(false), mirrored_repeat(false), filter(false) {}
     };
 
     Xbox360SoftwareCanvas canvas;
     Vector<TextureCacheEntry> texture_cache;
     uint64_t cache_frame;
+    uint32_t unsupported_command_mask;
+    bool unsupported_unknown_logged;
+    bool unsupported_canvas_lights_logged;
+    bool unsupported_canvas_material_logged;
+    bool unsupported_canvas_normal_map_logged;
+    bool unsupported_canvas_antialias_logged;
+    bool unsupported_canvas_skinning_logged;
     void prune_texture_cache();
     TextureCacheEntry *get_texture_cache(RID texture);
+    void draw_mesh(RID mesh, const Transform2D &transform, const Color &modulate, RID texture);
+    void draw_multimesh(RID multimesh, const Transform2D &transform, const Color &modulate, RID texture);
 
 public:
     void configure(uint32_t *pixels, int width, int height);
     void begin_frame();
-    RasterizerCanvasXbox360() : cache_frame(0) {}
+    RasterizerCanvasXbox360() : cache_frame(0), unsupported_command_mask(0), unsupported_unknown_logged(false), unsupported_canvas_lights_logged(false),
+            unsupported_canvas_material_logged(false), unsupported_canvas_normal_map_logged(false),
+            unsupported_canvas_antialias_logged(false), unsupported_canvas_skinning_logged(false) {}
     virtual void canvas_render_items(Item *p_item_list, int p_z, const Color &p_modulate, Light *p_light,
             const Transform2D &p_transform);
 };
@@ -294,9 +469,16 @@ class RasterizerXbox360 : public RasterizerDummy {
     bool gpu_open;
     bool display_open;
     bool texture_ready;
+    RID current_render_target;
+    uint32_t *current_framebuffer;
+    float *current_depthbuffer;
+    uint32_t current_width;
+    uint32_t current_height;
 
     static Rasterizer *_create_current();
     void present_frame();
+    void flush_current_render_target();
+    void configure_current_render_target();
 
 public:
     static void make_current();
@@ -316,6 +498,7 @@ public:
             float p_k1, float p_k2, const Vector2 &p_eye_center, float p_oversample);
     virtual void end_frame(bool p_swap_buffers);
     virtual void finalize();
+    virtual bool is_low_end() const { return false; }
 
     RasterizerXbox360();
     virtual ~RasterizerXbox360();
