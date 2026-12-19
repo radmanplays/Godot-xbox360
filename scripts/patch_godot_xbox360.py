@@ -199,6 +199,15 @@ else:
         "\tint remove_result;\n\tif (S_ISDIR(flags.st_mode)) {\n\t\tremove_result = ::rmdir(p_path.utf8().get_data());\n\t} else {\n\t\tremove_result = ::unlink(p_path.utf8().get_data());\n\t}\n\tif (remove_result == 0) return OK;\n#ifdef XBOX360_ENABLED\n\tif (xbox360_fatx_errno_is_path_error(errno)) return ERR_FILE_BAD_PATH;\n#endif\n\treturn FAILED;",
     )
 
+    # FATX has no symbolic links; never route read_link() to newlib's
+    # unsupported readlink() stub.
+    wrap_function(
+        dir_access,
+        "String DirAccessUnix::read_link(",
+        "Error DirAccessUnix::create_link(",
+        "\t(void)p_file;\n\treturn String();"
+    )
+
     # FATX does not implement POSIX symbolic links. Reject link creation
     # instead of relying on a host-style symlink() implementation.
     wrap_function(

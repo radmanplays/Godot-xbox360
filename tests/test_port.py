@@ -129,6 +129,7 @@ def write_mock_filesystem_sources(source):
         '\t\treturn ::unlink(p_path.utf8().get_data()) == 0 ? OK : FAILED;\n'
         '\t}\n'
         '}\n'
+        'String DirAccessUnix::read_link(String p_file) { return String(); }\n'
         'Error DirAccessUnix::create_link(String p_source, String p_target) {\n'
         '\treturn symlink(p_source.utf8().get_data(), p_target.utf8().get_data()) == 0 ? OK : FAILED;\n'
         '}\n'
@@ -537,6 +538,9 @@ class PortTests(unittest.TestCase):
             self.assertIn("return last_error;", file_access)
             self.assertIn("writing directly.", file_access)
             dir_access = (source / "drivers/unix/dir_access_unix.cpp").read_text(encoding="utf-8")
+            read_link_xbox = dir_access.split("String DirAccessUnix::read_link(", 1)[1].split("#else", 1)[0]
+            self.assertIn("return String();", read_link_xbox)
+            self.assertNotIn("readlink(", read_link_xbox)
             link_xbox = dir_access.split("Error DirAccessUnix::create_link(", 1)[1].split("#else", 1)[0]
             self.assertIn("return ERR_UNAVAILABLE;", link_xbox)
             self.assertNotIn("symlink(", link_xbox)
