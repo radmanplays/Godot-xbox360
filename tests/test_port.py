@@ -944,5 +944,12 @@ class PortTests(unittest.TestCase):
             ])
             subprocess.check_call([str(binary)])
 
+
+    def test_os_dialog_overrides_are_declared_once(self):
+        header = (PORT / "os_xbox360.h").read_text(encoding="utf-8")
+        self.assertEqual(len(re.findall(r"\\bvirtual\\s+Error\\s+dialog_show\\s*\\(", header)), 1)
+        self.assertEqual(len(re.findall(r"\\bvirtual\\s+Error\\s+dialog_input_text\\s*\\(", header)), 1)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
