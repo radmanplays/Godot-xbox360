@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Host-side static checks for the Godot/XSDK port scaffolding."""
 from pathlib import Path
+import os
 import ast
 import re
 import subprocess
@@ -586,8 +587,11 @@ NTSTATUS xsdk_audio_speakers(void) { return STATUS_SUCCESS; }
             self.assertIn("__atomic_sub_fetch(&audio.callback_active", patched)
             self.assertIn(".context = generation", patched)
             self.assertIn("xsdk_thread_sleep(1)", patched)
+            fixed_time_ns = 1_600_000_000_000_000_000
+            os.utime(audio_path, ns=(fixed_time_ns, fixed_time_ns))
             subprocess.check_call(command)
             self.assertEqual(audio_path.read_text(encoding="utf-8"), patched)
+            self.assertEqual(audio_path.stat().st_mtime_ns, fixed_time_ns)
 
     def test_audio_driver_uses_xsdk(self):
         source = (PORT / "audio_driver_xsdk.cpp").read_text(encoding="utf-8")

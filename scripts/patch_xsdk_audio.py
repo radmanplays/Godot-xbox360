@@ -128,7 +128,8 @@ def patch_xsdk_audio(root):
     audio_path = root / "src" / "audio.c"
     if not audio_path.is_file():
         raise RuntimeError("xsdk source file is missing: " + str(audio_path))
-    text = audio_path.read_text(encoding="utf-8")
+    original = audio_path.read_text(encoding="utf-8")
+    text = original
     if '#include "xsdk/thread.h"' not in text:
         raise RuntimeError("Pinned xsdk audio source lacks xsdk_thread.h sleep API")
 
@@ -160,7 +161,8 @@ def patch_xsdk_audio(root):
         "NTSTATUS xsdk_audio_speakers(", CLOSE,
         "while (__atomic_load_n(&audio.callback_active",
     )
-    audio_path.write_text(text, encoding="utf-8")
+    if text != original:
+        audio_path.write_text(text, encoding="utf-8")
 
 
 def main():

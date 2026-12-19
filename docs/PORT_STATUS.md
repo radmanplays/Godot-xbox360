@@ -30,9 +30,9 @@ The XAM content package name is constant (`godot_user_data`) and its isolation k
 
 ## Audio service status
 
-The driver feeds xsdk's fixed 48 kHz, 256-sample PCM frames in stereo or 5.1. The source converts Godot's interleaved Q31 mix into xsdk's planar six-channel order. The worker now classifies frame-ready, no-free-slot timeout, unexpected error, device-closed and shutdown outcomes; it never runs the mixer or queues a frame when no valid frame pointer was returned, and it terminates on an unexpectedly closed queue rather than spinning. Timeout/error diagnostics exclude shutdown. The worker is joined before the xsdk client is closed or its sample buffer is released, so the frame storage remains valid for the duration of a feed operation.
+The driver feeds xsdk's fixed 48 kHz, 256-sample PCM frames in stereo or 5.1. The source converts Godot's interleaved Q31 mix into xsdk's planar six-channel order. The worker now classifies frame-ready, no-free-slot timeout, unexpected error, device-closed and shutdown outcomes; it never runs the mixer or queues a frame when no valid frame pointer was returned, and it terminates on an unexpectedly closed queue rather than spinning. Timeout/error diagnostics exclude shutdown. Shutdown sets the worker exit flag, closes the xsdk client to wake a blocked frame wait, and joins the worker before freeing its sample buffer. A worker already mixing a frame checks the exit flag before conversion and queue submission. The pinned-xsdk build patch adds a registration generation token to reject late callbacks after close/reopen and drains callbacks already in flight before close returns; the persistent xsdk ring is not freed at close.
 
-Host tests cover Q31/channel mapping and wait-state classification. They do not execute the xsdk render callback or prove runtime underrun/restart behavior; a complete host-side AudioServer lifecycle fixture remains open.
+Host tests cover Q31/channel mapping, wait-state classification, and source transformation/idempotence of the pinned-xsdk callback-generation/drain patch. They do not compile the patched PowerPC xsdk runtime on the host, execute the render callback, or prove runtime underrun/restart behavior; a complete host-side AudioServer lifecycle fixture remains open.
 
 ## Renderer feature slice
 
@@ -120,7 +120,7 @@ The Godot mbedTLS module is enabled in the platform detector. Its entropy source
 2. Complete filesystem path/directory semantics against xsdk's POSIX/FATX capabilities.
 3. Re-enable the compatible Godot POSIX network sources, add required-symbol link probes and explicitly scope out IPv6/System Link gaps.
 4. Finalize stick dead-zone/trigger normalization policy and add host state-transition tests; four-controller polling, disconnect cleanup and XAM vibration mapping are now implemented in source.
-5. Extend audio channel fixtures and recovery policy; audio reinitialization cleanup, queue/underrun statistics and worker-before-device shutdown are now implemented in source.
+5. Extend audio channel fixtures and recovery policy; audio reinitialization cleanup, queue/underrun statistics, close-wakes-worker shutdown and callback-generation/drain protection are implemented in source.
 6. Add independent Viewport/render-target storage and ViewportTexture support, including resize and clear/update modes.
 7. Complete common CanvasItem command/material/filter/font behavior and add host reference-image fixtures.
 8. Expand 3D geometry/material/transparency support, then environment/shadow/probe effects; design the Xenos GPU backend and shader/resource lifecycle.
