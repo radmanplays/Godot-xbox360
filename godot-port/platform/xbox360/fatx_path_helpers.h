@@ -2,6 +2,7 @@
 #define GODOT_XBOX360_FATX_PATH_HELPERS_H
 #include <stdbool.h>
 #include <stddef.h>
+#include <errno.h>
 
 /* FATX accepts filename components up to 42 characters. xsdk passes ANSI
  * path bytes to the kernel; UTF-8 bytes outside ASCII are rejected below. */
@@ -9,6 +10,10 @@ enum {
     XBOX360_FATX_MAX_COMPONENT_BYTES = 42,
     XBOX360_FATX_BACKUP_SUFFIX_BYTES = 4
 };
+/* xsdk's FATX resolver reports these errno values for invalid path components. */
+static inline bool xbox360_fatx_errno_is_path_error(int p_error) {
+    return p_error == ENAMETOOLONG || p_error == EILSEQ;
+}
 static inline size_t xbox360_fatx_component_length(const char *p_path) {
     if (!p_path) return 0;
     const char *component = p_path;

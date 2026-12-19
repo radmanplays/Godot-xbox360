@@ -81,6 +81,34 @@ def write_mock_filesystem_sources(source):
         encoding="utf-8",
     )
     (source / "drivers/unix/dir_access_unix.cpp").write_text(
+        '#include "dir_access_unix.h"\n'
+        'Error DirAccessUnix::make_dir(String p_dir) {\n'
+        '\tbool success = (mkdir(p_dir.utf8().get_data(), 0777) == 0);\n'
+        '\tint err = errno;\n\n'
+        '\tif (success) { return OK; }\n'
+        '\tif (err == EEXIST) { return ERR_ALREADY_EXISTS; }\n'
+        '\treturn ERR_CANT_CREATE;\n'
+        '}\n'
+        'Error DirAccessUnix::change_dir(String p_dir) {\n'
+        '\tbool worked = (chdir(try_dir.utf8().get_data()) == 0); // we can only give this utf8\n'
+        '\tif (!worked) {\n'
+        '\t\treturn ERR_INVALID_PARAMETER;\n'
+        '\t}\n'
+        '}\n'
+        'Error DirAccessUnix::rename(String p_path, String p_new_path) {\n'
+        '\treturn ::rename(p_path.utf8().get_data(), p_new_path.utf8().get_data()) == 0 ? OK : FAILED;\n'
+        '}\n'
+        'Error DirAccessUnix::remove(String p_path) {\n'
+        '\tstruct stat flags;\n'
+        '\tif ((stat(p_path.utf8().get_data(), &flags) != 0)) {\n'
+        '\t\treturn FAILED;\n'
+        '\t}\n'
+        '\tif (S_ISDIR(flags.st_mode)) {\n'
+        '\t\treturn ::rmdir(p_path.utf8().get_data()) == 0 ? OK : FAILED;\n'
+        '\t} else {\n'
+        '\t\treturn ::unlink(p_path.utf8().get_data()) == 0 ? OK : FAILED;\n'
+        '\t}\n'
+        '}\n'
         'Error DirAccessUnix::create_link(String p_source, String p_target) {\n'
         '\treturn symlink(p_source.utf8().get_data(), p_target.utf8().get_data()) == 0 ? OK : FAILED;\n'
         '}\n'
@@ -374,11 +402,16 @@ class PortTests(unittest.TestCase):
             self.assertIn('#include "platform/xbox360/fatx_path_helpers.h"', file_access)
             self.assertIn("xbox360_fatx_backup_path_fits(path.utf8().get_data())", file_access)
             self.assertIn("xbox360_fatx_path_supported(path.utf8().get_data())", file_access)
+            self.assertIn("last_error = ERR_FILE_BAD_PATH;", file_access)
+            self.assertIn("return last_error;", file_access)
             self.assertIn("writing directly.", file_access)
             dir_access = (source / "drivers/unix/dir_access_unix.cpp").read_text(encoding="utf-8")
             link_xbox = dir_access.split("Error DirAccessUnix::create_link(", 1)[1].split("#else", 1)[0]
             self.assertIn("return ERR_UNAVAILABLE;", link_xbox)
             self.assertNotIn("symlink(", link_xbox)
+            self.assertIn("xbox360_fatx_errno_is_path_error(err)", dir_access)
+            self.assertIn("xbox360_fatx_errno_is_path_error(errno)", dir_access)
+            self.assertIn("return ERR_FILE_BAD_PATH;", dir_access)
             self.assertIn("#ifdef XBOX360_ENABLED\n\t(void)p_source;", link_xbox)
             self.assertNotIn("\\t(void)p_source;", link_xbox)
             self.assertIn('#include "file_access_unix.h"\n#ifdef XBOX360_ENABLED', file_access)

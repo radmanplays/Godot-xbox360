@@ -166,6 +166,39 @@ else:
 
 
 
+    replace_once(
+        dir_access,
+        '#include "dir_access_unix.h"',
+        '#include "dir_access_unix.h"\n#ifdef XBOX360_ENABLED\n#include "platform/xbox360/fatx_path_helpers.h"\n#endif',
+    )
+
+
+    replace_once(
+        dir_access,
+        "\tint err = errno;\n\n\tif (success)",
+        "\tint err = errno;\n#ifdef XBOX360_ENABLED\n\tif (xbox360_fatx_errno_is_path_error(err)) return ERR_FILE_BAD_PATH;\n#endif\n\n\tif (success)",
+    )
+    replace_once(
+        dir_access,
+        "\tif (!worked) {\n\t\treturn ERR_INVALID_PARAMETER;\n\t}",
+        "\tif (!worked) {\n#ifdef XBOX360_ENABLED\n\t\tif (xbox360_fatx_errno_is_path_error(errno)) return ERR_FILE_BAD_PATH;\n#endif\n\t\treturn ERR_INVALID_PARAMETER;\n\t}",
+    )
+    replace_once(
+        dir_access,
+        "\treturn ::rename(p_path.utf8().get_data(), p_new_path.utf8().get_data()) == 0 ? OK : FAILED;",
+        "\tconst int rename_result = ::rename(p_path.utf8().get_data(), p_new_path.utf8().get_data());\n\tif (rename_result == 0) return OK;\n#ifdef XBOX360_ENABLED\n\tif (xbox360_fatx_errno_is_path_error(errno)) return ERR_FILE_BAD_PATH;\n#endif\n\treturn FAILED;",
+    )
+    replace_once(
+        dir_access,
+        "\tif ((stat(p_path.utf8().get_data(), &flags) != 0)) {\n\t\treturn FAILED;\n\t}",
+        "\tif ((stat(p_path.utf8().get_data(), &flags) != 0)) {\n#ifdef XBOX360_ENABLED\n\t\tif (xbox360_fatx_errno_is_path_error(errno)) return ERR_FILE_BAD_PATH;\n#endif\n\t\treturn FAILED;\n\t}",
+    )
+    replace_once(
+        dir_access,
+        "\tif (S_ISDIR(flags.st_mode)) {\n\t\treturn ::rmdir(p_path.utf8().get_data()) == 0 ? OK : FAILED;\n\t} else {\n\t\treturn ::unlink(p_path.utf8().get_data()) == 0 ? OK : FAILED;\n\t}",
+        "\tint remove_result;\n\tif (S_ISDIR(flags.st_mode)) {\n\t\tremove_result = ::rmdir(p_path.utf8().get_data());\n\t} else {\n\t\tremove_result = ::unlink(p_path.utf8().get_data());\n\t}\n\tif (remove_result == 0) return OK;\n#ifdef XBOX360_ENABLED\n\tif (xbox360_fatx_errno_is_path_error(errno)) return ERR_FILE_BAD_PATH;\n#endif\n\treturn FAILED;",
+    )
+
     # FATX does not implement POSIX symbolic links. Reject link creation
     # instead of relying on a host-style symlink() implementation.
     wrap_function(
@@ -245,7 +278,7 @@ else:
     replace_once(
         file_access,
         "\tpath = fix_path(p_path);\n",
-        "\tpath = fix_path(p_path);\n#ifdef XBOX360_ENABLED\n\tif (!xbox360_fatx_path_supported(path.utf8().get_data())) return ERR_FILE_BAD_PATH;\n#endif\n"
+        "\tpath = fix_path(p_path);\n#ifdef XBOX360_ENABLED\n\tif (!xbox360_fatx_path_supported(path.utf8().get_data())) {\n\t\tlast_error = ERR_FILE_BAD_PATH;\n\t\treturn last_error;\n\t}\n#endif\n"
     )
     replace_once(
         file_access,

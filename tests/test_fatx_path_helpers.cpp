@@ -30,5 +30,10 @@ int main() {
     assert(!xbox360_fatx_backup_path_fits(backup_39.c_str()));
     assert(!xbox360_fatx_backup_path_fits(backup_42.c_str()));
     assert(!xbox360_fatx_backup_path_fits(nullptr));
+    assert(xbox360_fatx_errno_is_path_error(ENAMETOOLONG));
+    assert(xbox360_fatx_errno_is_path_error(EILSEQ));
+    assert(!xbox360_fatx_errno_is_path_error(ENOENT));
+    assert(!xbox360_fatx_errno_is_path_error(EBUSY));
+    assert(!xbox360_fatx_errno_is_path_error(EINVAL));
     return 0;
 }

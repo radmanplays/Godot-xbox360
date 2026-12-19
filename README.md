@@ -32,7 +32,7 @@ This measures only the standalone CPU triangle rasterizer; it does not exercise 
 
 ## Filesystem and directory browsing
 
-The Xbox directory browser enumerates mounted xsdk roots (`game:/`, `cache:/`, `save:/`, HDD, USB, DVD and memory unit) using `stat()` rather than exposing Unix `/` and `$HOME`. Absent media and an unmounted save are omitted; `game:/` remains the fallback. FATX still differs from a full POSIX filesystem: it has no symlinks, a 42-byte component limit, restricted permissions and 2-second timestamp granularity. The build-patched XSDK path resolver rejects overlong components and non-ASCII bytes because its kernel path interface is ANSI_STRING, not UTF-8; use ASCII filenames.
+The Xbox directory browser enumerates mounted xsdk roots (`game:/`, `cache:/`, `save:/`, HDD, USB, DVD and memory unit) using `stat()` rather than exposing Unix `/` and `$HOME`. Absent media and an unmounted save are omitted; `game:/` remains the fallback. FATX still differs from a full POSIX filesystem: it has no symlinks, a 42-byte component limit, restricted permissions and 2-second timestamp granularity. The build-patched XSDK path resolver rejects overlong components and non-ASCII bytes because its kernel path interface is ANSI_STRING, not UTF-8; Godot's patched FileAccess/DirAccess APIs report these path-boundary failures as `ERR_FILE_BAD_PATH`, and FileAccess keeps `get_error()` consistent with the open result. Use ASCII filenames.
 
 ## User data storage
 
