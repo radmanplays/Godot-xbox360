@@ -100,6 +100,11 @@ def write_mock_filesystem_sources(source):
     )
     (source / "drivers/unix/dir_access_unix.cpp").write_text(
         '#include "dir_access_unix.h"\n'
+        'String DirAccessUnix::get_next() {\n'
+        '\tdirent *entry = readdir(dir_stream);\n'
+        '\tif (entry == nullptr) { list_dir_end(); return ""; }\n'
+        '\treturn fix_unicode_name(entry->d_name);\n'
+        '}\n'
         'Error DirAccessUnix::make_dir(String p_dir) {\n'
         '\tbool success = (mkdir(p_dir.utf8().get_data(), 0777) == 0);\n'
         '\tint err = errno;\n\n'
@@ -544,6 +549,9 @@ class PortTests(unittest.TestCase):
             link_xbox = dir_access.split("Error DirAccessUnix::create_link(", 1)[1].split("#else", 1)[0]
             self.assertIn("return ERR_UNAVAILABLE;", link_xbox)
             self.assertNotIn("symlink(", link_xbox)
+            self.assertIn("xbox360_fatx_component_supported(entry->d_name)", dir_access)
+            self.assertIn("skipped a directory entry outside the supported FATX ANSI filename subset", dir_access)
+            self.assertIn("if (entry == nullptr)", dir_access)
             self.assertIn("xbox360_fatx_errno_is_path_error(err)", dir_access)
             mkdir_block = dir_access.split("Error DirAccessUnix::make_dir", 1)[1].split("Error DirAccessUnix::change_dir", 1)[0]
             self.assertLess(mkdir_block.index("if (success)"), mkdir_block.index("xbox360_fatx_errno_is_path_error(err)"))

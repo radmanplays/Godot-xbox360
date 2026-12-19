@@ -208,6 +208,27 @@ else:
         "\t(void)p_file;\n\treturn String();"
     )
 
+    # xsdk returns ANSI directory names; do not mis-decode non-ASCII or
+    # impossible FATX components as UTF-8 Godot strings.
+    replace_once(
+        dir_access,
+        "\tdirent *entry = readdir(dir_stream);",
+        """#ifdef XBOX360_ENABLED
+\tdirent *entry = nullptr;
+\tfor (;;) {
+\t\tentry = readdir(dir_stream);
+\t\tif (entry == nullptr) {
+\t\t\tlist_dir_end();
+\t\t\treturn "";
+\t\t}
+\t\tif (xbox360_fatx_component_supported(entry->d_name)) break;
+\t\tprint_verbose("Xbox 360: skipped a directory entry outside the supported FATX ANSI filename subset.");
+\t}
+#else
+\tdirent *entry = readdir(dir_stream);
+#endif""",
+    )
+
     # FATX does not implement POSIX symbolic links. Reject link creation
     # instead of relying on a host-style symlink() implementation.
     wrap_function(

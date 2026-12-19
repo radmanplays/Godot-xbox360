@@ -41,6 +41,20 @@ static inline bool xbox360_fatx_path_supported(const char *p_path) {
     }
     return true;
 }
+/* A readdir() name is one component, not a path. Reject names that
+ * Godot would otherwise decode as UTF-8 even though xsdk's kernel path API
+ * accepts only the ASCII subset used by this port. */
+static inline bool xbox360_fatx_component_supported(const char *p_component) {
+    if (!p_component || !p_component[0]) return false;
+    size_t length = 0;
+    for (const unsigned char *cursor = (const unsigned char *)p_component; *cursor; ++cursor) {
+        const unsigned char value = *cursor;
+        if (value < 0x20 || value > 0x7E || value == '/' || value == '\\') return false;
+        ++length;
+        if (length > XBOX360_FATX_MAX_COMPONENT_BYTES) return false;
+    }
+    return true;
+}
 static inline bool xbox360_fatx_component_fits(const char *p_path) {
     const size_t length = xbox360_fatx_component_length(p_path);
     return length > 0 && length <= XBOX360_FATX_MAX_COMPONENT_BYTES;
