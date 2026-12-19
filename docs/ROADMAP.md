@@ -69,6 +69,7 @@ Status is based on the source currently in this branch. A checked item means the
 - [ ] Add particle rendering, MultiMesh physics interpolation, mipmap selection, anisotropic filtering and sRGB-to-linear conversion. CanvasItemMaterial blend-mode dispatch (mix/add/sub/mul/premultiplied-alpha/disabled) is implemented in the CPU path; shader pixel programs and custom material parameters remain unsupported.
 - [x] Explicitly dispatch all 12 pinned Godot 3.5.3 CanvasItem command types; report unsupported particles and unknown future enum values once rather than silently ignoring them.
 - [ ] Implement CanvasItem shader execution and particle rendering. CanvasItemMaterial blend-mode metadata is dispatched; custom shader pixels/parameters, Canvas lights, normal maps, antialiasing and polygon skinning remain unsupported and are reported.
+- [x] Support BitmapFont/DynamicFont glyph atlases through the textured CanvasItem rectangle path, including grayscale-alpha atlas conversion to RGBA8; add alpha/modulation pixel coverage. Full Control/theme parity remains open.
 - [x] Add independent software Viewport color/depth storage, target switching, resize, clear/update support, backing ViewportTextures, transparent/vertical-flip flags, screen compositing and sampled-use tracking.
 - [ ] Complete external XR surfaces, depth texture export, full render-target flag behavior and MSAA/FXAA.
 - [ ] Expand font, text, clipping and transform behavior to cover the common Godot 3.5 UI/control use cases.

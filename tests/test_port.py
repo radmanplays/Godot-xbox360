@@ -1935,6 +1935,16 @@ int xsdk_path_resolve(int dir_fd, const char *path, char resolved[XSDK_PATH_BYTE
         self.assertIn("return ERR_UNAVAILABLE;", native_video)
         self.assertIn("bool OS_Xbox360::native_video_is_playing() const { return false; }", native_video)
 
+    def test_font_glyphs_use_the_implemented_textured_region_path(self):
+        renderer = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
+        self.assertIn("case Command::TYPE_RECT:", renderer)
+        self.assertIn("draw_textured_quad(canvas, item_transform, rect->rect, rect->source", renderer)
+        self.assertIn("get_texture_cache(rect->texture)", renderer)
+        self.assertIn("image->convert(Image::FORMAT_RGBA8)", renderer)
+        software_tests = (ROOT / "tests/test_software_canvas.cpp").read_text(encoding="utf-8")
+        self.assertIn("glyph_texel", software_tests)
+        self.assertIn("0xFF406080u", software_tests)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

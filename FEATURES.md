@@ -29,7 +29,8 @@ Status meanings:
 | 2D | CPU primitives, triangles, textured commands, nine-patches and 2D mesh/MultiMesh | IMPLEMENTED | rasterizer_xbox360.cpp, software_canvas.h and helpers; host fixtures |
 | 2D | CanvasItemMaterial mix/add/sub/mul/premultiplied-alpha/disabled modes | IMPLEMENTED | Material render-mode parser and software compositor; host fixtures added, execution pending |
 | 2D | CanvasItem shader execution, custom params, Canvas lights, particles, normal maps and screen-copy effects | BLOCKED | Not implemented by CPU renderer; unsupported use is diagnosed |
-| 2D | Font and full Control/UI compatibility | NOT STARTED | Needs glyph atlas path and representative UI scenes |
+| 2D | BitmapFont/DynamicFont glyph atlas rendering | IMPLEMENTED | Pinned Godot draws glyphs with canvas_item_add_texture_rect_region; Xbox TYPE_RECT caches/decompresses/converts texture data to RGBA8 and rasterizes textured quads; alpha glyph fixture added, execution pending |
+| 2D | Full Control/UI theme, control and interaction parity | IN PROGRESS | Basic fill/texture/glyph/clip commands exist; many control-specific effects, shader materials, antialiasing and console interaction paths still need fixtures and validation |
 | Viewports | Independent software color/depth targets and ViewportTexture publication | IMPLEMENTED | RasterizerStorageXbox360 render-target path; golden-scene and resize stress tests remain |
 | Viewports | External XR, depth texture export, MSAA/FXAA and advanced target flags | BLOCKED | Unsupported flags are diagnosed; no matching Xenos/GLES backend |
 | 3D | CPU triangle topology, clipping, depth, camera transforms and perspective interpolation | IMPLEMENTED | software_3d.h and rasterizer; host helper/pixel fixture coverage |

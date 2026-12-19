@@ -42,6 +42,9 @@ Host tests cover Q31/channel mapping and wait-state classification. The pinned-x
 
 ## Renderer feature slice
 
+The pinned Godot BitmapFont and DynamicFont draw path submits each glyph through `canvas_item_add_texture_rect_region()`. The Xbox CanvasItem renderer handles the resulting `TYPE_RECT` command, decompresses/copies the texture resource safely, converts grayscale-alpha (`LA8`) or other source formats to RGBA8 and samples the atlas through the software textured-quad path. A half-alpha glyph fixture checks texture alpha and modulation in the software canvas. This establishes the glyph-atlas rendering path; it does not establish full Control/theme parity, font fallback/layout correctness or console-quality text performance.
+
+
 ### CanvasItem blend-mode dispatch
 
 The CPU CanvasItem renderer resolves the effective material owner and parses the shader render-mode statement only for canvas_item shaders. It dispatches the six pinned Godot blend choices: mix, add, subtract, multiply, premultiplied alpha and disabled. The software canvas applies each mode to its current color buffer. Transparent render targets carry their transparency flag into the blend path; disabled blending on an opaque target falls back to mix, matching the pinned GLES3 state selection. Unknown shader types and absent/unknown render-mode tokens default to mix. Host fixtures cover parser token boundaries/comments and pixel results for the modes and transparent-target alpha behavior.

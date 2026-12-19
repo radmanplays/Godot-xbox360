@@ -34,7 +34,8 @@ Persistent execution ledger for docs/ROADMAP.md. Update it when implementation o
 | CanvasItemMaterial blend-mode dispatch | IMPLEMENTED | Six blend tokens and CPU equations; parser/pixel cases in commit 9ee79be |
 | CanvasItem shader programs, custom params, Canvas lights and particles | BLOCKED | Requires shader/light/particle architecture; current path reports unsupported |
 | Independent software Viewport color/depth targets | IMPLEMENTED | Viewport helpers and rasterizer; golden-scene fixtures remain |
-| Font/text and full Control/UI semantics | NOT STARTED | Add glyph atlas pipeline and representative UI scenes |
+| BitmapFont/DynamicFont glyph atlas path | IMPLEMENTED | Pinned DynamicFont/BitmapFont emit textured-rect regions; Xbox TYPE_RECT texture cache converts source images to RGBA8; alpha/modulation pixel fixture added |
+| Full Control/UI theme, control and interaction semantics | IN PROGRESS | Basic geometry, texture, glyph and clipping paths exist; broader UI scene fixtures and unsupported effect coverage remain |
 | Golden-image fixtures, complete target flags and Xenos acceleration | NOT STARTED | Add deterministic fixtures; prototype GPU backend separately |
 
 ## Stage 3 — 3D rendering

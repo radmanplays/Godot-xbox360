@@ -165,6 +165,17 @@ int main() {
             Xbox360Point(0, 0), Xbox360Point(1, 0), Xbox360Point(0, 1), texture, 1, 1, 0xFFFFFFFFu);
     assert(pixel_at(pixels, 8, 1, 1) == 0xFFFF0000u);
 
+    /* Godot DynamicFont/BitmapFont glyph atlases are grayscale-alpha
+     * textures rendered through the same textured-region path. This
+     * fixture models an RGBA8-converted LA8 glyph and its colour modulation. */
+    const uint8_t glyph_texel[4] = { 255, 255, 255, 128 };
+    canvas.clear(0xFF000000u);
+    canvas.fill_textured_triangle(
+            Xbox360Point(1, 1), Xbox360Point(6, 1), Xbox360Point(1, 6),
+            Xbox360Point(0, 0), Xbox360Point(1, 0), Xbox360Point(0, 1),
+            glyph_texel, 1, 1, 0xFF80C0FFu);
+    assert(pixel_at(pixels, 8, 2, 2) == 0xFF406080u);
+
     /* CANVAS_RECT_CLIP_UV clamps the interpolated fragment UV. Clamping
      * vertices first would produce texel 3 (blue); per-fragment clamp at
      * u=0.25 selects texel 2 (green). */
