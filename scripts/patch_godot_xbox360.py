@@ -491,8 +491,7 @@ else:
         "\tERR_FAIL_COND(!is_open());\n"
         "\t(void)p_enabled;\n"
         "\tstatic bool warned = false;\n"
-        "\tif (!warned) {\n"
-        "\t\twarned = true;\n"
+        "\tif (!__atomic_exchange_n(&warned, true, __ATOMIC_RELAXED)) {\n"
         "\t\tprint_verbose(\"SO_REUSEPORT is unsupported on Xbox 360; request ignored.\");\n"
         "\t}"
     )
