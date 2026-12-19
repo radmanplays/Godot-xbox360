@@ -248,7 +248,7 @@ else:
     wrap_function(
         mbedtls_net_sockets,
         "int mbedtls_net_poll(",
-        "/*\\n * Portable usleep helper",
+        "/*\n * Portable usleep helper",
         "\tint fd = ctx->fd;\n"
         "\tif (fd < 0) return MBEDTLS_ERR_NET_INVALID_CONTEXT;\n"
         "\tif (rw & ~(MBEDTLS_NET_POLL_READ | MBEDTLS_NET_POLL_WRITE)) return MBEDTLS_ERR_NET_BAD_INPUT_DATA;\n"
@@ -271,7 +271,7 @@ else:
     wrap_function(
         mbedtls_net_sockets,
         "int mbedtls_net_recv_timeout(",
-        "/*\\n * Write at most 'len' characters",
+        "/*\n * Write at most 'len' characters",
         "\tint fd = ((mbedtls_net_context *)ctx)->fd;\n"
         "\tif (fd < 0) return MBEDTLS_ERR_NET_INVALID_CONTEXT;\n"
         "\tstruct pollfd descriptor;\n"
