@@ -35,6 +35,7 @@ Error AudioDriverXsdk::init() {
     finish();
     active.clear();
     exit_thread.clear();
+    worker_failed.clear();
     audio_opened = false;
     thread_started = false;
     frame_timeout_count = 0;
@@ -93,6 +94,8 @@ void AudioDriverXsdk::thread_func(void *p_userdata) {
                  * not already shutting down; never spin on a closed queue. */
                 if (!driver->exit_thread.is_set() && status == STATUS_INVALID_HANDLE) {
                     ++driver->frame_error_count;
+                    driver->worker_failed.set();
+                    driver->active.clear();
                     xsdk_log_write("godot audio: xsdk frame queue closed unexpectedly");
                 }
                 return;
@@ -103,6 +106,8 @@ void AudioDriverXsdk::thread_func(void *p_userdata) {
                 continue;
             case XBOX360_AUDIO_FRAME_ERROR:
                 ++driver->frame_error_count;
+                driver->worker_failed.set();
+                driver->active.clear();
                 xsdk_log_write("godot audio: xsdk frame wait failed: 0x%08X", (unsigned)status);
                 return;
             case XBOX360_AUDIO_FRAME_READY:
@@ -124,7 +129,7 @@ void AudioDriverXsdk::thread_func(void *p_userdata) {
 }
 
 void AudioDriverXsdk::start() {
-    if (audio_opened && thread_started) active.set();
+    if (audio_opened && thread_started && !worker_failed.is_set()) active.set();
 }
 
 int AudioDriverXsdk::get_mix_rate() const { return XSDK_AUDIO_RATE_HZ; }

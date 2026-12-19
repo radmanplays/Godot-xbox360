@@ -15,6 +15,7 @@ class AudioDriverXsdk : public AudioDriver {
     SpeakerMode speaker_mode;
     SafeFlag active;
     SafeFlag exit_thread;
+    SafeFlag worker_failed;
     bool audio_opened;
     bool thread_started;
     /* Written only by the feeder thread; read after its join in finish(). */

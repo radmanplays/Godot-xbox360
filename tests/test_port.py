@@ -1086,7 +1086,10 @@ NTSTATUS xsdk_audio_speakers(void) { return STATUS_SUCCESS; }
         self.assertIn("xsdk_audio_queue_frame();", source)
         error_case = source[source.index("case XBOX360_AUDIO_FRAME_ERROR:"):source.index("case XBOX360_AUDIO_FRAME_READY:")]
         self.assertIn("xsdk frame wait failed", error_case)
+        self.assertIn("worker_failed.set()", error_case)
+        self.assertIn("active.clear()", error_case)
         self.assertIn("return;", error_case)
+        self.assertIn("!worker_failed.is_set()", source)
         finish = source[source.index("void AudioDriverXsdk::finish()"):]
         self.assertLess(finish.index("xsdk_audio_close()"), finish.index("thread.wait_to_finish()"))
         self.assertIn("xsdk_audio_close failed", finish)
