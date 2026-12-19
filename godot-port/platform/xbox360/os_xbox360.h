@@ -11,6 +11,7 @@
 
 #include "drivers/unix/os_unix.h"
 #include "core/os/mutex.h"
+#include "core/object.h"
 #include "main/input_default.h"
 #include "servers/visual_server.h"
 #include "xsdk/xam.h"
@@ -47,6 +48,8 @@ class OS_Xbox360 : public OS_Unix {
     void send_axis(int p_device, int p_axis, float p_value);
     void release_controller_state(int p_device);
     void update_controller_vibration(int p_device);
+    void poll_xam_dialog();
+    void clear_xam_dialog();
 
 protected:
     virtual void initialize_core();

@@ -29,11 +29,55 @@
 #include "user_data_path.h"
 #include "save_lifecycle_helpers.h"
 #include "timer_helpers.h"
+#include "xam_dialog_helpers.h"
 #include "locale_helpers.h"
 #include "core/os/input_event.h"
 
 static const uint64_t WINDOWS_TO_UNIX_EPOCH_100NS = 116444736000000000ULL;
 static AudioDriverXsdk xbox360_audio_driver;
+
+static Vector<uint16_t> xbox360_string_to_utf16(const String &p_text) {
+    const size_t character_count = (size_t)p_text.length();
+    const size_t encoded_length = xbox360_utf16_encoded_length(p_text.c_str(), character_count);
+    Vector<uint16_t> result;
+    result.resize((int)encoded_length + 1);
+    size_t written = 0;
+    if (!xbox360_utf16_encode(p_text.c_str(), character_count,
+            result.ptrw(), encoded_length + 1, &written)) {
+        result.ptrw()[0] = 0;
+        return result;
+    }
+    result.ptrw()[written] = 0;
+    return result;
+}
+
+static String xbox360_string_from_utf16(const Vector<uint16_t> &p_text) {
+    String result;
+    const uint16_t *text = p_text.ptr();
+    size_t length = 0;
+    while (length < (size_t)p_text.size() && text[length] != 0) ++length;
+    size_t index = 0;
+    while (index < length) {
+        result += (CharType)xbox360_utf16_decode_next(text, length, &index);
+    }
+    return result;
+}
+
+static uint32_t xbox360_dialog_user_index() {
+    uint32_t user_index = XSDK_XAM_USER_NONE;
+    char gamertag[XSDK_XAM_GAMERTAG_BYTES];
+    const uint32_t status = xsdk_xam_signed_in_user(&user_index, gamertag);
+    if (status != ERROR_SUCCESS && status != ERROR_NO_SUCH_USER) {
+        xsdk_log_write("godot: could not query signed-in user for XAM dialog (0x%08X)", status);
+        return XSDK_XAM_USER_NONE;
+    }
+    return user_index;
+}
+
+enum {
+    XBOX360_XAM_MESSAGE_BOX_MAX_BUTTONS = 4,
+    XBOX360_XAM_KEYBOARD_TEXT_CHARS = 1024,
+};
 
 static int32_t get_console_bias_west_minutes(bool *r_is_daylight = nullptr) {
     TIME_ZONE_INFORMATION info;
@@ -106,7 +150,13 @@ OS_Xbox360::OS_Xbox360() {
     gpu_ticks_start = 0;
     gpu_ticks_offset_usec = 0;
     gpu_ticks_last_usec = 0;
-
+    memset(&xam_dialog_overlapped, 0, sizeof(xam_dialog_overlapped));
+    xam_dialog_active = false;
+    xam_dialog_is_keyboard = false;
+    xam_dialog_has_callback = false;
+    xam_dialog_pressed = 0;
+    xam_dialog_object = ObjectID();
+    
     video_mode = VideoMode(1280, 720, true, false);
     if (!xbox360_audio_registered) {
         AudioDriverManager::add_driver(&xbox360_audio_driver);
@@ -121,6 +171,7 @@ void OS_Xbox360::initialize_core() {
     /* Keep the common Unix services (thread setup, file access, clock setup
      * and optional networking registration) in the base implementation. */
     OS_Unix::initialize_core();
+    (void)xsdk_system_ui_open();
     mount_user_data();
     ticks_mutex.lock();
     struct timespec ticks_start;
@@ -384,8 +435,10 @@ void OS_Xbox360::run() {
     force_quit = false;
     main_loop->init();
     while (!force_quit) {
-        poll_controller();
+        const bool system_ui_open = xsdk_system_ui_open();
+        if (!system_ui_open) poll_controller();
         if (Main::iteration()) break;
+        poll_xam_dialog();
     }
     main_loop->finish();
 }
@@ -472,25 +525,125 @@ String OS_Xbox360::get_system_dir(SystemDir p_dir, bool p_shared_storage) const 
 
 Error OS_Xbox360::dialog_show(String p_title, String p_description,
         Vector<String> p_buttons, Object *p_obj, String p_callback) {
-    (void)p_title;
-    (void)p_description;
-    (void)p_buttons;
-    (void)p_obj;
-    (void)p_callback;
-    /* Godot's base implementation synchronously loops on stdin. The Xbox
-     * stdin service is intentionally unavailable; return instead of hanging.
-     * XAM offers asynchronous dialogs, which need a frame-pumped API. */
-    return ERR_UNAVAILABLE;
+    if (xam_dialog_active) return ERR_BUSY;
+    if (p_buttons.size() > XBOX360_XAM_MESSAGE_BOX_MAX_BUTTONS) return ERR_INVALID_PARAMETER;
+
+    xam_dialog_title = xbox360_string_to_utf16(p_title);
+    xam_dialog_description = xbox360_string_to_utf16(p_description);
+    const int button_count = p_buttons.size() > 0 ? p_buttons.size() : 1;
+    xam_dialog_buttons.resize(button_count);
+    xam_dialog_button_ptrs.resize(button_count);
+    for (int i = 0; i < button_count; ++i) {
+        const String label = p_buttons.size() > 0 ? p_buttons[i] : String("OK");
+        xam_dialog_buttons.write[i] = xbox360_string_to_utf16(label);
+        xam_dialog_button_ptrs.write[i] = xam_dialog_buttons[i].ptr();
+    }
+
+    xam_dialog_is_keyboard = false;
+    xam_dialog_pressed = 0;
+    xam_dialog_has_callback = p_obj != nullptr && p_callback != "";
+    xam_dialog_object = xam_dialog_has_callback ? p_obj->get_instance_id() : ObjectID();
+    xam_dialog_callback = xam_dialog_has_callback ? StringName(p_callback) : StringName();
+
+    const uint32_t status = xsdk_xam_message_box(xbox360_dialog_user_index(),
+            xam_dialog_title.ptr(), xam_dialog_description.ptr(),
+            xam_dialog_button_ptrs.ptr(), (uint32_t)button_count,
+            &xam_dialog_pressed, &xam_dialog_overlapped);
+    if (status == ERROR_IO_PENDING) {
+        xam_dialog_active = true;
+        return OK;
+    }
+    if (status == ERROR_SUCCESS) {
+        if (xam_dialog_has_callback) {
+            Object *target = ObjectDB::get_instance(xam_dialog_object);
+            if (target) target->call_deferred(xam_dialog_callback, (int)xam_dialog_pressed);
+        }
+        clear_xam_dialog();
+        return OK;
+    }
+
+    xsdk_log_write("godot: XAM message box could not be opened (0x%08X)", status);
+    clear_xam_dialog();
+    return ERR_CANT_CREATE;
 }
 
-Error OS_Xbox360::dialog_input_text(String p_title, String p_description,
-        String p_partial, Object *p_obj, String p_callback) {
-    (void)p_title;
-    (void)p_description;
-    (void)p_partial;
-    (void)p_obj;
-    (void)p_callback;
-    return ERR_UNAVAILABLE;
+Error OS_Xbox360::dialog_input_text(String p_title, String p_description, String p_partial,
+        Object *p_obj, String p_callback) {
+    if (!p_obj || p_callback == "") return FAILED;
+    if (xam_dialog_active) return ERR_BUSY;
+
+    xam_dialog_title = xbox360_string_to_utf16(p_title);
+    xam_dialog_description = xbox360_string_to_utf16(p_description);
+    xam_dialog_default_text = xbox360_string_to_utf16(p_partial);
+    xam_dialog_keyboard_fallback = p_partial;
+    xam_dialog_keyboard_text.resize(XBOX360_XAM_KEYBOARD_TEXT_CHARS);
+    memset(xam_dialog_keyboard_text.ptrw(), 0,
+            sizeof(uint16_t) * XBOX360_XAM_KEYBOARD_TEXT_CHARS);
+    xam_dialog_is_keyboard = true;
+    xam_dialog_has_callback = true;
+    xam_dialog_object = p_obj->get_instance_id();
+    xam_dialog_callback = StringName(p_callback);
+    xam_dialog_pressed = 0;
+
+    const uint32_t status = xsdk_xam_keyboard(xbox360_dialog_user_index(),
+            xam_dialog_title.ptr(), xam_dialog_description.ptr(),
+            xam_dialog_default_text.ptr(), xam_dialog_keyboard_text.ptrw(),
+            XBOX360_XAM_KEYBOARD_TEXT_CHARS, &xam_dialog_overlapped);
+    if (status == ERROR_IO_PENDING) {
+        xam_dialog_active = true;
+        return OK;
+    }
+    if (status == ERROR_SUCCESS) {
+        Object *target = ObjectDB::get_instance(xam_dialog_object);
+        if (target) {
+            target->call_deferred(xam_dialog_callback, true,
+                    xbox360_string_from_utf16(xam_dialog_keyboard_text));
+        }
+        clear_xam_dialog();
+        return OK;
+    }
+
+    Object *target = ObjectDB::get_instance(xam_dialog_object);
+    if (target) target->call_deferred(xam_dialog_callback, false, xam_dialog_keyboard_fallback);
+    xsdk_log_write("godot: XAM keyboard could not be opened (0x%08X)", status);
+    clear_xam_dialog();
+    return ERR_CANT_CREATE;
+}
+
+void OS_Xbox360::clear_xam_dialog() {
+    xam_dialog_active = false;
+    xam_dialog_is_keyboard = false;
+    xam_dialog_has_callback = false;
+    xam_dialog_pressed = 0;
+    xam_dialog_object = ObjectID();
+    xam_dialog_callback = StringName();
+    xam_dialog_keyboard_fallback = String();
+    xam_dialog_title.clear();
+    xam_dialog_description.clear();
+    xam_dialog_default_text.clear();
+    xam_dialog_keyboard_text.clear();
+    xam_dialog_buttons.clear();
+    xam_dialog_button_ptrs.clear();
+}
+
+void OS_Xbox360::poll_xam_dialog() {
+    if (!xam_dialog_active) return;
+    const uint32_t status = xsdk_xam_wait(&xam_dialog_overlapped, 0, nullptr);
+    if (status == ERROR_IO_INCOMPLETE) return;
+
+    Object *target = xam_dialog_has_callback ? ObjectDB::get_instance(xam_dialog_object) : nullptr;
+    if (xam_dialog_is_keyboard) {
+        const bool success = status == ERROR_SUCCESS;
+        const String value = success ? xbox360_string_from_utf16(xam_dialog_keyboard_text) :
+                xam_dialog_keyboard_fallback;
+        if (target) target->call_deferred(xam_dialog_callback, success, value);
+        if (!success) xsdk_log_write("godot: XAM keyboard completed with status 0x%08X", status);
+    } else if (status == ERROR_SUCCESS) {
+        if (target) target->call_deferred(xam_dialog_callback, (int)xam_dialog_pressed);
+    } else {
+        xsdk_log_write("godot: XAM message box completed with status 0x%08X", status);
+    }
+    clear_xam_dialog();
 }
 
 String OS_Xbox360::get_data_path() const { return get_user_data_dir(); }

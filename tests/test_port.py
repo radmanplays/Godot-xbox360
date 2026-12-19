@@ -600,7 +600,7 @@ class PortTests(unittest.TestCase):
         self.assertIn("transform.elements[0]", renderer)
         self.assertIn("transform.elements[1]", renderer)
         self.assertIn("CANVAS_RECT_TILE", renderer)
-        self.assertIn("packed_modulate, tile", renderer)
+        self.assertIn("packed_modulate, repeat_uv", renderer)
         self.assertIn("Godot normalizes negative destination sizes", renderer)
         header = (PORT / "rasterizer_xbox360.h").read_text(encoding="utf-8")
         self.assertIn("get_gpu_clock(uint64_t &r_ticks)", header)
@@ -686,8 +686,8 @@ class PortTests(unittest.TestCase):
     def test_tiled_rect_uvs_scale_with_destination_extent(self):
         source = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
         helpers = (PORT / "software_canvas.h").read_text(encoding="utf-8")
-        self.assertIn("u1 = u0 + xbox360_tiled_uv_extent(rect.size.x, image_width)", source)
-        self.assertIn("v1 = v0 + xbox360_tiled_uv_extent(rect.size.y, image_height)", source)
+        self.assertIn("region ? fabsf(source.size.x) : fabsf(rect.size.x)", source)
+        self.assertIn("region ? fabsf(source.size.y) : fabsf(rect.size.y)", source)
         self.assertIn("fabsf(destination_size)", helpers)
 
     def test_os_uses_explicit_dialog_and_system_directory_services(self):
@@ -768,13 +768,14 @@ class PortTests(unittest.TestCase):
 
     def test_ticks_use_a_single_epoch(self):
         source = (PORT / "os_xbox360.cpp").read_text(encoding="utf-8")
-        self.assertIn("KeQuerySystemTime(&ticks_start_100ns)", source)
-        self.assertIn("system_time - ticks_start_100ns", source)
+        self.assertIn("clock_gettime(CLOCK_MONOTONIC", source)
+        self.assertIn("ticks_start_usec", source)
+        self.assertIn("xbox360_monotonic_elapsed_usec", source)
+        self.assertIn("xbox360_monotonic_clamp_usec", source)
         self.assertIn("gpu_ticks_offset_usec", source)
         self.assertIn("ticks_mutex.lock()", source)
         self.assertIn("RasterizerXbox360::get_gpu_clock(gpu_now)", source)
-        self.assertNotIn("xsdk_gpu_clock()", source)
-        self.assertIn("gpu_ticks_active = false", source)
+        self.assertNotIn("KeQuerySystemTime(&ticks_start_100ns)", source)
 
     def test_source_version_is_checked_for_git_and_archive_trees(self):
         install = (ROOT / "scripts/install_godot_port.sh").read_text(encoding="utf-8")
@@ -964,6 +965,19 @@ class PortTests(unittest.TestCase):
             ])
             subprocess.check_call([str(binary)])
 
+    def test_xam_dialogs_are_pumped_from_the_frame_loop(self):
+        source = (PORT / "os_xbox360.cpp").read_text(encoding="utf-8")
+        header = (PORT / "os_xbox360.h").read_text(encoding="utf-8")
+        self.assertIn("xsdk_xam_message_box", source)
+        self.assertIn("xsdk_xam_keyboard", source)
+        self.assertIn("xsdk_xam_wait(&xam_dialog_overlapped, 0, nullptr)", source)
+        self.assertIn("xsdk_system_ui_open()", source)
+        self.assertIn("poll_xam_dialog()", source)
+        self.assertIn("XAM_OVERLAPPED xam_dialog_overlapped", header)
+        self.assertIn("Vector<uint16_t> xam_dialog_keyboard_text", header)
+        self.assertIn("call_deferred(xam_dialog_callback", source)
+
+
     def test_xam_dialog_utf16_helpers(self):
         helper = PORT / "xam_dialog_helpers.h"
         self.assertTrue(helper.is_file())
@@ -1024,7 +1038,7 @@ class PortTests(unittest.TestCase):
     def test_textured_canvas_quad_applies_filter_to_both_triangles(self):
         renderer = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
         quad = renderer.split("static void draw_textured_quad", 1)[1].split("static void draw_nine_patch", 1)[0]
-        self.assertEqual(quad.count("packed_modulate, tile, filter);"), 2)
+        self.assertEqual(quad.count("packed_modulate, repeat_uv, filter, clip_uv"), 2)
 
     def test_fatx_path_helpers(self):
         helper = PORT / "fatx_path_helpers.h"
