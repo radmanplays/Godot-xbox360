@@ -685,8 +685,8 @@ typedef struct {
 } XAUDIO_RENDER_DRIVER_CLIENT;
 
 typedef struct {
-    uint32_t driver;
-    uint32_t frames_ahead;
+	uint32_t driver;
+	uint32_t frames_ahead;
     uint32_t slots;
     uint32_t queued;
     uint32_t taken;
@@ -715,6 +715,7 @@ static float *slot_frame(uint32_t slot) {
 }
 static uint32_t time_base(void) { return 0; }
 
+void xsdk_log_write(const char *format, ...) { (void)format; }
 NTSTATUS xsdk_thread_sleep(uint32_t milliseconds) {
     struct timespec delay;
     delay.tv_sec = milliseconds / 1000u;
@@ -1445,8 +1446,9 @@ int main(void) {
         self.assertIn("return;", error_case)
         self.assertIn("!worker_failed.is_set()", source)
         finish = source[source.index("void AudioDriverXsdk::finish()"):]
-        self.assertLess(finish.index("xsdk_audio_close()"), finish.index("thread.wait_to_finish()"))
-        self.assertIn("xsdk_audio_close failed", finish)
+        self.assertLess(finish.index('close_audio_checked("driver finish")'), finish.index("thread.wait_to_finish()"))
+        self.assertIn("close_audio_checked", finish)
+        self.assertIn("xsdk_audio_close failed", source)
 
     def test_audio_queue_helpers(self):
         helper = PORT / "audio_queue_helpers.h"
@@ -1564,7 +1566,8 @@ int main(void) {
         wait = source.split("static uint32_t xbox360_wait_for_save", 1)[1].split(
             "struct Xbox360ButtonMapping", 1)[0]
         self.assertIn("xsdk_save_wait(p_save, 30000)", wait)
-        self.assertIn("p_status == ERROR_IO_INCOMPLETE", wait)
+        self.assertIn("xbox360_save_wait_action(p_status, ERROR_IO_PENDING, ERROR_IO_INCOMPLETE, true)", wait)
+        self.assertIn("XBOX360_SAVE_WAIT_AGAIN", wait)
         self.assertIn("XAM save operation remains pending", wait)
         self.assertIn("wait_intervals * 30U", wait)
 
@@ -1671,8 +1674,8 @@ static int append_names(char resolved[XSDK_PATH_BYTES], const char *path)\n{
 		return 0;
 	} else if (name_bytes == 2 && path[0] == '.' && path[1] == '.') {
 		return 0;
-	} else if (name_bytes > 0 && !(name_bytes == 1 && path[0] == '.')) {
-		const size_t separator_bytes = length > root ? 1 : 0;
+		} else if (name_bytes > 0 && !(name_bytes == 1 && path[0] == '.')) {
+			const size_t separator_bytes = length > root ? 1 : 0;
 		if (length + separator_bytes + name_bytes >= 260) return ENAMETOOLONG;
 		return 0;
 	}
