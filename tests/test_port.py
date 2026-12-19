@@ -1753,7 +1753,8 @@ int main(void) {
             source = """#include <errno.h>
 #include <stddef.h>
 enum { XSDK_PATH_BYTES = 260 };
-static int append_names(char resolved[XSDK_PATH_BYTES], const char *path)\n{
+static const char *start_path(const char *path, const char *base, char resolved[XSDK_PATH_BYTES]) { return path; }
+static int append_names(char resolved[XSDK_PATH_BYTES], const char *path){
 	size_t root = 1;
 	size_t length = 1;
 	size_t name_bytes = 4;
@@ -1769,6 +1770,12 @@ static int append_names(char resolved[XSDK_PATH_BYTES], const char *path)\n{
 	}
 	return 0;
 }
+int xsdk_path_resolve(int dir_fd, const char *path, char resolved[XSDK_PATH_BYTES]) {
+	char base[XSDK_PATH_BYTES] = {0};
+	const char *rest = start_path(path, base, resolved);
+	if (!rest) return ENAMETOOLONG;
+	return append_names(resolved, rest);
+}
 """
             path_file = root / "src" / "path.c"
             path_file.write_text(source, encoding="utf-8")
@@ -1778,6 +1785,8 @@ static int append_names(char resolved[XSDK_PATH_BYTES], const char *path)\n{
             patched = path_file.read_text(encoding="utf-8")
             self.assertIn("xbox360_fatx_component_error", patched)
             self.assertIn("xbox360_fatx_drive_error", patched)
+            self.assertIn("xbox360_fatx_drive_prefix_error", patched)
+            self.assertIn("const int initial_drive_error", patched)
             self.assertIn("name_bytes - 1", patched)
             self.assertIn("if (name_bytes == 1) return EINVAL;", patched)
             self.assertIn("FATX_MAX_COMPONENT_BYTES", patched)

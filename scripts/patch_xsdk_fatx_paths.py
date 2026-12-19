@@ -39,6 +39,12 @@ static int xbox360_fatx_component_error(const char *component, size_t length)
     }
     return 0;
 }
+static int xbox360_fatx_drive_prefix_error(const char *path, size_t length)
+{
+    if (length == 0)
+        return EINVAL;
+    return xbox360_fatx_component_error(path, length);
+}
 
 """
     text = replace_once(
@@ -47,7 +53,7 @@ static int xbox360_fatx_component_error(const char *component, size_t length)
         helper + "static int append_names(char resolved[XSDK_PATH_BYTES], const char *path)\n{",
         "xbox360_fatx_component_error",
     )
-    drive_branch = """if (name_bytes > 0 && path[name_bytes - 1] == ':') {\n\t\t\tif (name_bytes == 1) return EINVAL;\n\t\t\tconst int drive_error = xbox360_fatx_component_error(path, name_bytes - 1);\n\t\t\tif (drive_error) return drive_error;\n"""
+    drive_branch = """if (name_bytes > 0 && path[name_bytes - 1] == ':') {\n\t\t\tconst int drive_error = xbox360_fatx_drive_prefix_error(path, name_bytes - 1);\n\t\t\tif (drive_error) return drive_error;\n"""
     text = replace_once(
         text, drive_branch,
         """if (name_bytes > 0 && path[name_bytes - 1] == ':') {\n\t\t\tif (name_bytes == 1) return EINVAL;\n\t\t\tconst int drive_error = xbox360_fatx_component_error(path, name_bytes - 1);\n\t\t\tif (drive_error) return drive_error;\n""",
@@ -60,6 +66,20 @@ static int xbox360_fatx_component_error(const char *component, size_t length)
 \t\t\tconst int component_error = xbox360_fatx_component_error(path, name_bytes);
 \t\t\tif (component_error) return component_error;
 \t\t\tconst size_t separator_bytes = length > root ? 1 : 0;"""
+    replace_once(
+        text,
+        "\tconst char *rest = start_path(path, base, resolved);",
+        "\tconst char *first_end = path;\n"
+        "\twhile (*first_end && !is_separator(*first_end)) ++first_end;\n"
+        "\tconst char *colon = memchr(path, ':', (size_t)(first_end - path));\n"
+        "\tif (colon) {\n"
+        "\t\tconst int initial_drive_error = xbox360_fatx_drive_prefix_error(path, (size_t)(colon - path));\n"
+        "\t\tif (initial_drive_error) return initial_drive_error;\n"
+        "\t}\n"
+        "\tconst char *rest = start_path(path, base, resolved);",
+        "const int initial_drive_error",
+    )
+
     text = replace_once(
         text, old_branch, new_branch,
         "if (component_error) return component_error;",
