@@ -171,7 +171,7 @@ A source audit found that the second triangle of `draw_textured_quad()` omitted 
 - Godot's Spatial shader language is not directly the same as the subset of GLSL accepted by xost. Shader support needs an explicit compiler path and a documented accepted subset; accepting arbitrary ShaderMaterial while silently ignoring its shader is incorrect.
 
 **Remaining scene effects.**
-- Shadow maps and shadow receiving, reflection and GI probes, sky/environment rendering, fog, SSAO, SSR, DOF, glow and post-processing.
+- Shadow maps and shadow receiving, reflection/GI probes, sky rendering, fog, SSAO, SSR, DOF, glow, non-default tonemapping and color adjustment remain unsupported. The scene adapter now overrides the corresponding environment setters and emits one-time diagnostics for enabled effect categories; ambient/background color and direct linear lighting remain implemented.
 - Correct object-level transparency ordering and alpha modes; average-depth per-triangle sorting is not correct for intersecting geometry.
 
 **Implementation direction.** Build a feature matrix from the Godot 3.5 rasterizer interface and material flags. Implement geometry features that reuse existing CPU buffers first, then material sampling and transparency. Keep expensive screen-space effects and a full PBR path behind the Xenos GPU backend milestone unless a host reference implementation is both correct and affordable.
