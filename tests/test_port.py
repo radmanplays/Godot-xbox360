@@ -204,6 +204,14 @@ class PortTests(unittest.TestCase):
                 'bool NetSocketPosix::is_open() const { return false; }\n'
                 'void NetSocketPosix::set_tcp_no_delay_enabled(bool p_enabled) {}\n'
                 'int NetSocketPosix::get_available_bytes() const { return 0; }\n'
+                'Error NetSocketPosix::poll(PollType p_type, int p_timeout) const {\n'
+                '\tif (ret < 0 || pfd.revents & POLLERR) {\n'
+                '\t\t_get_socket_error();\n'
+                '\t\tprint_verbose("Error when polling socket.");\n'
+                '\t\treturn FAILED;\n'
+                '\t}\n'
+                '\treturn OK;\n'
+                '}\n'
                 'Ref<NetSocket> NetSocketPosix::accept(IP_Address &r_ip, uint16_t &r_port) { return Ref<NetSocket>(); }\n',
                 encoding="utf-8",
             )
@@ -326,6 +334,10 @@ class PortTests(unittest.TestCase):
             self.assertIn("SO_REUSEPORT is unsupported on Xbox 360", reuse_port_xbox)
             self.assertNotIn("setsockopt", reuse_port_xbox)
             self.assertNotIn("#define SO_REUSEPORT SO_REUSEADDR", net_socket)
+            poll_error = net_socket.split("if (ret < 0 || pfd.revents & POLLERR)", 1)[1].split(
+                "return FAILED;", 1)[0]
+            self.assertIn("getsockopt(_sock, SOL_SOCKET, SO_ERROR", poll_error)
+            self.assertIn("errno = socket_error", poll_error)
             resolve_xbox = ip_unix.split("void IP_Unix::_resolve_hostname(", 1)[1].split("#else", 1)[0]
             self.assertIn("hints.ai_family = AF_INET;", resolve_xbox)
             self.assertNotIn("if_nametoindex", ip_unix)

@@ -231,6 +231,21 @@ else:
         "#include <sys/ioctl.h>",
         "#ifndef XBOX360_ENABLED\n#include <sys/ioctl.h>\n#endif"
     )
+    # XAM's SO_ERROR only reports EIO after select has marked the socket in its error set.
+    # Godot's POSIX poll path otherwise reads stale errno when it sees POLLERR.
+    replace_once(
+        net_socket,
+        "\tif (ret < 0 || pfd.revents & POLLERR) {\n\t\t_get_socket_error();",
+        "\tif (ret < 0 || pfd.revents & POLLERR) {\n"
+        "#ifdef XBOX360_ENABLED\n"
+        "\t\tif (pfd.revents & POLLERR) {\n"
+        "\t\t\tint socket_error = 0;\n"
+        "\t\t\tsocklen_t error_length = sizeof(socket_error);\n"
+        "\t\t\tif (getsockopt(_sock, SOL_SOCKET, SO_ERROR, &socket_error, &error_length) == 0) errno = socket_error;\n"
+        "\t\t}\n"
+        "#endif\n"
+        "\t\t_get_socket_error();"
+    )
     replace_once(
         net_socket,
         "#define SOCK_IOCTL ioctl",
