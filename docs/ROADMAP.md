@@ -72,9 +72,10 @@ Status is based on the source currently in this branch. A checked item means the
 - [x] Rasterize indexed/unindexed triangles, strips and fans with clipping and a depth buffer.
 - [x] Support camera transforms, perspective/orthographic projection, vertex colours/normals and perspective-correct UV interpolation.
 - [x] Add basic SpatialMaterial albedo colour/texture support and directional, omni and spot diffuse lighting.
+- [x] Honor material `cull_back`, `cull_front` and `cull_disabled` render modes using the pinned GLES3 clockwise-front convention; retain shader source for this metadata and cover token parsing/winding with host tests.
 - [x] Add ambient environment colour, solid backgrounds and an approximate transparent-triangle pass.
 - [x] Add host-side tests for depth, interpolation, alpha and texture sampling.
-- [ ] Complete material state: mipmapped sampling, normal maps, specular/metallic/roughness, emission, alpha-scissor/depth behavior, overlays and next passes. Bilinear CPU albedo sampling is implemented for 2D and 3D.
+- [ ] Complete material state and shader behavior: mipmapped sampling, normal maps, specular/metallic/roughness, emission, alpha-scissor/depth behavior, overlays, next passes and shader execution. Shader source is retained for cull metadata only; bilinear CPU albedo sampling is implemented for 2D and 3D.
 - [x] Render 3D MultiMesh instances through the CPU triangle pipeline, including 2D/3D instance transforms, per-instance color, and visible-instance limits.
 - [ ] Implement skeleton deformation, blend shapes, MultiMesh physics interpolation, particles, LOD and immediate geometry.
 - [ ] Implement shadow maps, reflection probes, GI probes, sky/environment effects and post-processing, or expose clear feature exclusions.
