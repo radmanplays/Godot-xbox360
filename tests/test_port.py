@@ -646,16 +646,109 @@ class PortTests(unittest.TestCase):
     def test_xsdk_audio_callback_patcher_is_idempotent(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
-            (root / "src").mkdir()
-            source = """#include "xsdk/thread.h"
+            (root / "src" / "xsdk").mkdir(parents=True)
+            (root / "src" / "xsdk" / "thread.h").write_text(
+                "#include <stdint.h>\ntypedef int32_t NTSTATUS;\nNTSTATUS xsdk_thread_sleep(uint32_t milliseconds);\n",
+                encoding="utf-8",
+            )
+            source = r"""#define _POSIX_C_SOURCE 200809L
+#include "xsdk/thread.h"
+#include <assert.h>
+#include <pthread.h>
+#include <stdint.h>
+#include <time.h>
+
+#define STATUS_SUCCESS ((NTSTATUS)0)
+#define STATUS_INVALID_HANDLE ((NTSTATUS)0xC0000008u)
+#define STATUS_UNSUCCESSFUL ((NTSTATUS)0xC0000001u)
+#define ERROR_SUCCESS 0u
+#define NT_SUCCESS(status) ((NTSTATUS)(status) >= 0)
+#define SILENCE_SLOT 3u
+#define XSDK_AUDIO_FRAME_FLOATS 6u
+
 typedef struct {
-	uint32_t driver;
-	uint32_t frames_ahead;
-	uint32_t slots;
+    void (*callback)(const uint32_t *context);
+    uint32_t context;
+} XAUDIO_RENDER_DRIVER_CLIENT;
+
+typedef struct {
+    uint32_t driver;
+    uint32_t frames_ahead;
+    uint32_t slots;
+    uint32_t queued;
+    uint32_t taken;
+    uint32_t silent;
+    uint32_t fewest_queued;
+    uint32_t freed_tick[4];
+    uint32_t event;
+    uint32_t event_object;
+    float frames[(SILENCE_SLOT + 1u) * XSDK_AUDIO_FRAME_FLOATS];
 } Audio;
+
 static Audio audio;
-static float *slot_frame(uint32_t slot) { return 0; }
+static XAUDIO_RENDER_DRIVER_CLIENT registered_client;
+static pthread_mutex_t test_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t test_condition = PTHREAD_COND_INITIALIZER;
+static int block_submit;
+static int submit_entered;
+static int release_submit;
+static int unregistered;
+static uint32_t submitted_frames;
+static int close_finished;
+static NTSTATUS close_result;
+
+static float *slot_frame(uint32_t slot) {
+    return audio.frames + slot * XSDK_AUDIO_FRAME_FLOATS;
+}
 static uint32_t time_base(void) { return 0; }
+
+NTSTATUS xsdk_thread_sleep(uint32_t milliseconds) {
+    struct timespec delay;
+    delay.tv_sec = milliseconds / 1000u;
+    delay.tv_nsec = (long)(milliseconds % 1000u) * 1000000L;
+    return nanosleep(&delay, 0) == 0 ? STATUS_SUCCESS : STATUS_UNSUCCESSFUL;
+}
+NTSTATUS NtSetEvent(uint32_t event, const void *previous_state) {
+    (void)event;
+    (void)previous_state;
+    return STATUS_SUCCESS;
+}
+uint32_t XAudioRegisterRenderDriverClient(const XAUDIO_RENDER_DRIVER_CLIENT *client, uint32_t *driver) {
+    registered_client = *client;
+    *driver = 1u;
+    pthread_mutex_lock(&test_lock);
+    unregistered = 0;
+    pthread_mutex_unlock(&test_lock);
+    return ERROR_SUCCESS;
+}
+uint32_t XAudioUnregisterRenderDriverClient(uint32_t driver) {
+    (void)driver;
+    pthread_mutex_lock(&test_lock);
+    unregistered = 1;
+    pthread_cond_broadcast(&test_condition);
+    pthread_mutex_unlock(&test_lock);
+    return ERROR_SUCCESS;
+}
+uint32_t XAudioSubmitRenderDriverFrame(uint32_t driver, const float *frame) {
+    (void)driver;
+    (void)frame;
+    pthread_mutex_lock(&test_lock);
+    ++submitted_frames;
+    if (block_submit) {
+        submit_entered = 1;
+        pthread_cond_broadcast(&test_condition);
+        while (!release_submit) pthread_cond_wait(&test_condition, &test_lock);
+    }
+    pthread_mutex_unlock(&test_lock);
+    return ERROR_SUCCESS;
+}
+uint32_t KeSetEvent(void *event, uint32_t increment, uint32_t wait) {
+    (void)event;
+    (void)increment;
+    (void)wait;
+    return ERROR_SUCCESS;
+}
+
 static void callback(const uint32_t *context) {
     (void)context;
     const uint32_t driver = __atomic_load_n(&audio.driver, __ATOMIC_ACQUIRE);
@@ -663,19 +756,92 @@ static void callback(const uint32_t *context) {
 }
 static NTSTATUS create_once(void) { return STATUS_SUCCESS; }
 NTSTATUS xsdk_audio_open(uint32_t frames_ahead) {
+    if (create_once() != STATUS_SUCCESS) return STATUS_UNSUCCESSFUL;
+    audio.frames_ahead = frames_ahead ? frames_ahead : 1u;
+    audio.slots = audio.frames_ahead + 1u;
+    audio.queued = 0;
+    audio.taken = 0;
+    audio.silent = 0;
+    audio.fewest_queued = audio.frames_ahead;
     const XAUDIO_RENDER_DRIVER_CLIENT client = { .callback = callback, .context = 0 };
     return XAudioRegisterRenderDriverClient(&client, &audio.driver);
 }
 NTSTATUS xsdk_audio_close(void) {
     const uint32_t driver = __atomic_exchange_n(&audio.driver, 0, __ATOMIC_ACQ_REL);
     if (!driver) return STATUS_INVALID_HANDLE;
-    const NTSTATUS status = NtSetEvent(audio.event, NULL);
+    const NTSTATUS status = NtSetEvent(audio.event, 0);
     const uint32_t result = XAudioUnregisterRenderDriverClient(driver);
     if (result != ERROR_SUCCESS) return STATUS_UNSUCCESSFUL;
     if (!NT_SUCCESS(status)) return status;
     return status;
 }
 NTSTATUS xsdk_audio_speakers(void) { return STATUS_SUCCESS; }
+
+static void wait_for_flag(int *flag) {
+    pthread_mutex_lock(&test_lock);
+    while (!*flag) pthread_cond_wait(&test_condition, &test_lock);
+    pthread_mutex_unlock(&test_lock);
+}
+static void *invoke_callback(void *unused) {
+    (void)unused;
+    registered_client.callback(&registered_client.context);
+    return 0;
+}
+static void *close_device(void *unused) {
+    (void)unused;
+    close_result = xsdk_audio_close();
+    __atomic_store_n(&close_finished, 1, __ATOMIC_RELEASE);
+    return 0;
+}
+
+int main(void) {
+    XAUDIO_RENDER_DRIVER_CLIENT stale;
+    uint32_t before;
+
+    assert(xsdk_audio_open(1) == STATUS_SUCCESS);
+    stale = registered_client;
+    assert(xsdk_audio_close() == STATUS_SUCCESS);
+    before = submitted_frames;
+    stale.callback(&stale.context);
+    assert(submitted_frames == before);
+
+    assert(xsdk_audio_open(1) == STATUS_SUCCESS);
+    stale = registered_client;
+    assert(xsdk_audio_close() == STATUS_SUCCESS);
+    assert(xsdk_audio_open(1) == STATUS_SUCCESS);
+    before = submitted_frames;
+    stale.callback(&stale.context);
+    assert(submitted_frames == before);
+    assert(xsdk_audio_close() == STATUS_SUCCESS);
+
+    assert(xsdk_audio_open(1) == STATUS_SUCCESS);
+    pthread_mutex_lock(&test_lock);
+    block_submit = 1;
+    submit_entered = 0;
+    release_submit = 0;
+    unregistered = 0;
+    pthread_mutex_unlock(&test_lock);
+
+    pthread_t callback_thread;
+    pthread_t close_thread;
+    assert(pthread_create(&callback_thread, 0, invoke_callback, 0) == 0);
+    wait_for_flag(&submit_entered);
+    assert(pthread_create(&close_thread, 0, close_device, 0) == 0);
+    wait_for_flag(&unregistered);
+    assert(__atomic_load_n(&close_finished, __ATOMIC_ACQUIRE) == 0);
+
+    pthread_mutex_lock(&test_lock);
+    release_submit = 1;
+    pthread_cond_broadcast(&test_condition);
+    pthread_mutex_unlock(&test_lock);
+
+    assert(pthread_join(callback_thread, 0) == 0);
+    assert(pthread_join(close_thread, 0) == 0);
+    assert(close_result == STATUS_SUCCESS);
+    assert(__atomic_load_n(&audio.callback_active, __ATOMIC_ACQUIRE) == 0);
+    assert(__atomic_load_n(&close_finished, __ATOMIC_ACQUIRE) == 1);
+    return 0;
+}
 """
             audio_path = root / "src" / "audio.c"
             audio_path.write_text(source, encoding="utf-8")
@@ -694,6 +860,12 @@ NTSTATUS xsdk_audio_speakers(void) { return STATUS_SUCCESS; }
             subprocess.check_call(command)
             self.assertEqual(audio_path.read_text(encoding="utf-8"), patched)
             self.assertEqual(audio_path.stat().st_mtime_ns, fixed_time_ns)
+            binary = root / "xsdk_audio_callback_barrier_test"
+            subprocess.check_call([
+                "cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-pthread",
+                str(audio_path), "-o", str(binary),
+            ])
+            subprocess.check_call([str(binary)])
 
     def test_audio_driver_uses_xsdk(self):
         source = (PORT / "audio_driver_xsdk.cpp").read_text(encoding="utf-8")
