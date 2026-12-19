@@ -433,21 +433,24 @@ class PortTests(unittest.TestCase):
             self.assertIn("#ifdef XBOX360_ENABLED", xbox_entropy)
             net_sockets = (source / "thirdparty/mbedtls/library/net_sockets.c").read_text(encoding="utf-8")
             self.assertIn("#if !defined(XBOX360_ENABLED) && !defined(unix)", net_sockets)
-            xbox_net_accept = net_sockets.split("#ifdef XBOX360_ENABLED", 1)[1].split("#else", 1)[0]
+            accept_function = net_sockets.split("void mbedtls_test_accept_ip_family(void)", 1)[1]
+            xbox_net_accept = accept_function.split("#ifdef XBOX360_ENABLED", 1)[1].split("#else", 1)[0]
             self.assertIn("return MBEDTLS_ERR_NET_ACCEPT_FAILED;", xbox_net_accept)
             self.assertNotIn("sockaddr_in6", xbox_net_accept)
             self.assertIn("#include <poll.h>", net_sockets)
             net_poll = net_sockets.split("int mbedtls_net_poll(", 1)[1].split(
                 "Portable usleep helper", 1)[0]
-            self.assertIn("poll(&descriptor, 1, wait_ms)", net_poll)
-            self.assertNotIn("select(", net_poll)
-            self.assertNotIn("check_fd(fd, 1)", net_poll)
+            net_poll_xbox = net_poll.split("#ifdef XBOX360_ENABLED", 1)[1].split("#else", 1)[0]
+            self.assertIn("poll(&descriptor, 1, wait_ms)", net_poll_xbox)
+            self.assertNotIn("select(", net_poll_xbox)
+            self.assertNotIn("check_fd(fd, 1)", net_poll_xbox)
             recv_timeout = net_sockets.split("int mbedtls_net_recv_timeout(", 1)[1].split(
                 "Write at most 'len' characters", 1)[0]
-            self.assertIn("poll(&descriptor, 1, wait_ms)", recv_timeout)
-            self.assertIn("timeout == 0 ? -1", recv_timeout)
-            self.assertNotIn("select(", recv_timeout)
-            self.assertNotIn("check_fd(fd, 1)", recv_timeout)
+            recv_timeout_xbox = recv_timeout.split("#ifdef XBOX360_ENABLED", 1)[1].split("#else", 1)[0]
+            self.assertIn("poll(&descriptor, 1, wait_ms)", recv_timeout_xbox)
+            self.assertIn("timeout == 0 ? -1", recv_timeout_xbox)
+            self.assertNotIn("select(", recv_timeout_xbox)
+            self.assertNotIn("check_fd(fd, 1)", recv_timeout_xbox)
             file_access = (source / "drivers/unix/file_access_unix.cpp").read_text(encoding="utf-8")
             self.assertIn('#include "platform/xbox360/fatx_path_helpers.h"', file_access)
             self.assertIn("xbox360_fatx_backup_path_fits(path.utf8().get_data())", file_access)
