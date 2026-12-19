@@ -26,8 +26,18 @@ void NetSocketPosix::close() {}
 Error NetSocketPosix::recvfrom(uint8_t *p_buffer, int p_len, int &r_read, IP_Address &r_ip, uint16_t &r_port, bool p_peek) { return OK; }
 Error NetSocketPosix::send(const uint8_t *p_buffer, int p_len, int &r_sent) { return OK; }
 void NetSocketPosix::set_ipv6_only_enabled(bool p_enabled) {}
+void NetSocketPosix::set_reuse_port_enabled(bool p_enabled) {}
+bool NetSocketPosix::is_open() const { return false; }
 void NetSocketPosix::set_tcp_no_delay_enabled(bool p_enabled) {}
 int NetSocketPosix::get_available_bytes() const { return 0; }
+Error NetSocketPosix::poll(PollType p_type, int p_timeout) const {
+	if (ret < 0 || pfd.revents & POLLERR) {
+		_get_socket_error();
+		print_verbose("Error when polling socket.");
+		return FAILED;
+	}
+	return OK;
+}
 Ref<NetSocket> NetSocketPosix::accept(IP_Address &r_ip, uint16_t &r_port) { return Ref<NetSocket>(); }
 """, encoding="utf-8")
     (source / "drivers/unix/ip_unix.cpp").write_text("""static IP_Address _sockaddr2ip(struct sockaddr *p_addr) {
