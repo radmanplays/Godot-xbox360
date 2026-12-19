@@ -736,6 +736,8 @@ NTSTATUS xsdk_audio_speakers(void) { return STATUS_SUCCESS; }
         self.assertIn("if (!p_utc)", source)
         self.assertIn('value.name = "Console"', source)
         self.assertIn("xbox360_windows_bias_to_godot", helpers)
+        self.assertIn("xbox360_unix_seconds_to_calendar", source)
+        self.assertNotIn("gmtime_r", source)
 
     def test_local_date_dst_comes_from_xam_zone_id(self):
         source = (PORT / "os_xbox360.cpp").read_text(encoding="utf-8")
@@ -899,6 +901,8 @@ NTSTATUS xsdk_audio_speakers(void) { return STATUS_SUCCESS; }
     def test_ticks_use_a_single_epoch(self):
         source = (PORT / "os_xbox360.cpp").read_text(encoding="utf-8")
         self.assertIn("clock_gettime(CLOCK_MONOTONIC", source)
+        self.assertIn("nanosleep(&request, NULL)", source)
+        self.assertNotIn("KeDelayExecutionThread(USER_MODE, 0, &interval)", source)
         self.assertIn("ticks_start_usec", source)
         self.assertIn("xbox360_monotonic_elapsed_usec", source)
         self.assertIn("xbox360_monotonic_clamp_usec", source)

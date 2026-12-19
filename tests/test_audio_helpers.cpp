@@ -76,6 +76,22 @@ int main() {
     assert(xbox360_vibration_to_motor(-0.5f) == 0);
     assert(xbox360_vibration_to_motor(NAN) == 0);
 
+    Xbox360CalendarTime calendar = xbox360_unix_seconds_to_calendar(0);
+    assert(calendar.year == 1970 && calendar.month == 1 && calendar.day == 1);
+    assert(calendar.weekday == 4 && calendar.hour == 0 && calendar.minute == 0 && calendar.second == 0);
+    calendar = xbox360_unix_seconds_to_calendar(-1);
+    assert(calendar.year == 1969 && calendar.month == 12 && calendar.day == 31);
+    assert(calendar.weekday == 3 && calendar.hour == 23 && calendar.minute == 59 && calendar.second == 59);
+    calendar = xbox360_unix_seconds_to_calendar(951782400);
+    assert(calendar.year == 2000 && calendar.month == 2 && calendar.day == 29 && calendar.weekday == 2);
+    calendar = xbox360_unix_seconds_to_calendar(2147483647);
+    assert(calendar.year == 2038 && calendar.month == 1 && calendar.day == 19);
+    assert(calendar.hour == 3 && calendar.minute == 14 && calendar.second == 7);
+    calendar = xbox360_unix_seconds_to_calendar(4107542400LL);
+    assert(calendar.year == 2100 && calendar.month == 3 && calendar.day == 1 && calendar.weekday == 1);
+    calendar = xbox360_unix_seconds_to_calendar(13574563200LL);
+    assert(calendar.year == 2400 && calendar.month == 2 && calendar.day == 29 && calendar.weekday == 2);
+
     assert(xbox360_timespec_to_usec(1, 500000000) == 1500000);
     assert(xbox360_timespec_to_usec(-1, 0) == 0);
     assert(xbox360_timespec_to_usec(1, -1) == 0);

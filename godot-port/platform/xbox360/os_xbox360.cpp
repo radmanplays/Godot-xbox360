@@ -668,16 +668,12 @@ OS::Date OS_Xbox360::get_date(bool p_utc) const {
         adjusted_time += xbox360_windows_bias_to_local_seconds(
                 get_console_bias_west_minutes(&is_daylight));
     }
-    const time_t now = (time_t)adjusted_time;
-    struct tm parts;
-    gmtime_r(&now, &parts);
+    const Xbox360CalendarTime parts = xbox360_unix_seconds_to_calendar(adjusted_time);
     Date value;
-    value.year = 1900 + parts.tm_year;
-    value.month = (Month)(parts.tm_mon + 1);
-    value.day = parts.tm_mday;
-    value.weekday = (Weekday)parts.tm_wday;
-    /* gmtime_r always reports tm_isdst == 0; XAM's zone ID is the source
-     * of truth for the console's current daylight-saving state. */
+    value.year = parts.year;
+    value.month = (Month)parts.month;
+    value.day = parts.day;
+    value.weekday = (Weekday)parts.weekday;
     value.dst = is_daylight;
     return value;
 }
@@ -685,13 +681,11 @@ OS::Date OS_Xbox360::get_date(bool p_utc) const {
 OS::Time OS_Xbox360::get_time(bool p_utc) const {
     int64_t adjusted_time = (int64_t)get_unix_time();
     if (!p_utc) adjusted_time += xbox360_windows_bias_to_local_seconds(get_console_bias_west_minutes());
-    const time_t now = (time_t)adjusted_time;
-    struct tm parts;
-    gmtime_r(&now, &parts);
+    const Xbox360CalendarTime parts = xbox360_unix_seconds_to_calendar(adjusted_time);
     Time value;
-    value.hour = parts.tm_hour;
-    value.min = parts.tm_min;
-    value.sec = parts.tm_sec;
+    value.hour = parts.hour;
+    value.min = parts.minute;
+    value.sec = parts.second;
     return value;
 }
 
@@ -726,8 +720,12 @@ double OS_Xbox360::get_subsecond_unix_time() const {
 
 void OS_Xbox360::delay_usec(uint32_t p_usec) const {
     if (p_usec == 0) return;
-    const int64_t interval = -(int64_t)p_usec * 10;
-    KeDelayExecutionThread(USER_MODE, 0, &interval);
+    struct timespec request;
+    request.tv_sec = (time_t)(p_usec / 1000000U);
+    request.tv_nsec = (long)(p_usec % 1000000U) * 1000L;
+    /* xsdk nanosleep waits until CLOCK_MONOTONIC reaches the deadline; a
+     * single KeDelayExecutionThread call may return up to one time-base tick early. */
+    (void)nanosleep(&request, NULL);
 }
 
 uint64_t OS_Xbox360::get_ticks_usec() const {
