@@ -23,7 +23,7 @@ class Xbox360TitleMetadataTests(unittest.TestCase):
                 validate_title_metadata(value, "Game", "1.0.0.0")
 
     def test_title_name_must_be_nonempty_and_printable(self):
-        for value in ("", "   ", "My\\nGame", "Bad\\x7fName"):
+        for value in ("", "   ", "My\nGame", "Bad\x7fName"):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 validate_title_metadata("474F4432", value, "1.0.0.0")
 

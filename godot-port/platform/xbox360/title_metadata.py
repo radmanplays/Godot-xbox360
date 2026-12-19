@@ -5,7 +5,7 @@ import argparse
 import re
 
 
-_TITLE_ID = re.compile(r"[0-9a-fA-F]{8}\\Z")
+_TITLE_ID = re.compile(r"[0-9a-fA-F]{8}")
 _VERSION_WIDTHS = (4, 4, 16, 8)
 
 
