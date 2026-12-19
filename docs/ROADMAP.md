@@ -1,6 +1,6 @@
 # Roadmap — code and CI scope
 
-This roadmap tracks work that can be implemented or validated through source changes, host-side tests, reproducible builds and GitHub Actions. It intentionally excludes console/emulator execution and hardware-only validation. Engine services and rendering are the active priority; exporter distribution and release automation are deferred until those areas reach their code/CI gates. See [Engine Services and Rendering Research](ENGINE_SERVICES_RENDERING_RESEARCH.md) for the source/API audit and implementation order.
+This roadmap tracks work that can be implemented or validated through source changes, host-side tests and reproducible local builds. It intentionally excludes console/emulator execution and hardware-only validation. Engine services and rendering are the active priority; exporter distribution and release automation are deferred until those areas reach their code/CI gates. See [Engine Services and Rendering Research](ENGINE_SERVICES_RENDERING_RESEARCH.md) for the source/API audit and implementation order.
 
 Status is based on the source currently in this branch. A checked item means the code or automated build exists; it does not imply full Godot feature parity.
 
@@ -11,7 +11,7 @@ Status is based on the source currently in this branch. A checked item means the
 - [x] Add version-checked Godot compatibility patches for the offline xsdk target.
 - [x] Detect the PowerPC xsdk toolchain and configure the SCons compiler/linker.
 - [x] Build the xsdk runtime library and ELF-to-XEX packaging tool in CI.
-- [x] Cross-compile and link the Godot Xbox 360 runtime and generate an XEX in GitHub Actions.
+- [x] Add the pinned PowerPC cross-build and XEX packaging target. A run for current HEAD remains required before marking the generated template verified.
 - [ ] Make clean-checkout setup a single documented command with explicit dependency/version checks and useful failure messages.
 - [ ] Add CI caching and artifact naming/version metadata so debug/release outputs are reproducible and easy to consume.
 
@@ -105,7 +105,7 @@ These tasks remain in the PR but should not displace engine-service or renderer 
 - [x] Inherit Godot's resource export pipeline to create a sidecar PCK beside the XEX template.
 - [ ] Finish the editor CI smoke test: correct the output binary path and verify both debug/release exports using mock XEX templates plus generated PCK files.
 - [ ] Verify preset persistence, include/exclude filters, script export modes and custom template selection in automated project fixtures.
-- [x] Parameterize the runtime build script and SCons packaging target for distinct debug/release XEX filenames; add CI steps to build and upload both named templates (the new workflow run must still pass before the artifacts are considered validated).
+- [x] Parameterize the runtime build script and SCons packaging target for distinct debug/release XEX filenames; the current branch still needs fresh builds and artifact inspection.
 - [ ] Independently build both debug and release templates with the pinned local toolchain and inspect their title metadata; this requires xsdk and the PowerPC compiler.
 - [ ] Add a no-`.tpz` custom editor bundle that includes/configures the matching templates; keep a `.tpz` as an optional convenience package only.
 - [ ] Wire export-preset title metadata into XEX packaging. **BLOCKED:** the pinned xsdk elf2xex.py embeds metadata during ELF-to-XEX conversion, while EditorExportPlatformPC exports from a prebuilt XEX template and has no linked ELF to pass back to elf2xex. Build-time title ID/name/version inputs are now validated; per-preset assignment needs an export architecture that builds/repackages an ELF for the selected preset.
