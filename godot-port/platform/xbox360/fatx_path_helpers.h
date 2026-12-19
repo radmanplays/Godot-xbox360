@@ -4,7 +4,7 @@
 #include <stddef.h>
 
 /* FATX accepts filename components up to 42 characters. xsdk passes ANSI
- * path bytes to the kernel, so this is a conservative byte-count check. */
+ * path bytes to the kernel; UTF-8 bytes outside ASCII are rejected below. */
 enum {
     XBOX360_FATX_MAX_COMPONENT_BYTES = 42,
     XBOX360_FATX_BACKUP_SUFFIX_BYTES = 4

@@ -244,6 +244,11 @@ else:
     )
     replace_once(
         file_access,
+        "\tpath = fix_path(p_path);\n",
+        "\tpath = fix_path(p_path);\n#ifdef XBOX360_ENABLED\n\tif (!xbox360_fatx_path_supported(path.utf8().get_data())) return ERR_FILE_BAD_PATH;\n#endif\n"
+    )
+    replace_once(
+        file_access,
         """\tif (is_backup_save_enabled() && (p_mode_flags & WRITE) && !(p_mode_flags & READ)) {
 \t\tsave_path = path;
 \t\tpath = path + ".tmp";
