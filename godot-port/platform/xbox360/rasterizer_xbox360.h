@@ -242,9 +242,10 @@ class RasterizerSceneXbox360 : public RasterizerSceneDummy {
         Color ambient_color;
         float background_energy;
         float ambient_energy;
+        int canvas_max_layer;
         EnvironmentData() : background(VS::ENV_BG_CLEAR_COLOR),
                 background_color(0, 0, 0, 1), ambient_color(0.2f, 0.2f, 0.2f, 1),
-                background_energy(1.0f), ambient_energy(1.0f) {}
+                background_energy(1.0f), ambient_energy(1.0f), canvas_max_layer(0) {}
     };
 
     struct LightInstanceData : public RID_Data {
@@ -332,7 +333,9 @@ private:
         UNSUPPORTED_ENV_SSAO = 1u << 3,
         UNSUPPORTED_ENV_DOF = 1u << 4,
         UNSUPPORTED_ENV_TONEMAP = 1u << 5,
-        UNSUPPORTED_ENV_ADJUSTMENT = 1u << 6
+        UNSUPPORTED_ENV_ADJUSTMENT = 1u << 6,
+        UNSUPPORTED_ENV_SKY_FOV = 1u << 7,
+        UNSUPPORTED_ENV_SKY_ORIENTATION = 1u << 8
     };
     void report_unsupported_environment_effect(uint32_t p_flag, const char *p_name);
     void prune_texture_cache();
@@ -360,6 +363,10 @@ public:
     virtual void environment_set_ambient_light(RID p_env, const Color &p_color,
             float p_energy = 1.0f, float p_sky_contribution = 0.0f);
     virtual void environment_set_sky(RID p_env, RID p_sky);
+    virtual void environment_set_sky_custom_fov(RID p_env, float p_scale);
+    virtual void environment_set_sky_orientation(RID p_env, const Basis &p_orientation);
+    virtual void environment_set_canvas_max_layer(RID p_env, int p_max_layer);
+    virtual int environment_get_canvas_max_layer(RID p_env);
     virtual void environment_set_dof_blur_near(RID p_env, bool p_enable, float p_distance, float p_transition, float p_far_amount, VS::EnvironmentDOFBlurQuality p_quality);
     virtual void environment_set_dof_blur_far(RID p_env, bool p_enable, float p_distance, float p_transition, float p_far_amount, VS::EnvironmentDOFBlurQuality p_quality);
     virtual void environment_set_glow(RID p_env, bool p_enable, int p_level_flags, float p_intensity, float p_strength, float p_bloom_threshold, VS::EnvironmentGlowBlendMode p_blend_mode, float p_hdr_bleed_threshold, float p_hdr_bleed_scale, float p_hdr_luminance_cap, bool p_bicubic_upscale, bool p_high_quality);

@@ -1847,6 +1847,32 @@ void RasterizerSceneXbox360::environment_set_sky(RID p_env, RID p_sky) {
     }
 }
 
+void RasterizerSceneXbox360::environment_set_sky_custom_fov(RID p_env, float p_scale) {
+    (void)p_env;
+    /* Environment::bg_sky_custom_fov defaults to zero in the pinned source. */
+    if (p_scale != 0.0f)
+        report_unsupported_environment_effect(UNSUPPORTED_ENV_SKY_FOV, "custom sky field of view");
+}
+
+void RasterizerSceneXbox360::environment_set_sky_orientation(RID p_env, const Basis &p_orientation) {
+    (void)p_env;
+    /* Environment initializes this to Basis() (identity); only non-default
+     * orientation changes require sky rendering, which this CPU renderer lacks. */
+    if (!p_orientation.is_equal_approx(Basis()))
+        report_unsupported_environment_effect(UNSUPPORTED_ENV_SKY_ORIENTATION, "sky orientation");
+}
+
+void RasterizerSceneXbox360::environment_set_canvas_max_layer(RID p_env, int p_max_layer) {
+    EnvironmentData *environment = environment_owner.getornull(p_env);
+    ERR_FAIL_NULL(environment);
+    environment->canvas_max_layer = p_max_layer;
+}
+
+int RasterizerSceneXbox360::environment_get_canvas_max_layer(RID p_env) {
+    EnvironmentData *environment = environment_owner.getornull(p_env);
+    return environment ? environment->canvas_max_layer : 0;
+}
+
 void RasterizerSceneXbox360::environment_set_dof_blur_near(RID p_env, bool p_enable, float p_distance,
         float p_transition, float p_far_amount, VS::EnvironmentDOFBlurQuality p_quality) {
     (void)p_env; (void)p_distance; (void)p_transition; (void)p_far_amount; (void)p_quality;

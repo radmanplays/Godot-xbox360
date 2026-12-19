@@ -125,6 +125,9 @@ The remaining structural work is resource parity and target-flag semantics rathe
 
 ### 3.2 Viewports and render targets
 
+The scene environment stores `canvas_max_layer` (default 0) and implements `environment_get_canvas_max_layer()`. This is required by pinned Godot `VisualServerViewport::_draw_viewport()`, which reads the value when `ENV_BG_CANVAS` is selected to decide which canvas layers render behind 3D. Sky custom FOV/orientation setters are also overridden and report non-default requests instead of silently inheriting dummy no-ops.
+
+
 Godot 3.5 Viewports can own separate 2D/3D worlds, act as render targets, expose a ViewportTexture, control clear/update behavior and be composited by a ViewportContainer. The Xbox rasterizer has independent software color/depth buffers per target and explicit target switching. It flushes the old target's color into its backing texture before switching, publishes a 3D scene pass before subsequent CanvasItem sampling, and composites target textures to the display framebuffer.
 
 **Implemented target contract.**
