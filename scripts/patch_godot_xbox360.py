@@ -100,8 +100,8 @@ def main():
         unix_scsub,
         'env.add_source_files(env.drivers_sources, "*.cpp")',
         '''if env["platform"] == "xbox360":
-\t# xsdk is an offline title environment: omit POSIX networking and syslog sources.
-\t# OS_Unix remains for filesystem, clock and thread services; title logging uses xsdk_log.
+\t# xsdk is an offline title environment: omit syslog and unsupported desktop-only sources.
+\t# The POSIX TCP/UDP/IP/DNS adapters below are retained with explicit IPv4 restrictions.
 \tenv.add_source_files(env.drivers_sources, [
 \t\t"dir_access_unix.cpp",
 \t\t"file_access_unix.cpp",
