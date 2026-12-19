@@ -13,7 +13,7 @@ The Godot renderer is no longer a pure headless dummy path. `RasterizerXbox360` 
 
 ## OS service compatibility
 
-The platform reports `XSDK_HARDWARE_THREADS` directly for `OS::get_processor_count()`. The pinned xsdk constant and `sysconf(_SC_NPROCESSORS_ONLN)` both report six hardware threads (three cores with two hardware threads each), which is the value Godot's default thread-pool sizing consumes. This is an explicit platform contract, not a physical-core count.
+`OS::move_to_trash()` returns `ERR_UNAVAILABLE` because FATX has no trash/recycle-bin service; permanent removal remains available through `DirAccess`. The platform reports `XSDK_HARDWARE_THREADS` directly for `OS::get_processor_count()`. The pinned xsdk constant and `sysconf(_SC_NPROCESSORS_ONLN)` both report six hardware threads (three cores with two hardware threads each), which is the value Godot's default thread-pool sizing consumes. This is an explicit platform contract, not a physical-core count.
 
 The inherited Unix processor-count implementation is compatible with xsdk: both configured and online processor queries report six hardware threads. The Xbox OS layer maps the console language returned by xsdk_system_language() to Godot locale tags, with host coverage for all twelve languages. System-directory requests return an empty path because xsdk has no desktop Documents/Downloads folder service. XAM message boxes and text-input dialogs are asynchronous and frame-pumped; callbacks are deferred to the originating Godot object, and the frame loop continues presenting while XAM UI is open. Godot's data, config and cache roots resolve to the same title-scoped `user://` root (`save:/` when mounted, `game:/` as a nonpersistent fallback), avoiding the base OS `.` path.
 

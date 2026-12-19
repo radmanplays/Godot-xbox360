@@ -113,6 +113,7 @@ public:
     virtual String get_locale() const;
     virtual int get_processor_count() const;
     virtual String get_system_dir(SystemDir p_dir, bool p_shared_storage = false) const;
+    virtual Error move_to_trash(const String &p_path);
     virtual String get_data_path() const;
     virtual String get_config_path() const;
     virtual String get_cache_path() const;

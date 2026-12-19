@@ -562,6 +562,13 @@ String OS_Xbox360::get_system_dir(SystemDir p_dir, bool p_shared_storage) const 
     return String();
 }
 
+Error OS_Xbox360::move_to_trash(const String &p_path) {
+    /* FATX has no recycle-bin/trash namespace. File deletion remains available
+     * through DirAccess::remove(), but cannot be made reversible here. */
+    (void)p_path;
+    return ERR_UNAVAILABLE;
+}
+
 Error OS_Xbox360::dialog_show(String p_title, String p_description,
         Vector<String> p_buttons, Object *p_obj, String p_callback) {
     if (xam_dialog_active) return ERR_BUSY;

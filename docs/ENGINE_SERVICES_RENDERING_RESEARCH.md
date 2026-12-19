@@ -99,6 +99,8 @@ The pinned xsdk contract is explicit: `xsdk_audio_next_frame()` waits for a free
 - The host pthread fixture now executes the patched xsdk callback against the queue model: initial silence is not counted as an underrun, one queued frame is consumed, sustained post-drain callbacks increment `silent`, close while idle succeeds, and close/reopen resets queue statistics while rejecting stale callback generations. This exercises the patched callback and its generation/drain barrier, not a physical XAudio device or Godot's full AudioServer worker; that end-to-end stream integration remains unverified.
 - Keep XMA decoding out of the PCM engine audio milestone: Godot's mixer already produces PCM and does not require the console's XMA voice path.
 
+**Trash/restore API.** The pinned Godot base implementation of `OS::move_to_trash()` returns generic `FAILED`; FATX/xsdk exposes permanent `unlink`/directory removal but no recycle-bin namespace or restore protocol. The Xbox override returns `ERR_UNAVAILABLE` explicitly. Applications can still permanently delete files through `DirAccess`; the OS trash API is not emulated.
+
 **Processor count and worker-pool sizing.** Pinned xsdk `include/xsdk/thread.h` defines `XSDK_HARDWARE_THREADS = 6`; `src/sysconf.c` returns the same value for both `_SC_NPROCESSORS_CONF` and `_SC_NPROCESSORS_ONLN`. Godot 3.5.3's inherited `OS_Unix::get_processor_count()` queries `sysconf(_SC_NPROCESSORS_ONLN)`, and `OS::get_default_thread_pool_size()` delegates to that method. `OS_Xbox360` now explicitly reports the xsdk constant, preserving the six-hardware-thread worker-pool value while avoiding accidental dependence on an unrelated libc sysconf path.
 
 ### 2.5 Time, threads and OS lifecycle

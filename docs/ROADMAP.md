@@ -53,6 +53,7 @@ Status is based on the source currently in this branch. A checked item means the
 - [x] Override `OS::debug_break()` with a diagnostic log and keep inherited POSIX signal handler installation disabled; remove duplicate XAM dialog declarations and guard their uniqueness with a host regression.
 - [x] Audit process/dynamic-library/signal behavior: keep the verified xsdk `getpid()` title PID for `OS_Unix::get_process_id()`, disable child creation/wait/kill and dynamic-library APIs, and avoid installing POSIX signal handlers because xsdk signals can terminate the only title process.
 - [x] Bind Godot processor-count/thread-pool sizing to xsdk's pinned six-hardware-thread constant; verify it agrees with xsdk `sysconf(_SC_NPROCESSORS_ONLN)`.
+- [x] Return `ERR_UNAVAILABLE` explicitly from `OS::move_to_trash()`; the pinned FATX filesystem has no recycle-bin or restore operation.
 - [ ] Audit remaining registered OS services and inherited `OS_Unix` methods outside the process/dynamic-library/signal group; implement supported services or return explicit unsupported results.
 
 ## Stage 2 — 2D rendering

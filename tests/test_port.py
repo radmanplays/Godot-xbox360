@@ -1341,6 +1341,10 @@ int main(void) {
         self.assertIn('#include "xsdk/thread.h"', source)
         processor_count = source.split("int OS_Xbox360::get_processor_count() const", 1)[1].split("\n}", 1)[0]
         self.assertIn("return XSDK_HARDWARE_THREADS;", processor_count)
+        self.assertIn("virtual Error move_to_trash(const String &p_path);", header)
+        trash = source.split("Error OS_Xbox360::move_to_trash(", 1)[1].split("\n}", 1)[0]
+        self.assertIn("return ERR_UNAVAILABLE;", trash)
+        self.assertIn("(void)p_path;", trash)
 
     def test_audio_worker_is_stopped_by_audio_server_before_os_finalize(self):
         os_source = (PORT / "os_xbox360.cpp").read_text(encoding="utf-8")
