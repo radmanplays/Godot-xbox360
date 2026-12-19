@@ -58,3 +58,8 @@ python3 tests/test_port.py
 ```
 
 The host tests do not compile the Godot platform overlay, verify SDK ABI compatibility, create an XEX, or test a console. A host helper test run does not compile the whole Godot overlay against the PowerPC toolchain, produce a target-verified XEX, execute the project on a console, or validate XAM/XAudio/Xenos runtime behavior. A fresh target build and hardware run remain separate validation gates. Do not treat a successful helper test as complete port validation.
+
+
+## XEX artifact manifest
+
+The repository build script creates an atomic `<XEX filename>.manifest.json` beside the copied template. It contains the actual Git revisions of the Godot source and xsdk checkout, explicit booleans for whether each equals the pinned revision, the debug/release target, PowerPC architecture, validated XEX title fields, file size and SHA-256. The script refuses to create a manifest for a missing or empty XEX. The manifest can be checked with standard JSON and SHA-256 tools. It is per-template metadata, not a combined editor/template distribution bundle.

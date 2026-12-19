@@ -46,6 +46,7 @@ Status meanings:
 | Validation | Current-head PowerPC compile/link/XEX and editor export | IN PROGRESS | Requires pinned xsdk compiler plus host editor; no target build claimed here |
 | Hardware | Xbox 360 runtime, audio, hotplug, persistence, XAM UI and display validation | NOT VERIFIED | Requires compatible console or validated emulator |
 
+| Export | Source-pinned XEX build manifest and SHA-256 integrity record | IMPLEMENTED | `scripts/write_build_manifest.py` runs after XEX generation; manifest unit fixtures added, execution pending |
 ## Operational constraints
 
 - The current renderer is CPU based and uploads its framebuffer for presentation. It is not a Xenos accelerated implementation or full GLES2/GLES3 renderer.

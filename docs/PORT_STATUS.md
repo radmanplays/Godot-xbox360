@@ -110,6 +110,8 @@ This is enough to attempt simple 2D and basic 3D scenes, not enough to claim bro
 
 ## Export workflow
 
+The XEX build now writes an atomic `<template>.manifest.json` sidecar after packaging. It records actual engine and SDK revisions, whether they match the baseline pins, build target, PowerPC architecture, validated title metadata, XEX byte size and SHA-256. This provides artifact provenance and a digest for later verification; it is not a combined distribution archive and does not constitute target runtime verification.
+
 The SCons XEX packaging step validates build-time metadata before invoking the pinned xsdk `elf2xex.py`: the ID must be exactly eight hexadecimal digits, the title name must be non-empty and printable, and the version components must fit xsdk's 4/4/16/8-bit `major.minor.build.fix` fields. The build script passes these values into SCons and tracks the validator as a packaging dependency. Per-preset metadata at editor export time is blocked by the XEX template boundary: `elf2xex.py` consumes a linked ELF, whereas the editor exporter selects a prebuilt XEX template and has no ELF to repackage.
 
 The overlay includes `platform/xbox360/export/export.cpp`, a native `EditorExportPlatformPC` subclass registered by Godot 3.5.3's existing SCons exporter discovery. It exposes an **Xbox 360** preset, fixes the target to 32-bit PowerPC, disables desktop block-compressed texture imports, accepts custom debug/release XEX templates (or installed `xbox360_debug.xex` / `xbox360_release.xex` templates), and delegates resource filtering/pack creation to Godot's standard exporter. The standard PC export path writes a sidecar PCK using the chosen XEX output basename.

@@ -56,6 +56,7 @@ Persistent execution ledger for docs/ROADMAP.md. Update it when implementation o
 |---|---|---|
 | Native Xbox 360 editor export platform and sidecar PCK contract | IMPLEMENTED | export/export.cpp; host editor export smoke test remains |
 | Debug/release template parameterization | IMPLEMENTED | platform SCsub and build script; current artifacts not built here |
+| Per-XEX source/revision/title/size/SHA-256 manifest | IMPLEMENTED | scripts/write_build_manifest.py is invoked after XEX packaging; tests/test_build_manifest.py is wired into the host suite, execution pending |
 | Preset persistence, include/exclude and script-mode export tests | NOT STARTED | Add pinned host-editor fixture |
 | Build-time XEX title ID/name/version validation | IMPLEMENTED | title_metadata.py mirrors the pinned elf2xex 4/4/16/8-bit version parser; host tests added |
 | Per-preset XEX metadata and isolated save IDs | BLOCKED | elf2xex consumes an ELF and writes the XEX; the current editor exporter only has a prebuilt XEX and cannot repackage its metadata |

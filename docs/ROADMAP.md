@@ -95,6 +95,8 @@ Status is based on the source currently in this branch. A checked item means the
 - [ ] Add host reference-image tests for the supported 3D feature matrix.
 - [ ] Design and implement a Xenos GPU backend, shader translation/compilation and GPU resource lifecycle; begin with CanvasItem and a basic textured mesh, then expand coverage. Retain the CPU renderer as a fallback/reference path.
 
+- [x] Generate an atomic JSON sidecar for each XEX template with actual Godot/xsdk revisions, pin-match flags, build target, architecture, title metadata, byte size and SHA-256 digest; the host manifest tests are added but have not yet been run as part of the repository suite.
+
 ## Stage 4 — deferred: native editor exporter and templates
 
 These tasks remain in the PR but should not displace engine-service or renderer work until Stages 1–3 reach their code/CI gates.

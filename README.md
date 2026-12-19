@@ -186,3 +186,10 @@ Use `scripts/build_godot_port.sh` with the pinned Godot source, xsdk checkout an
 ## License
 
 New files in this development kit are MIT-licensed; see `LICENSE`. Godot and xsdk remain separate projects under their respective licenses. See `THIRD_PARTY_NOTICES.md`.
+
+
+## XEX build manifest
+
+After producing and copying the XEX template, `scripts/build_godot_port.sh` invokes `scripts/write_build_manifest.py`. The resulting `<template>.manifest.json` sidecar records the actual Godot and xsdk commit hashes, whether each matches the pinned revision, build target, PowerPC architecture, title ID/name/version, XEX byte size and SHA-256 digest. The manifest is written atomically. An explicitly overridden source revision is recorded as unpinned rather than being misreported as the baseline.
+
+The manifest describes one XEX. It is not a combined editor/template release bundle and does not prove that the target binary boots. Run `bash scripts/run_host_tests.sh` for the portable manifest and metadata unit tests; perform the pinned PowerPC build and console checks separately.
