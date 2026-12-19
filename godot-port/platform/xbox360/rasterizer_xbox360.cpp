@@ -2233,9 +2233,17 @@ void RasterizerSceneXbox360::render_scene(const Transform &p_cam_transform,
         int p_reflection_probe_cull_count, RID p_environment, RID p_shadow_atlas,
         RID p_reflection_atlas, RID p_reflection_probe, int p_reflection_probe_pass) {
     (void)p_eye;
-    (void)p_light_cull_result;
-    (void)p_light_cull_count;
-    if (p_shadow_atlas.is_valid() && !unsupported_shadows_logged) {
+    bool shadow_requested = p_shadow_atlas.is_valid();
+    if (storage && p_light_cull_result && p_light_cull_count > 0) {
+        for (int i = 0; i < p_light_cull_count; ++i) {
+            LightInstanceData *light_instance = light_instance_owner.getornull(p_light_cull_result[i]);
+            if (light_instance && storage->light_has_shadow(light_instance->light)) {
+                shadow_requested = true;
+                break;
+            }
+        }
+    }
+    if (shadow_requested && !unsupported_shadows_logged) {
         unsupported_shadows_logged = true;
         xsdk_log_write("godot 3D: shadow atlas requested but shadow maps and shadow receiving are unsupported");
     }

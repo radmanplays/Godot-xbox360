@@ -661,6 +661,8 @@ NTSTATUS xsdk_audio_speakers(void) { return STATUS_SUCCESS; }
         self.assertIn("spatial shader source is retained for cull metadata, but shader compilation/execution is unsupported", renderer)
         self.assertIn("unsupported_material_shader_logged", header)
         self.assertIn("shadow maps and shadow receiving are unsupported", renderer)
+        self.assertIn("storage->light_has_shadow(light_instance->light)", renderer)
+        self.assertIn("bool shadow_requested = p_shadow_atlas.is_valid()", renderer)
         self.assertIn("reflection probes and reflection atlases are unsupported", renderer)
         self.assertIn("sky environment rendering is unsupported", renderer)
         self.assertIn("environment_set_fog_depth", header)
