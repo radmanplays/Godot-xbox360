@@ -557,6 +557,16 @@ class PortTests(unittest.TestCase):
         self.assertIn("source_extent - destination_end_margin * scale_ratio", helper)
 
 
+    def test_3d_renderer_reports_unimplemented_culling_and_scene_effects(self):
+        renderer = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
+        header = (PORT / "rasterizer_xbox360.h").read_text(encoding="utf-8")
+        self.assertIn("backface and per-material cull modes are unsupported", renderer)
+        self.assertIn("shadow maps and shadow receiving are unsupported", renderer)
+        self.assertIn("reflection probes and reflection atlases are unsupported", renderer)
+        self.assertIn("sky environment rendering is unsupported", renderer)
+        self.assertIn("unsupported_culling_logged", header)
+
+
     def test_canvas_renderer_reports_unsupported_lights_materials_and_effects(self):
         renderer = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
         header = (PORT / "rasterizer_xbox360.h").read_text(encoding="utf-8")

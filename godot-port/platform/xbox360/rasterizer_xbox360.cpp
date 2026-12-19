@@ -1646,6 +1646,10 @@ RasterizerSceneXbox360::RasterizerSceneXbox360(RasterizerStorageXbox360 *p_stora
     width = 0;
     height = 0;
     cache_frame = 0;
+    unsupported_culling_logged = false;
+    unsupported_shadows_logged = false;
+    unsupported_reflections_logged = false;
+    unsupported_sky_logged = false;
 }
 
 RID RasterizerSceneXbox360::light_instance_create(RID p_light) {
@@ -1808,6 +1812,10 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
         bool perspective_correct, const Color &ambient, const Vector<RenderLight> &lights) {
     if (!instance || !instance->visible || !mesh.is_valid() ||
             !VisualServer::get_singleton()) return;
+    if (!unsupported_culling_logged) {
+        unsupported_culling_logged = true;
+        xsdk_log_write("godot 3D: backface and per-material cull modes are unsupported; software mesh surfaces are double-sided");
+    }
 
     VisualServer *visual_server = VisualServer::get_singleton();
     const int surface_count = visual_server->mesh_get_surface_count(mesh);
@@ -2022,12 +2030,16 @@ void RasterizerSceneXbox360::render_scene(const Transform &p_cam_transform,
     (void)p_eye;
     (void)p_light_cull_result;
     (void)p_light_cull_count;
-    (void)p_reflection_probe_cull_result;
-    (void)p_reflection_probe_cull_count;
-    (void)p_shadow_atlas;
-    (void)p_reflection_atlas;
-    (void)p_reflection_probe;
-    (void)p_reflection_probe_pass;
+    if (p_shadow_atlas.is_valid() && !unsupported_shadows_logged) {
+        unsupported_shadows_logged = true;
+        xsdk_log_write("godot 3D: shadow atlas requested but shadow maps and shadow receiving are unsupported");
+    }
+    if ((p_reflection_probe_cull_count > 0 || p_reflection_atlas.is_valid() ||
+            p_reflection_probe.is_valid() || p_reflection_probe_pass != 0) &&
+            !unsupported_reflections_logged) {
+        unsupported_reflections_logged = true;
+        xsdk_log_write("godot 3D: reflection probes and reflection atlases are unsupported");
+    }
     if (!pixels || !depth_buffer || width <= 0 || height <= 0) return;
 
     renderer.clear_depth();
@@ -2037,6 +2049,10 @@ void RasterizerSceneXbox360::render_scene(const Transform &p_cam_transform,
     EnvironmentData *environment = environment_owner.getornull(p_environment);
     if (environment) {
         ambient = environment->ambient_color * environment->ambient_energy;
+        if (environment->background == VS::ENV_BG_SKY && !unsupported_sky_logged) {
+            unsupported_sky_logged = true;
+            xsdk_log_write("godot 3D: sky environment rendering is unsupported");
+        }
         if (environment->background == VS::ENV_BG_COLOR ||
                 environment->background == VS::ENV_BG_COLOR_SKY) {
             const Color bg(environment->background_color.r * environment->background_energy,

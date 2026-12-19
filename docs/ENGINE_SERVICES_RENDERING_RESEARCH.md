@@ -159,7 +159,9 @@ A source audit found that the second triangle of `draw_textured_quad()` omitted 
 
 **Already present.** The current CPU scene path handles basic indexed/unindexed triangles, strips/fans, camera transforms, clipping, depth, normals, vertex colors, UV0, basic albedo textures and diffuse directional/omni/spot lighting.
 
-**Remaining geometry semantics.**
+**Remaining geometry semantics.** Backface culling and per-material front/back/disabled cull modes are not implemented; the CPU rasterizer currently draws mesh surfaces double-sided and logs this limitation once. The scene path also logs when shadow atlases, reflection probes or sky backgrounds are requested but unsupported.
+
+
 - Skeleton/bone deformation and blend shapes.
 - CPU MultiMesh storage supports 2D/3D instance transforms, optional float/8-bit colors and custom data, bulk array replacement, visible-instance limits and transformed AABB calculation. The 2D CanvasItem renderer draws visible instances through the 2D mesh path. The 3D scene renderer expands visible MultiMesh instances into CPU mesh submissions, including 2D/3D transforms and instance color modulation. Physics interpolation, custom-data shader semantics, particles, immediate geometry and LOD remain unsupported.
 - Additional surface formats/attributes, UV2/lightmaps and proper instance/surface material precedence for all material types.
