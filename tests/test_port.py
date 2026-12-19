@@ -1007,6 +1007,18 @@ class PortTests(unittest.TestCase):
         self.assertIn("(quit_requested || force_quit) && !xam_dialog_active", source)
 
 
+    def test_shader_source_is_retained_for_material_render_modes(self):
+        header = (PORT / "rasterizer_xbox360.h").read_text(encoding="utf-8")
+        source = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
+        self.assertIn("struct ShaderData : public RID_Data", header)
+        self.assertIn("RID_Owner<ShaderData> shader_owner", header)
+        self.assertIn("virtual RID shader_create()", header)
+        self.assertIn("virtual void shader_set_code", header)
+        self.assertIn("virtual String shader_get_code", header)
+        self.assertIn("shader->code = p_code", source)
+        self.assertIn("shader_get_code(shader)", source)
+
+
     def test_material_cull_mode_helper(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             binary = Path(temp_dir) / "material_helpers_test"

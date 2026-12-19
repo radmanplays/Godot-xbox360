@@ -11,6 +11,7 @@
 #include "nine_patch_helpers.h"
 #include "multimesh_helpers.h"
 #include "viewport_helpers.h"
+#include "material_helpers.h"
 
 #include "core/print_string.h"
 #include "core/project_settings.h"
@@ -1078,6 +1079,23 @@ void RasterizerStorageXbox360::texture_set_flags(RID p_texture, uint32_t p_flags
 void RasterizerStorageXbox360::texture_set_proxy(RID p_proxy, RID p_base) {
     RasterizerStorageDummy::texture_set_proxy(p_proxy, p_base);
     bump_texture_revision(p_proxy);
+}
+
+RID RasterizerStorageXbox360::shader_create() {
+    ShaderData *shader = memnew(ShaderData);
+    ERR_FAIL_COND_V(!shader, RID());
+    return shader_owner.make_rid(shader);
+}
+
+void RasterizerStorageXbox360::shader_set_code(RID p_shader, const String &p_code) {
+    ShaderData *shader = shader_owner.getornull(p_shader);
+    ERR_FAIL_NULL(shader);
+    shader->code = p_code;
+}
+
+String RasterizerStorageXbox360::shader_get_code(RID p_shader) const {
+    const ShaderData *shader = shader_owner.getornull(p_shader);
+    return shader ? shader->code : String();
 }
 
 RID RasterizerStorageXbox360::material_create() {

@@ -37,6 +37,9 @@ class RasterizerStorageXbox360 : public RasterizerStorageDummy {
         }
     };
 
+    struct ShaderData : public RID_Data {
+        String code;
+    };
     struct MaterialParam {
         StringName name;
         Variant value;
@@ -105,6 +108,7 @@ class RasterizerStorageXbox360 : public RasterizerStorageDummy {
     Vector<TextureRevision> texture_revisions;
     void bump_texture_revision(RID p_texture);
     mutable RID_Owner<LightData> light_owner;
+    mutable RID_Owner<ShaderData> shader_owner;
     mutable RID_Owner<MaterialData> material_owner;
     mutable RID_Owner<RenderTargetData> render_target_owner;
     mutable RID_Owner<MultiMeshData> multimesh_owner;
@@ -112,6 +116,10 @@ class RasterizerStorageXbox360 : public RasterizerStorageDummy {
     Vector<MeshCustomAabb> custom_aabbs;
 
 public:
+    virtual RID shader_create();
+    virtual void shader_set_code(RID p_shader, const String &p_code);
+    virtual String shader_get_code(RID p_shader) const;
+
     virtual void texture_allocate(RID p_texture, int p_width, int p_height, int p_depth_3d,
             Image::Format p_format, VisualServer::TextureType p_type = VS::TEXTURE_TYPE_2D,
             uint32_t p_flags = VS::TEXTURE_FLAGS_DEFAULT);
