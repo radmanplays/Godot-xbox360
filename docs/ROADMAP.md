@@ -48,7 +48,8 @@ Status is based on the source currently in this branch. A checked item means the
 - [x] Keep the frame pump and XAM-owned buffers alive until an outstanding dialog completes before honoring Godot/OS exit requests.
 - [x] Add host-side XAM overlapped-operation transition tests for pending start, incomplete poll, successful completion, cancellation/error and quit deferral; the pure helper executes without kernel/XAM calls.
 - [x] Override `OS::debug_break()` with a diagnostic log and keep inherited POSIX signal handler installation disabled; remove duplicate XAM dialog declarations and guard their uniqueness with a host regression.
-- [ ] Audit every remaining registered OS service, including process/dynamic-library/signal paths and other unreviewed Godot virtual services; implement supported services or return explicit unsupported results.
+- [x] Audit process/dynamic-library/signal behavior: keep the verified xsdk `getpid()` title PID for `OS_Unix::get_process_id()`, disable child creation/wait/kill and dynamic-library APIs, and avoid installing POSIX signal handlers because xsdk signals can terminate the only title process.
+- [ ] Audit remaining registered OS services and inherited `OS_Unix` methods outside the process/dynamic-library/signal group; implement supported services or return explicit unsupported results.
 
 ## Stage 2 — 2D rendering
 

@@ -394,6 +394,18 @@ class PortTests(unittest.TestCase):
             running_xbox = running_block.split("#ifdef XBOX360_ENABLED", 1)[1].split("#else", 1)[0]
             self.assertIn("return false;", running_xbox)
             self.assertNotIn("waitpid(", running_xbox)
+            process_id = os_unix.split("int OS_Unix::get_process_id() const", 1)[1].split(
+                "bool OS_Unix::is_process_running(", 1)[0]
+            self.assertIn("return getpid();", process_id)
+            self.assertNotIn("ERR_UNAVAILABLE", process_id)
+            xbox_os = (PORT / "os_xbox360.cpp").read_text(encoding="utf-8")
+            self.assertIn("Error OS_Xbox360::execute(", xbox_os)
+            self.assertIn("Error OS_Xbox360::kill(const ProcessID &p_pid)", xbox_os)
+            self.assertIn("bool OS_Xbox360::is_process_running(const ProcessID &p_pid) const", xbox_os)
+            process_stubs = xbox_os.split("Error OS_Xbox360::execute(", 1)[1].split(
+                "bool OS_Xbox360::has_environment(", 1)[0]
+            self.assertEqual(process_stubs.count("return ERR_UNAVAILABLE;"), 2)
+            self.assertIn("return false;", process_stubs)
             net_socket = (source / "drivers/unix/net_socket_posix.cpp").read_text(encoding="utf-8")
             ip_unix = (source / "drivers/unix/ip_unix.cpp").read_text(encoding="utf-8")
             self.assertIn("ip_type = IP::TYPE_IPV4;", net_socket)
