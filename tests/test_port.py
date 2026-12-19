@@ -444,6 +444,7 @@ class PortTests(unittest.TestCase):
             self.assertIn("poll(&descriptor, 1, wait_ms)", net_poll_xbox)
             self.assertNotIn("select(", net_poll_xbox)
             self.assertNotIn("check_fd(fd, 1)", net_poll_xbox)
+            self.assertIn("(POLLIN | POLLHUP)", net_poll_xbox)
             recv_timeout = net_sockets.split("int mbedtls_net_recv_timeout(", 1)[1].split(
                 "Write at most 'len' characters", 1)[0]
             recv_timeout_xbox = recv_timeout.split("#ifdef XBOX360_ENABLED", 1)[1].split("#else", 1)[0]

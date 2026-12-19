@@ -264,7 +264,7 @@ else:
         "\tif (ret == 0) return 0;\n"
         "\tif (descriptor.revents & (POLLERR | POLLNVAL)) return MBEDTLS_ERR_NET_POLL_FAILED;\n"
         "\tret = 0;\n"
-        "\tif (descriptor.revents & POLLIN) ret |= MBEDTLS_NET_POLL_READ;\n"
+        "\tif (descriptor.revents & (POLLIN | POLLHUP)) ret |= MBEDTLS_NET_POLL_READ;\n"
         "\tif (descriptor.revents & POLLOUT) ret |= MBEDTLS_NET_POLL_WRITE;\n"
         "\treturn ret;"
     )
