@@ -178,7 +178,7 @@ int main() {
     canvas.fill_textured_triangle(
             Xbox360Point(0, 0), Xbox360Point(7, 0), Xbox360Point(0, 7),
             Xbox360Point(-1.0f, 0.5f), Xbox360Point(1.0f, 0.5f), Xbox360Point(1.0f, 0.5f),
-            clip_texture, 8, 1, 0xFFFFFFFFu, false, false, true, 0.25f, 0.75f, 0.0f, 1.0f);
+            clip_texture, 8, 1, 0xFFFFFFFFu, false, false, false, true, 0.25f, 0.75f, 0.0f, 1.0f);
     assert(pixel_at(pixels, 8, 1, 1) == 0xFF00FF00u);
 
     /* Repeated texture coordinates wrap like the CANVAS_RECT_TILE path;

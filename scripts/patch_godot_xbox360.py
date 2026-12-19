@@ -12,6 +12,47 @@ def replace_once(path, old, new):
         raise RuntimeError("Expected Godot 3.5.3 source fragment not found: " + str(path))
     path.write_text(text.replace(old, new, 1), encoding="utf-8")
 
+def find_matching_brace(text, open_brace):
+    depth = 0
+    quote = None
+    escaped = False
+    line_comment = False
+    block_comment = False
+    index = open_brace
+    while index < len(text):
+        char = text[index]
+        next_char = text[index + 1] if index + 1 < len(text) else ""
+        if line_comment:
+            if char == "\n":
+                line_comment = False
+        elif block_comment:
+            if char == "*" and next_char == "/":
+                block_comment = False
+                index += 1
+        elif quote:
+            if escaped:
+                escaped = False
+            elif char == "\\\\":
+                escaped = True
+            elif char == quote:
+                quote = None
+        elif char == "/" and next_char == "/":
+            line_comment = True
+            index += 1
+        elif char == "/" and next_char == "*":
+            block_comment = True
+            index += 1
+        elif char == '"' or char == "'":
+            quote = char
+        elif char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+            if depth == 0:
+                return index
+        index += 1
+    return -1
+
 def wrap_function(path, signature, next_signature, stub):
     text = path.read_text(encoding="utf-8")
     start = text.find(signature)
@@ -20,16 +61,15 @@ def wrap_function(path, signature, next_signature, stub):
     end = text.find(next_signature, start)
     if end < 0:
         raise RuntimeError("Function boundary not found after: " + signature)
-    block = text[start:end]
-    if "#ifdef XBOX360_ENABLED" in block:
-        return
-    brace = block.find("{")
-    close = block.rfind("}")
-    if brace < 0 or close < brace:
+    brace = text.find("{", start, end)
+    close = find_matching_brace(text, brace) if brace >= 0 else -1
+    if brace < 0 or close < 0 or close >= end:
         raise RuntimeError("Malformed function body: " + signature)
-    body = block[brace + 1:close]
-    wrapped = block[:brace + 1] + "\n#ifdef XBOX360_ENABLED\n" + stub + "\n#else\n" + body + "\n#endif\n}\n\n"
-    path.write_text(text[:start] + wrapped + text[end:], encoding="utf-8")
+    body = text[brace + 1:close]
+    if "#ifdef XBOX360_ENABLED" in body:
+        return
+    wrapped = text[start:brace + 1] + "\n#ifdef XBOX360_ENABLED\n" + stub + "\n#else\n" + body + "\n#endif\n}"
+    path.write_text(text[:start] + wrapped + text[close + 1:], encoding="utf-8")
 
 def main():
     if len(sys.argv) != 2:

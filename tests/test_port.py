@@ -689,7 +689,7 @@ class PortTests(unittest.TestCase):
         self.assertIn("bool texture_repeat = false", renderer)
         self.assertIn("const bool repeat_uv = tile || texture_repeat", renderer)
         self.assertIn("const bool use_mirrored_repeat = mirrored_repeat && !tile", renderer)
-        self.assertEqual(renderer.count("packed_modulate, repeat_uv, filter, mirrored_repeat, clip_uv"), 2)
+        self.assertEqual(renderer.count("packed_modulate, repeat_uv, filter, use_mirrored_repeat, clip_uv"), 2)
         self.assertIn("texture->filter, texture->repeat, texture->mirrored_repeat", renderer)
         self.assertIn("region ? fabsf(source.size.x) : fabsf(rect.size.x)", renderer)
         self.assertIn("region ? fabsf(source.size.y) : fabsf(rect.size.y)", renderer)
@@ -1161,7 +1161,7 @@ class PortTests(unittest.TestCase):
     def test_textured_canvas_quad_applies_filter_to_both_triangles(self):
         renderer = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
         quad = renderer.split("static void draw_textured_quad", 1)[1].split("static void draw_nine_patch", 1)[0]
-        self.assertEqual(quad.count("packed_modulate, repeat_uv, filter, clip_uv"), 2)
+        self.assertEqual(quad.count("packed_modulate, repeat_uv, filter, use_mirrored_repeat, clip_uv"), 2)
 
     def test_fatx_path_helpers(self):
         helper = PORT / "fatx_path_helpers.h"
