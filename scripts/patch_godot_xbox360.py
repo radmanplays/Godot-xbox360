@@ -534,6 +534,16 @@ else:
         "\t}"
     )
 
+    # xsdk poll() reports a stale/closed socket as a positive result with
+    # POLLNVAL in revents; POSIX callers must not treat that as readiness.
+    replace_once(
+        net_socket,
+        "\tif (ret < 0 || pfd.revents & POLLERR) {\n\t\t_get_socket_error();",
+        "\tif (ret < 0 || pfd.revents & (POLLERR | POLLNVAL)) {\n"
+        "\t\tif (pfd.revents & POLLNVAL) errno = EBADF;\n"
+        "\t\telse _get_socket_error();",
+    )
+
     wrap_function(
         net_socket,
         "int NetSocketPosix::get_available_bytes() const",

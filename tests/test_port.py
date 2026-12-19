@@ -463,6 +463,11 @@ class PortTests(unittest.TestCase):
                 "return FAILED;", 1)[0]
             self.assertIn("getsockopt(_sock, SOL_SOCKET, SO_ERROR", poll_error)
             self.assertIn("errno = socket_error", poll_error)
+            socket_poll = net_socket.split("Error NetSocketPosix::poll(", 1)[1].split(
+                "Ref<NetSocket> NetSocketPosix::accept(", 1)[0]
+            self.assertIn("(POLLERR | POLLNVAL)", socket_poll)
+            self.assertIn("if (pfd.revents & POLLNVAL) errno = EBADF;", socket_poll)
+            self.assertIn("else _get_socket_error();", socket_poll)
             resolve_xbox = ip_unix.split("void IP_Unix::_resolve_hostname(", 1)[1].split("#else", 1)[0]
             self.assertIn("hints.ai_family = AF_INET;", resolve_xbox)
             self.assertIn("p_type != TYPE_IPV4 && p_type != TYPE_ANY", resolve_xbox)
