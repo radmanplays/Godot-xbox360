@@ -2,7 +2,94 @@
 #define GODOT_XBOX360_MATERIAL_HELPERS_H
 #include <stddef.h>
 #include <string.h>
-enum Xbox360MaterialCullMode { XBOX360_MATERIAL_CULL_BACK=0, XBOX360_MATERIAL_CULL_FRONT=1, XBOX360_MATERIAL_CULL_DISABLED=2 };
-static inline bool xbox360_shader_source_has_token(const char *begin,const char *end,const char *token){if(!begin||!end||!token||end<begin)return false;const size_t n=strlen(token),available=(size_t)(end-begin);if(n>available)return false;for(size_t i=0;i+n<=available;++i){const char *p=begin+i;if(strncmp(p,token,n)!=0)continue;const bool left=p==begin||!((p[-1]>='a'&&p[-1]<='z')||(p[-1]>='A'&&p[-1]<='Z')||(p[-1]>='0'&&p[-1]<='9')||p[-1]=='_');const char *after=p+n;const bool right=after==end||!((*after>='a'&&*after<='z')||(*after>='A'&&*after<='Z')||(*after>='0'&&*after<='9')||*after=='_');if(left&&right)return true;}return false;}
-static inline int xbox360_material_cull_mode_from_shader_source(const char *source){if(!source)return XBOX360_MATERIAL_CULL_BACK;const char *mode=strstr(source,"render_mode");if(!mode)return XBOX360_MATERIAL_CULL_BACK;const char *end=strchr(mode,';');if(!end)end=mode+strlen(mode);if(xbox360_shader_source_has_token(mode,end,"cull_disabled"))return XBOX360_MATERIAL_CULL_DISABLED;if(xbox360_shader_source_has_token(mode,end,"cull_front"))return XBOX360_MATERIAL_CULL_FRONT;return XBOX360_MATERIAL_CULL_BACK;}
+
+enum Xbox360MaterialCullMode {
+    XBOX360_MATERIAL_CULL_BACK = 0,
+    XBOX360_MATERIAL_CULL_FRONT = 1,
+    XBOX360_MATERIAL_CULL_DISABLED = 2
+};
+
+static inline bool xbox360_shader_identifier_char(char value) {
+    return (value >= 'a' && value <= 'z') || (value >= 'A' && value <= 'Z') ||
+            (value >= '0' && value <= '9') || value == '_';
+}
+
+static inline const char *xbox360_shader_skip_comment_or_string(const char *cursor, const char *end) {
+    if (cursor >= end) return end;
+    if (end - cursor >= 2 && cursor[0] == '/' && cursor[1] == '/') {
+        cursor += 2;
+        while (cursor < end && *cursor != '\n') ++cursor;
+        return cursor;
+    }
+    if (end - cursor >= 2 && cursor[0] == '/' && cursor[1] == '*') {
+        cursor += 2;
+        while (end - cursor >= 2 && !(cursor[0] == '*' && cursor[1] == '/')) ++cursor;
+        return end - cursor >= 2 ? cursor + 2 : end;
+    }
+    if (*cursor == '"' || *cursor == '\'') {
+        const char quote = *cursor++;
+        bool escaped = false;
+        while (cursor < end) {
+            if (escaped) {
+                escaped = false;
+            } else if (*cursor == '\\') {
+                escaped = true;
+            } else if (*cursor == quote) {
+                return cursor + 1;
+            }
+            ++cursor;
+        }
+        return end;
+    }
+    return cursor;
+}
+
+static inline const char *xbox360_shader_find_token(const char *begin, const char *end, const char *token) {
+    if (!begin || !end || !token || end < begin) return NULL;
+    const size_t token_length = strlen(token);
+    for (const char *cursor = begin; cursor < end;) {
+        const char *next = xbox360_shader_skip_comment_or_string(cursor, end);
+        if (next != cursor) {
+            cursor = next;
+            continue;
+        }
+        if ((size_t)(end - cursor) >= token_length && strncmp(cursor, token, token_length) == 0) {
+            const bool left = cursor == begin || !xbox360_shader_identifier_char(cursor[-1]);
+            const char *after = cursor + token_length;
+            const bool right = after == end || !xbox360_shader_identifier_char(*after);
+            if (left && right) return cursor;
+        }
+        ++cursor;
+    }
+    return NULL;
+}
+
+static inline const char *xbox360_shader_statement_end(const char *begin, const char *end) {
+    for (const char *cursor = begin; cursor < end;) {
+        const char *next = xbox360_shader_skip_comment_or_string(cursor, end);
+        if (next != cursor) {
+            cursor = next;
+            continue;
+        }
+        if (*cursor == ';') return cursor;
+        ++cursor;
+    }
+    return end;
+}
+
+static inline bool xbox360_shader_source_has_token(const char *begin, const char *end, const char *token) {
+    return xbox360_shader_find_token(begin, end, token) != NULL;
+}
+
+static inline int xbox360_material_cull_mode_from_shader_source(const char *source) {
+    if (!source) return XBOX360_MATERIAL_CULL_BACK;
+    const char *source_end = source + strlen(source);
+    const char *render_mode = xbox360_shader_find_token(source, source_end, "render_mode");
+    if (!render_mode) return XBOX360_MATERIAL_CULL_BACK;
+    const char *mode_begin = render_mode + strlen("render_mode");
+    const char *mode_end = xbox360_shader_statement_end(mode_begin, source_end);
+    if (xbox360_shader_source_has_token(mode_begin, mode_end, "cull_disabled")) return XBOX360_MATERIAL_CULL_DISABLED;
+    if (xbox360_shader_source_has_token(mode_begin, mode_end, "cull_front")) return XBOX360_MATERIAL_CULL_FRONT;
+    return XBOX360_MATERIAL_CULL_BACK;
+}
 #endif
