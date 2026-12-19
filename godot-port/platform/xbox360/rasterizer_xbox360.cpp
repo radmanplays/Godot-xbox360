@@ -219,7 +219,7 @@ static void draw_textured_quad(Xbox360SoftwareCanvas &canvas, const Transform2D 
     canvas.fill_textured_triangle(a, b, c, uv0, uv1, uv2, rgba, image_width, image_height,
             packed_modulate, repeat_uv, filter, clip_uv, clip_min_u, clip_max_u, clip_min_v, clip_max_v);
     canvas.fill_textured_triangle(a, c, d, uv0, uv2, uv3, rgba, image_width, image_height,
-            packed_modulate, tile, filter, clip_uv, clip_min_u, clip_max_u, clip_min_v, clip_max_v);
+            packed_modulate, repeat_uv, filter, clip_uv, clip_min_u, clip_max_u, clip_min_v, clip_max_v);
 }
 
 static void draw_nine_patch(Xbox360SoftwareCanvas &canvas, const Transform2D &transform,
