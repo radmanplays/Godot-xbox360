@@ -1340,6 +1340,35 @@ static inline float xbox360_particle_initial_phase(int index, int count,
     return phase * phase_duration;
 }
 
+/* Sample a horizontal RGBA8 particle ramp with linear interpolation.
+ * CurveTexture values use the red channel; GradientTexture ramps use RGBA. */
+static inline void xbox360_particle_sample_ramp_rgba8(const uint8_t *pixels,
+        int width, int height, float position, uint8_t result[4]) {
+    if (!result) return;
+    result[0] = result[1] = result[2] = result[3] = 255u;
+    if (!pixels || width <= 0 || height <= 0) return;
+    position = xbox360_clampf(position, 0.0f, 1.0f);
+    const float x = position * (float)(width - 1);
+    const int x0 = (int)floorf(x);
+    const int x1 = x0 + 1 < width ? x0 + 1 : x0;
+    const int y = height / 2;
+    const float fraction = x - (float)x0;
+    const size_t index0 = ((size_t)y * (size_t)width + (size_t)x0) * 4u;
+    const size_t index1 = ((size_t)y * (size_t)width + (size_t)x1) * 4u;
+    for (int channel = 0; channel < 4; ++channel) {
+        const float a = (float)pixels[index0 + (size_t)channel];
+        const float b = (float)pixels[index1 + (size_t)channel];
+        result[channel] = (uint8_t)(a + (b - a) * fraction + 0.5f);
+    }
+}
+
+static inline float xbox360_particle_sample_curve_rgba8(const uint8_t *pixels,
+        int width, int height, float position) {
+    uint8_t sample[4] = { 255u, 255u, 255u, 255u };
+    xbox360_particle_sample_ramp_rgba8(pixels, width, height, position, sample);
+    return (float)sample[0] * (1.0f / 255.0f);
+}
+
 /* Uniform-volume ring/cylinder emission. The radius is sampled uniformly by
  * area between the inner and outer radii, not linearly (which overpopulates
  * the centre). The axis and basis are normalized with a stable fallback. */
