@@ -2074,11 +2074,15 @@ void RasterizerStorageXbox360::particles_simulate(ParticlesData *particles, floa
         const float speed = initial_velocity * (1.0f - initial_velocity_random *
                 xbox360_particles_random01(particles->random_state));
         p.velocity = direction * speed;
-        const float signed_random = xbox360_particles_random01(particles->random_state) * 2.0f - 1.0f;
-        p.linear_accel = linear_accel * (1.0f + signed_random * linear_accel_random);
-        p.radial_accel = radial_accel * (1.0f + signed_random * radial_accel_random);
-        p.tangential_accel = tangential_accel *
-                (1.0f + signed_random * tangential_accel_random);
+        p.linear_accel = linear_accel * (1.0f +
+                (xbox360_particles_random01(particles->random_state) * 2.0f - 1.0f) *
+                linear_accel_random);
+        p.radial_accel = radial_accel * (1.0f +
+                (xbox360_particles_random01(particles->random_state) * 2.0f - 1.0f) *
+                radial_accel_random);
+        p.tangential_accel = tangential_accel * (1.0f +
+                (xbox360_particles_random01(particles->random_state) * 2.0f - 1.0f) *
+                tangential_accel_random);
         p.angle = angle + (xbox360_particles_random01(particles->random_state) * 2.0f - 1.0f) *
                 angle_random * 6.28318530717958647692f;
         p.angular_velocity = angular_velocity *
@@ -2099,10 +2103,18 @@ void RasterizerStorageXbox360::particles_simulate(ParticlesData *particles, floa
         const Vector3 radial_direction = p.position.length_squared() > 1.0e-8f ?
                 p.position.normalized() : Vector3();
         const Vector3 tangential_direction = particle_direction.cross(radial_direction).normalized();
-        const Vector3 acceleration = gravity + velocity_direction * p.linear_accel +
-                radial_direction * p.radial_accel +
-                tangential_direction * p.tangential_accel;
-        p.velocity += acceleration * step;
+        const float position_values[3] = { p.position.x, p.position.y, p.position.z };
+        const float velocity_values[3] = { p.velocity.x, p.velocity.y, p.velocity.z };
+        const float direction_values[3] = {
+            particle_direction.x, particle_direction.y, particle_direction.z
+        };
+        const float gravity_values[3] = { gravity.x, gravity.y, gravity.z };
+        float acceleration_values[3] = { 0.0f, 0.0f, 0.0f };
+        xbox360_particle_acceleration(position_values, velocity_values, direction_values,
+                gravity_values, p.linear_accel, p.radial_accel, p.tangential_accel,
+                acceleration_values);
+        p.velocity += Vector3(acceleration_values[0], acceleration_values[1],
+                acceleration_values[2]) * step;
         if (damping > 0.0f) p.velocity *= powf(MAX(0.0f, 1.0f - damping), step);
         p.position += p.velocity * step;
         p.angle += p.angular_velocity * step;
