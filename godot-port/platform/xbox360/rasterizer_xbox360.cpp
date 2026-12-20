@@ -1057,20 +1057,26 @@ void RasterizerCanvasXbox360::canvas_render_items(Item *item, int p_z, const Col
                                                 particles_cmd->particles, particle_index);
                                 const Color particle_color = storage->particles_get_active_color(
                                         particles_cmd->particles, particle_index);
-                                const float scale = particle_transform.basis.get_axis(0).length();
-                                if (!(scale > 0.0f) || scale != scale) continue;
-                                const float half_width = base_width * scale * 0.5f;
-                                const float half_height = base_height * scale * 0.5f;
+                                const Vector3 particle_x = particle_transform.basis.get_axis(0);
+                                const Vector3 particle_y = particle_transform.basis.get_axis(1);
+                                if (!(particle_x.length_squared() > 0.0f) ||
+                                        !(particle_y.length_squared() > 0.0f)) continue;
+                                const float half_width = base_width * 0.5f;
+                                const float half_height = base_height * 0.5f;
                                 const float cx = particle_transform.origin.x;
                                 const float cy = particle_transform.origin.y;
                                 const Xbox360Point a = transform_point(item_transform,
-                                        Point2(cx - half_width, cy - half_height));
+                                        Point2(cx - particle_x.x * half_width - particle_y.x * half_height,
+                                                cy - particle_x.y * half_width - particle_y.y * half_height));
                                 const Xbox360Point b = transform_point(item_transform,
-                                        Point2(cx + half_width, cy - half_height));
+                                        Point2(cx + particle_x.x * half_width - particle_y.x * half_height,
+                                                cy + particle_x.y * half_width - particle_y.y * half_height));
                                 const Xbox360Point c = transform_point(item_transform,
-                                        Point2(cx + half_width, cy + half_height));
+                                        Point2(cx + particle_x.x * half_width + particle_y.x * half_height,
+                                                cy + particle_x.y * half_width + particle_y.y * half_height));
                                 const Xbox360Point d = transform_point(item_transform,
-                                        Point2(cx - half_width, cy + half_height));
+                                        Point2(cx - particle_x.x * half_width + particle_y.x * half_height,
+                                                cy - particle_x.y * half_width + particle_y.y * half_height));
                                 const uint32_t modulate = color_to_argb(item_modulate * particle_color);
                                 canvas.fill_textured_triangle(a, b, c, uv0, uv1, uv2,
                                         texture_pixels, texture_width, texture_height, modulate,
@@ -2012,6 +2018,16 @@ void RasterizerStorageXbox360::particles_simulate(ParticlesData *particles, floa
     const float initial_velocity = get_real("initial_velocity", 0.0f);
     const float initial_velocity_random = CLAMP(get_real("initial_velocity_random", 0.0f), 0.0f, 1.0f);
     const float damping = CLAMP(get_real("damping", 0.0f), 0.0f, 1.0f);
+    const float linear_accel = get_real("linear_accel", 0.0f);
+    const float linear_accel_random = CLAMP(get_real("linear_accel_random", 0.0f), 0.0f, 1.0f);
+    const float radial_accel = get_real("radial_accel", 0.0f);
+    const float radial_accel_random = CLAMP(get_real("radial_accel_random", 0.0f), 0.0f, 1.0f);
+    const float tangential_accel = get_real("tangential_accel", 0.0f);
+    const float tangential_accel_random = CLAMP(get_real("tangential_accel_random", 0.0f), 0.0f, 1.0f);
+    const float angle = get_real("angle", 0.0f) * 0.017453292519943295f;
+    const float angle_random = CLAMP(get_real("angle_random", 0.0f), 0.0f, 1.0f);
+    const float angular_velocity = get_real("angular_velocity", 0.0f) * 0.017453292519943295f;
+    const float angular_velocity_random = CLAMP(get_real("angular_velocity_random", 0.0f), 0.0f, 1.0f);
     const float base_scale = get_real("scale", 1.0f);
     const float scale_random = CLAMP(get_real("scale_random", 0.0f), 0.0f, 1.0f);
     const float lifetime_randomness = CLAMP(get_real("lifetime_randomness", 0.0f), 0.0f, 1.0f);
@@ -2058,11 +2074,40 @@ void RasterizerStorageXbox360::particles_simulate(ParticlesData *particles, floa
         const float speed = initial_velocity * (1.0f - initial_velocity_random *
                 xbox360_particles_random01(particles->random_state));
         p.velocity = direction * speed;
+        const float signed_random = xbox360_particles_random01(particles->random_state) * 2.0f - 1.0f;
+        p.linear_accel = linear_accel * (1.0f + signed_random * linear_accel_random);
+        p.radial_accel = radial_accel * (1.0f + signed_random * radial_accel_random);
+        p.tangential_accel = tangential_accel *
+                (1.0f + signed_random * tangential_accel_random);
+        p.angle = angle + (xbox360_particles_random01(particles->random_state) * 2.0f - 1.0f) *
+                angle_random * 6.28318530717958647692f;
+        p.angular_velocity = angular_velocity *
+                (1.0f + (xbox360_particles_random01(particles->random_state) * 2.0f - 1.0f) *
+                angular_velocity_random);
         p.base_scale = base_scale * (1.0f - scale_random *
                 xbox360_particles_random01(particles->random_state));
         p.scale = p.base_scale;
         p.color = base_color;
         p.alive = true;
+    };
+
+    const Vector3 particle_direction = base_direction.length_squared() > 1.0e-8f ?
+            base_direction.normalized() : Vector3(1, 0, 0);
+    const auto integrate_particle = [&](ParticlesData::Particle &p, float step) {
+        const Vector3 velocity_direction = p.velocity.length_squared() > 1.0e-8f ?
+                p.velocity.normalized() : particle_direction;
+        const Vector3 radial_direction = p.position.length_squared() > 1.0e-8f ?
+                p.position.normalized() : Vector3();
+        const Vector3 tangential_direction = particle_direction.cross(radial_direction).normalized();
+        const Vector3 acceleration = gravity + velocity_direction * p.linear_accel +
+                radial_direction * p.radial_accel +
+                tangential_direction * p.tangential_accel;
+        p.velocity += acceleration * step;
+        if (damping > 0.0f) p.velocity *= powf(MAX(0.0f, 1.0f - damping), step);
+        p.position += p.velocity * step;
+        p.angle += p.angular_velocity * step;
+        if (p.angle > 6.28318530717958647692f || p.angle < -6.28318530717958647692f)
+            p.angle = fmodf(p.angle, 6.28318530717958647692f);
     };
 
     if (particles->restart_request || !particles->initialized) {
@@ -2093,9 +2138,7 @@ void RasterizerStorageXbox360::particles_simulate(ParticlesData *particles, floa
                         if (!p.alive) continue;
                         p.age += step;
                         if (p.age >= p.lifetime) { p.alive = false; continue; }
-                        p.velocity += gravity * step;
-                        p.velocity *= powf(1.0f - damping, step);
-                        p.position += p.velocity * step;
+                        integrate_particle(p, step);
                     }
                 }
             }
@@ -2127,9 +2170,7 @@ void RasterizerStorageXbox360::particles_simulate(ParticlesData *particles, floa
             if (particles->emitting && !particles->one_shot) spawn_particle(p);
             else { p.alive = false; continue; }
         }
-        p.velocity += gravity * delta;
-        if (damping > 0.0f) p.velocity *= powf(1.0f - damping, delta);
-        p.position += p.velocity * delta;
+        integrate_particle(p, delta);
     }
     int alive_count = 0;
     for (int i = 0; i < particles->particles.size(); ++i)
@@ -2180,7 +2221,11 @@ Transform RasterizerStorageXbox360::particles_get_active_transform(RID p_particl
         if (!p.alive) continue;
         if (active == p_index) {
             const float scale = p.scale;
-            Basis basis(Vector3(scale, 0, 0), Vector3(0, scale, 0), Vector3(0, 0, scale));
+            const float cosine = cosf(p.angle);
+            const float sine = sinf(p.angle);
+            Basis basis(Vector3(scale * cosine, scale * sine, 0),
+                    Vector3(-scale * sine, scale * cosine, 0),
+                    Vector3(0, 0, scale));
             return Transform(basis, p.position);
         }
         ++active;
