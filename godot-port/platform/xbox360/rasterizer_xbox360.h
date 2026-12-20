@@ -46,21 +46,27 @@ class RasterizerStorageXbox360 : public RasterizerStorageDummy {
         VS::PrimitiveType primitive;
         RID texture;
         bool has_normals;
+        bool has_tangents;
         bool has_colors;
         bool has_uvs;
+        bool has_uvs2;
         Vector<Vector3> vertices;
         Vector<Vector3> normals;
+        Vector<Plane> tangents;
         Vector<Color> colors;
         Vector<Vector2> uvs;
+        Vector<Vector2> uvs2;
         ImmediateChunk() : primitive(VS::PRIMITIVE_TRIANGLES), has_normals(false),
-                has_colors(false), has_uvs(false) {}
+                has_tangents(false), has_colors(false), has_uvs(false), has_uvs2(false) {}
     };
     struct ImmediateData : public RID_Data {
         bool building;
         uint32_t mask;
         Vector3 current_normal;
+        Plane current_tangent;
         Color current_color;
         Vector2 current_uv;
+        Vector2 current_uv2;
         RID material;
         RID implicit_material;
         RID mesh;
