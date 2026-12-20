@@ -17,7 +17,7 @@ static inline uint64_t xbox360_timespec_to_usec(int64_t seconds, int64_t nanosec
     return (uint64_t)seconds * 1000000ULL + (uint64_t)nanoseconds / 1000ULL;
 }
 
-struct Xbox360CalendarTime {
+typedef struct Xbox360CalendarTime {
     int year;
     int month;
     int day;
@@ -25,7 +25,7 @@ struct Xbox360CalendarTime {
     int hour;
     int minute;
     int second;
-};
+} Xbox360CalendarTime;
 
 /* Convert with 64-bit Gregorian arithmetic rather than time_t/gmtime_r, whose
  * width is toolchain-dependent on 32-bit PowerPC and can reintroduce Y2038. */
