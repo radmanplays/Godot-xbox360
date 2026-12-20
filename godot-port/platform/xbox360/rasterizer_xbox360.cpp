@@ -2018,6 +2018,7 @@ void RasterizerStorageXbox360::particles_simulate(ParticlesData *particles, floa
     const float initial_velocity = get_real("initial_velocity", 0.0f);
     const float initial_velocity_random = CLAMP(get_real("initial_velocity_random", 0.0f), 0.0f, 1.0f);
     const float damping = CLAMP(get_real("damping", 0.0f), 0.0f, 1.0f);
+    const float damping_random = CLAMP(get_real("damping_random", 0.0f), 0.0f, 1.0f);
     const float linear_accel = get_real("linear_accel", 0.0f);
     const float linear_accel_random = CLAMP(get_real("linear_accel_random", 0.0f), 0.0f, 1.0f);
     const float radial_accel = get_real("radial_accel", 0.0f);
@@ -2047,6 +2048,12 @@ void RasterizerStorageXbox360::particles_simulate(ParticlesData *particles, floa
     const RID color_initial_ramp_rid = get_rid("color_initial_ramp");
     const RID color_ramp_rid = get_rid("color_ramp");
     const RID scale_curve_rid = get_rid("scale_curve");
+    const RID angle_curve_rid = get_rid("angle_curve");
+    const RID angular_velocity_curve_rid = get_rid("angular_velocity_curve");
+    const RID linear_accel_curve_rid = get_rid("linear_accel_curve");
+    const RID radial_accel_curve_rid = get_rid("radial_accel_curve");
+    const RID tangential_accel_curve_rid = get_rid("tangential_accel_curve");
+    const RID damping_curve_rid = get_rid("damping_curve");
 
     const auto update_ramp_cache = [&](ParticlesData::ParticleTextureCache &cache,
             RID texture) -> bool {
@@ -2089,6 +2096,18 @@ void RasterizerStorageXbox360::particles_simulate(ParticlesData *particles, floa
             color_ramp_rid);
     const bool has_scale_curve = update_ramp_cache(particles->scale_curve_cache,
             scale_curve_rid);
+    const bool has_angle_curve = update_ramp_cache(particles->angle_curve_cache,
+            angle_curve_rid);
+    const bool has_angular_velocity_curve = update_ramp_cache(
+            particles->angular_velocity_curve_cache, angular_velocity_curve_rid);
+    const bool has_linear_accel_curve = update_ramp_cache(
+            particles->linear_accel_curve_cache, linear_accel_curve_rid);
+    const bool has_radial_accel_curve = update_ramp_cache(
+            particles->radial_accel_curve_cache, radial_accel_curve_rid);
+    const bool has_tangential_accel_curve = update_ramp_cache(
+            particles->tangential_accel_curve_cache, tangential_accel_curve_rid);
+    const bool has_damping_curve = update_ramp_cache(
+            particles->damping_curve_cache, damping_curve_rid);
     const auto sample_ramp = [&](const ParticlesData::ParticleTextureCache &cache,
             float position) -> Color {
         if (!cache.valid) return Color(1, 1, 1, 1);
@@ -2115,6 +2134,12 @@ void RasterizerStorageXbox360::particles_simulate(ParticlesData *particles, floa
                 particle.initial_color.a * ramp.a);
         particle.scale = particle.base_scale *
                 (has_scale_curve ? sample_curve(particles->scale_curve_cache, phase) : 1.0f);
+        particle.angle = particle.base_angle + particle.angular_rotation +
+                (has_angle_curve ? sample_curve(particles->angle_curve_cache, phase) *
+                6.28318530717958647692f : 0.0f);
+        if (particle.angle > 6.28318530717958647692f ||
+                particle.angle < -6.28318530717958647692f)
+            particle.angle = fmodf(particle.angle, 6.28318530717958647692f);
     };
 
     const auto spawn_particle = [&](ParticlesData::Particle &p) {
@@ -2169,10 +2194,16 @@ void RasterizerStorageXbox360::particles_simulate(ParticlesData *particles, floa
                 radial_accel_random, xbox360_particles_random01(particles->random_state));
         p.tangential_accel = xbox360_particle_randomized_parameter(tangential_accel,
                 tangential_accel_random, xbox360_particles_random01(particles->random_state));
-        p.angle = xbox360_particle_randomized_parameter(angle, angle_random,
-                xbox360_particles_random01(particles->random_state));
+        p.base_angle = xbox360_particle_randomized_parameter(angle, angle_random,
+                xbox360_particles_random01(particles->random_state)) *
+                0.017453292519943295f;
+        p.angular_rotation = 0.0f;
+        p.angle = p.base_angle;
         p.angular_velocity = xbox360_particle_randomized_parameter(angular_velocity,
-                angular_velocity_random, xbox360_particles_random01(particles->random_state));
+                angular_velocity_random, xbox360_particles_random01(particles->random_state)) *
+                0.017453292519943295f;
+        p.damping = xbox360_particle_randomized_parameter(damping, damping_random,
+                xbox360_particles_random01(particles->random_state));
         p.base_scale = base_scale * (1.0f - scale_random *
                 xbox360_particles_random01(particles->random_state));
         p.scale = p.base_scale;
@@ -2192,6 +2223,13 @@ void RasterizerStorageXbox360::particles_simulate(ParticlesData *particles, floa
     const Vector3 particle_direction = base_direction.length_squared() > 1.0e-8f ?
             base_direction.normalized() : Vector3(1, 0, 0);
     const auto integrate_particle = [&](ParticlesData::Particle &p, float step) {
+        const float phase = CLAMP(p.age / MAX(0.01f, p.lifetime), 0.0f, 1.0f);
+        const float linear_curve = has_linear_accel_curve ?
+                sample_curve(particles->linear_accel_curve_cache, phase) : 1.0f;
+        const float radial_curve = has_radial_accel_curve ?
+                sample_curve(particles->radial_accel_curve_cache, phase) : 1.0f;
+        const float tangential_curve = has_tangential_accel_curve ?
+                sample_curve(particles->tangential_accel_curve_cache, phase) : 1.0f;
         const float position_values[3] = { p.position.x, p.position.y, p.position.z };
         const float velocity_values[3] = { p.velocity.x, p.velocity.y, p.velocity.z };
         const float direction_values[3] = {
@@ -2200,15 +2238,20 @@ void RasterizerStorageXbox360::particles_simulate(ParticlesData *particles, floa
         const float gravity_values[3] = { gravity.x, gravity.y, gravity.z };
         float acceleration_values[3] = { 0.0f, 0.0f, 0.0f };
         xbox360_particle_acceleration(position_values, velocity_values, direction_values,
-                gravity_values, p.linear_accel, p.radial_accel, p.tangential_accel,
+                gravity_values, p.linear_accel * linear_curve,
+                p.radial_accel * radial_curve, p.tangential_accel * tangential_curve,
                 acceleration_values);
         p.velocity += Vector3(acceleration_values[0], acceleration_values[1],
                 acceleration_values[2]) * step;
-        if (damping > 0.0f) p.velocity *= powf(MAX(0.0f, 1.0f - damping), step);
+        const float damping_curve = has_damping_curve ?
+                sample_curve(particles->damping_curve_cache, phase) : 1.0f;
+        const float damping_amount = CLAMP(p.damping * damping_curve, 0.0f, 1.0f);
+        if (damping_amount > 0.0f)
+            p.velocity *= powf(MAX(0.0f, 1.0f - damping_amount), step);
         p.position += p.velocity * step;
-        p.angle += p.angular_velocity * step;
-        if (p.angle > 6.28318530717958647692f || p.angle < -6.28318530717958647692f)
-            p.angle = fmodf(p.angle, 6.28318530717958647692f);
+        const float angular_curve = has_angular_velocity_curve ?
+                sample_curve(particles->angular_velocity_curve_cache, phase) : 1.0f;
+        p.angular_rotation += p.angular_velocity * angular_curve * step;
     };
 
     if (particles->restart_request || !particles->initialized) {
@@ -2227,6 +2270,7 @@ void RasterizerStorageXbox360::particles_simulate(ParticlesData *particles, floa
                 p.age = xbox360_particle_initial_phase(i, particles->particles.size(),
                         p.lifetime * (1.0f - particles->explosiveness), particles->randomness,
                         xbox360_particles_random01(particles->random_state));
+                update_particle_appearance(p);
             }
             if (particles->pre_process_time > 0.0f) {
                 float remaining = particles->pre_process_time;
