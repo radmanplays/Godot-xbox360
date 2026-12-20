@@ -655,6 +655,10 @@ int main() {
                 75.0f) < 1.0e-6f);
         assert(fabsf(xbox360_particle_randomized_parameter(100.0f, 0.4f, 0.5f) -
                 80.0f) < 1.0e-6f);
+        assert(fabsf(xbox360_particle_degrees_to_radians(180.0f) -
+                3.14159265358979323846f) < 1.0e-6f);
+        assert(fabsf(xbox360_particle_degrees_to_radians(90.0f) -
+                1.57079632679489661923f) < 1.0e-6f);
         assert(xbox360_particle_initial_phase(0, 4, 1.0f, 0.0f, 0.5f) == 0.0f);
         assert(fabsf(xbox360_particle_initial_phase(2, 4, 1.0f, 0.0f, 0.5f) -
                 0.5f) < 1.0e-6f);

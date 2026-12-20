@@ -2025,9 +2025,9 @@ void RasterizerStorageXbox360::particles_simulate(ParticlesData *particles, floa
     const float radial_accel_random = CLAMP(get_real("radial_accel_random", 0.0f), 0.0f, 1.0f);
     const float tangential_accel = get_real("tangential_accel", 0.0f);
     const float tangential_accel_random = CLAMP(get_real("tangential_accel_random", 0.0f), 0.0f, 1.0f);
-    const float angle = get_real("angle", 0.0f) * 0.017453292519943295f;
+    const float angle = get_real("angle", 0.0f);
     const float angle_random = CLAMP(get_real("angle_random", 0.0f), 0.0f, 1.0f);
-    const float angular_velocity = get_real("angular_velocity", 0.0f) * 0.017453292519943295f;
+    const float angular_velocity = get_real("angular_velocity", 0.0f);
     const float angular_velocity_random = CLAMP(get_real("angular_velocity_random", 0.0f), 0.0f, 1.0f);
     const float base_scale = get_real("scale", 1.0f);
     const float scale_random = CLAMP(get_real("scale_random", 0.0f), 0.0f, 1.0f);
@@ -2134,9 +2134,9 @@ void RasterizerStorageXbox360::particles_simulate(ParticlesData *particles, floa
                 particle.initial_color.a * ramp.a);
         particle.scale = particle.base_scale *
                 (has_scale_curve ? sample_curve(particles->scale_curve_cache, phase) : 1.0f);
-        particle.angle = particle.base_angle + particle.angular_rotation +
-                (has_angle_curve ? sample_curve(particles->angle_curve_cache, phase) *
-                6.28318530717958647692f : 0.0f);
+        particle.angle = particle.base_angle *
+                (has_angle_curve ? sample_curve(particles->angle_curve_cache, phase) : 1.0f) +
+                particle.angular_rotation;
         if (particle.angle > 6.28318530717958647692f ||
                 particle.angle < -6.28318530717958647692f)
             particle.angle = fmodf(particle.angle, 6.28318530717958647692f);
@@ -2194,14 +2194,14 @@ void RasterizerStorageXbox360::particles_simulate(ParticlesData *particles, floa
                 radial_accel_random, xbox360_particles_random01(particles->random_state));
         p.tangential_accel = xbox360_particle_randomized_parameter(tangential_accel,
                 tangential_accel_random, xbox360_particles_random01(particles->random_state));
-        p.base_angle = xbox360_particle_randomized_parameter(angle, angle_random,
-                xbox360_particles_random01(particles->random_state)) *
-                0.017453292519943295f;
+        p.base_angle = xbox360_particle_degrees_to_radians(
+                xbox360_particle_randomized_parameter(angle, angle_random,
+                xbox360_particles_random01(particles->random_state)));
         p.angular_rotation = 0.0f;
         p.angle = p.base_angle;
-        p.angular_velocity = xbox360_particle_randomized_parameter(angular_velocity,
-                angular_velocity_random, xbox360_particles_random01(particles->random_state)) *
-                0.017453292519943295f;
+        p.angular_velocity = xbox360_particle_degrees_to_radians(
+                xbox360_particle_randomized_parameter(angular_velocity, angular_velocity_random,
+                xbox360_particles_random01(particles->random_state)));
         p.damping = xbox360_particle_randomized_parameter(damping, damping_random,
                 xbox360_particles_random01(particles->random_state));
         p.base_scale = base_scale * (1.0f - scale_random *

@@ -1316,6 +1316,11 @@ static inline float xbox360_particles_random01(uint32_t &state) {
             (1.0f / 16777216.0f);
 }
 
+/* Godot ParticlesMaterial exposes angle and angular velocity in degrees. */
+static inline float xbox360_particle_degrees_to_radians(float degrees) {
+    return degrees * 0.017453292519943295f;
+}
+
 /* ParticlesMaterial randomness scales a property down from its base value. */
 static inline float xbox360_particle_randomized_parameter(float value,
         float randomness, float sample) {
