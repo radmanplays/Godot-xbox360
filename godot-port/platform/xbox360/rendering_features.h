@@ -1177,6 +1177,145 @@ static inline uint32_t xbox360_glow_blend(uint32_t base, uint32_t glow, int mode
     return (alpha << 24) | result;
 }
 
+/* CPU FXAA-style antialiasing. This is a compact luma-based edge blur, not a
+ * port of the complete NVIDIA FXAA shader: flat areas stay unchanged, while
+ * pixels on horizontal or vertical edges blend along the edge direction. */
+static inline float xbox360_fxaa_luma(uint32_t color) {
+    const float r = (float)((color >> 16) & 255u) / 255.0f;
+    const float g = (float)((color >> 8) & 255u) / 255.0f;
+    const float b = (float)(color & 255u) / 255.0f;
+    return 0.299f * r + 0.587f * g + 0.114f * b;
+}
+
+static inline uint32_t xbox360_fxaa_sample(const uint32_t *src, int width, int height,
+        int x, int y) {
+    if (!src || width <= 0 || height <= 0) return 0xFF000000u;
+    if (x < 0) x = 0;
+    if (x >= width) x = width - 1;
+    if (y < 0) y = 0;
+    if (y >= height) y = height - 1;
+    return src[(size_t)y * (size_t)width + (size_t)x];
+}
+
+static inline void xbox360_apply_fxaa_argb(const uint32_t *src, uint32_t *dst,
+        int width, int height, float edge_threshold = 0.125f,
+        float edge_threshold_min = 0.0312f) {
+    if (!src || !dst || width <= 0 || height <= 0) return;
+    if (edge_threshold != edge_threshold || edge_threshold < 0.0f) edge_threshold = 0.125f;
+    if (edge_threshold_min != edge_threshold_min || edge_threshold_min < 0.0f)
+        edge_threshold_min = 0.0312f;
+    for (int y = 0; y < height; ++y) {
+        for (int x = 0; x < width; ++x) {
+            const size_t index = (size_t)y * (size_t)width + (size_t)x;
+            const uint32_t center = src[index];
+            const uint32_t north = xbox360_fxaa_sample(src, width, height, x, y - 1);
+            const uint32_t south = xbox360_fxaa_sample(src, width, height, x, y + 1);
+            const uint32_t west = xbox360_fxaa_sample(src, width, height, x - 1, y);
+            const uint32_t east = xbox360_fxaa_sample(src, width, height, x + 1, y);
+            const float luma_center = xbox360_fxaa_luma(center);
+            const float luma_north = xbox360_fxaa_luma(north);
+            const float luma_south = xbox360_fxaa_luma(south);
+            const float luma_west = xbox360_fxaa_luma(west);
+            const float luma_east = xbox360_fxaa_luma(east);
+            float luma_min = luma_center;
+            float luma_max = luma_center;
+            const float samples[4] = { luma_north, luma_south, luma_west, luma_east };
+            for (int i = 0; i < 4; ++i) {
+                if (samples[i] < luma_min) luma_min = samples[i];
+                if (samples[i] > luma_max) luma_max = samples[i];
+            }
+            if (luma_max - luma_min < fmaxf(edge_threshold_min,
+                    luma_center * edge_threshold)) {
+                dst[index] = center;
+                continue;
+            }
+            const float edge_horizontal = fabsf(luma_north - luma_south);
+            const float edge_vertical = fabsf(luma_west - luma_east);
+            uint32_t blend = center;
+            if (edge_horizontal >= edge_vertical) {
+                const uint32_t left = xbox360_fxaa_sample(src, width, height, x - 1, y);
+                const uint32_t right = xbox360_fxaa_sample(src, width, height, x + 1, y);
+                blend = xbox360_lerp_argb(center, xbox360_lerp_argb(left, right, 0.5f), 0.5f);
+            } else {
+                const uint32_t up = xbox360_fxaa_sample(src, width, height, x, y - 1);
+                const uint32_t down = xbox360_fxaa_sample(src, width, height, x, y + 1);
+                blend = xbox360_lerp_argb(center, xbox360_lerp_argb(up, down, 0.5f), 0.5f);
+            }
+            dst[index] = blend;
+        }
+    }
+}
+
+/* Fog sun scattering from the pinned GLES3 scene shader:
+ * mix(fog_color, sun_color, sun_amount * pow(max(dot(view_dir, -light_dir), 0), 8)).
+ * Both directions are normalized in view space. */
+static inline void xbox360_fog_sun_color(const float fog_color[3],
+        const float sun_color[3], const float view_dir[3], const float light_dir[3],
+        float sun_amount, float out[3]) {
+    if (!fog_color || !sun_color || !view_dir || !light_dir || !out) return;
+    if (sun_amount != sun_amount || sun_amount <= 0.0f) {
+        out[0] = fog_color[0]; out[1] = fog_color[1]; out[2] = fog_color[2];
+        return;
+    }
+    sun_amount = xbox360_clampf(sun_amount, 0.0f, 1.0f);
+    const float view_length_sq = view_dir[0] * view_dir[0] +
+            view_dir[1] * view_dir[1] + view_dir[2] * view_dir[2];
+    const float light_length_sq = light_dir[0] * light_dir[0] +
+            light_dir[1] * light_dir[1] + light_dir[2] * light_dir[2];
+    if (!(view_length_sq > 1.0e-12f) || !(light_length_sq > 1.0e-12f)) {
+        out[0] = fog_color[0]; out[1] = fog_color[1]; out[2] = fog_color[2];
+        return;
+    }
+    const float inv_view = 1.0f / sqrtf(view_length_sq);
+    const float inv_light = 1.0f / sqrtf(light_length_sq);
+    float alignment = -(view_dir[0] * light_dir[0] + view_dir[1] * light_dir[1] +
+            view_dir[2] * light_dir[2]) * inv_view * inv_light;
+    if (!(alignment > 0.0f)) alignment = 0.0f;
+    const float scatter = sun_amount * powf(alignment, 8.0f);
+    for (int i = 0; i < 3; ++i) {
+        out[i] = fog_color[i] + (sun_color[i] - fog_color[i]) * scatter;
+    }
+}
+
+/* Screen-space reflection helpers. The CPU pass marches a view-space
+ * reflection ray and accepts a depth-buffer hit when the projected ray depth
+ * matches the sampled surface depth within tolerance. */
+static inline bool xbox360_ssr_depth_hit(float expected_depth, float sampled_depth,
+        float tolerance) {
+    if (!(expected_depth > 0.0f) || expected_depth != expected_depth ||
+            !(sampled_depth > 0.0f) || sampled_depth != sampled_depth ||
+            sampled_depth >= 3.0e38f) return false;
+    if (tolerance != tolerance || tolerance < 0.0f) tolerance = 0.0f;
+    return fabsf(expected_depth - sampled_depth) <= tolerance;
+}
+
+static inline float xbox360_ssr_weight(float step_fraction, float roughness,
+        float fresnel, float fade_in, float fade_out) {
+    step_fraction = xbox360_clampf(step_fraction, 0.0f, 1.0f);
+    roughness = xbox360_clampf(roughness, 0.0f, 1.0f);
+    fresnel = xbox360_clampf(fresnel, 0.0f, 1.0f);
+    fade_in = xbox360_clampf(fade_in, 0.0f, 1.0f);
+    fade_out = xbox360_clampf(fade_out, 0.0f, 1.0f);
+    float weight = 1.0f - roughness;
+    if (fade_in > 0.0f && step_fraction < fade_in)
+        weight *= step_fraction / fade_in;
+    if (fade_out > 0.0f && step_fraction > 1.0f - fade_out)
+        weight *= (1.0f - step_fraction) / fade_out;
+    return xbox360_clampf(weight * (0.05f + 0.95f * fresnel), 0.0f, 1.0f);
+}
+
+/* Small deterministic random generator for CPU particle simulation. The
+ * sequence is identical on the host and on PowerPC. */
+static inline uint32_t xbox360_particles_random_u32(uint32_t &state) {
+    state = state * 1664525u + 1013904223u;
+    return state;
+}
+
+static inline float xbox360_particles_random01(uint32_t &state) {
+    return (float)(xbox360_particles_random_u32(state) >> 8) *
+            (1.0f / 16777216.0f);
+}
+
 /* Back-to-front transparent ordering. Stable for equal depths and independent
  * of input order when depths differ. */
 static inline int xbox360_sort_transparent_back_to_front(float *depths, int *indices, int count) {

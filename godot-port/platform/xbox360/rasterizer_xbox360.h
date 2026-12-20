@@ -42,6 +42,78 @@ class RasterizerStorageXbox360 : public RasterizerStorageDummy {
         int radiance_size;
         SkyData() : radiance_size(256) {}
     };
+    struct ImmediateChunk {
+        VS::PrimitiveType primitive;
+        RID texture;
+        bool has_normals;
+        bool has_colors;
+        bool has_uvs;
+        Vector<Vector3> vertices;
+        Vector<Vector3> normals;
+        Vector<Color> colors;
+        Vector<Vector2> uvs;
+        ImmediateChunk() : primitive(VS::PRIMITIVE_TRIANGLES), has_normals(false),
+                has_colors(false), has_uvs(false) {}
+    };
+    struct ImmediateData : public RID_Data {
+        bool building;
+        uint32_t mask;
+        Vector3 current_normal;
+        Color current_color;
+        Vector2 current_uv;
+        RID material;
+        RID implicit_material;
+        RID mesh;
+        AABB aabb;
+        Vector<ImmediateChunk> chunks;
+        ImmediateData() : building(false), mask(0), current_color(1, 1, 1, 1) {}
+    };
+    struct ParticlesData : public RID_Data {
+        struct Particle {
+            Vector3 position;
+            Vector3 velocity;
+            float age;
+            float lifetime;
+            float scale;
+            float base_scale;
+            Color color;
+            bool alive;
+            Particle() : age(0.0f), lifetime(1.0f), scale(1.0f), base_scale(1.0f),
+                    color(1, 1, 1, 1), alive(false) {}
+        };
+        bool emitting;
+        bool one_shot;
+        bool use_local_coords;
+        bool initialized;
+        bool restart_request;
+        bool inactive;
+        int amount;
+        float lifetime;
+        float pre_process_time;
+        float explosiveness;
+        float randomness;
+        float speed_scale;
+        float frame_remainder;
+        float time;
+        int fixed_fps;
+        bool fractional_delta;
+        AABB custom_aabb;
+        bool custom_aabb_set;
+        RID process_material;
+        VS::ParticlesDrawOrder draw_order;
+        Vector<RID> draw_passes;
+        Transform emission_transform;
+        Vector<Particle> particles;
+        uint32_t random_state;
+        uint64_t last_update_frame;
+        ParticlesData() : emitting(false), one_shot(false), use_local_coords(true),
+                initialized(false), restart_request(false), inactive(true), amount(0),
+                lifetime(1.0f), pre_process_time(0.0f), explosiveness(0.0f), randomness(0.0f),
+                speed_scale(1.0f), frame_remainder(0.0f), time(0.0f), fixed_fps(0),
+                fractional_delta(false), custom_aabb_set(false),
+                draw_order(VS::PARTICLES_DRAW_ORDER_INDEX), random_state(0x1234567u),
+                last_update_frame(UINT64_MAX) {}
+    };
     struct SkeletonData : public RID_Data {
         bool use_2d;
         Transform2D base_transform_2d;
@@ -94,9 +166,10 @@ class RasterizerStorageXbox360 : public RasterizerStorageDummy {
         bool used;
         unsigned int external_texture;
         unsigned int external_depth;
+        bool use_fxaa;
         RenderTargetData() : pixels(NULL), depth(NULL), width(0), height(0),
                 position_x(0), position_y(0), flags(0), used(false),
-                external_texture(0), external_depth(0) {}
+                external_texture(0), external_depth(0), use_fxaa(false) {}
     };
     struct MultiMeshData : public RID_Data {
         RID mesh;
@@ -136,7 +209,12 @@ class RasterizerStorageXbox360 : public RasterizerStorageDummy {
     mutable uint32_t unsupported_render_target_effects_logged = 0;
     mutable RID_Owner<LightData> light_owner;
     mutable RID_Owner<SkyData> sky_owner;
+    mutable RID_Owner<ImmediateData> immediate_owner;
+    mutable RID_Owner<ParticlesData> particles_owner;
     mutable RID_Owner<SkeletonData> skeleton_owner;
+    uint64_t particles_frame = 0;
+    uint32_t particles_active_count(RID p_particles) const;
+    void particles_simulate(ParticlesData *particles, float delta);
     mutable RID_Owner<ShaderData> shader_owner;
     mutable RID_Owner<MaterialData> material_owner;
     mutable RID_Owner<RenderTargetData> render_target_owner;
@@ -150,6 +228,55 @@ public:
     RID sky_get_panorama(RID p_sky) const;
     int sky_get_radiance_size(RID p_sky) const;
     bool owns_sky(RID p_sky) const { return sky_owner.owns(p_sky); }
+    virtual RID immediate_create();
+    virtual void immediate_begin(RID p_immediate, VS::PrimitiveType p_primitive, RID p_texture = RID());
+    virtual void immediate_vertex(RID p_immediate, const Vector3 &p_vertex);
+    virtual void immediate_normal(RID p_immediate, const Vector3 &p_normal);
+    virtual void immediate_tangent(RID p_immediate, const Plane &p_tangent);
+    virtual void immediate_color(RID p_immediate, const Color &p_color);
+    virtual void immediate_uv(RID p_immediate, const Vector2 &p_tex_uv);
+    virtual void immediate_uv2(RID p_immediate, const Vector2 &p_tex_uv);
+    virtual void immediate_end(RID p_immediate);
+    virtual void immediate_clear(RID p_immediate);
+    virtual void immediate_set_material(RID p_immediate, RID p_material);
+    virtual RID immediate_get_material(RID p_immediate) const;
+    virtual AABB immediate_get_aabb(RID p_immediate) const;
+    bool owns_immediate(RID p_immediate) const { return immediate_owner.owns(p_immediate); }
+    RID immediate_get_mesh(RID p_immediate) const;
+    virtual RID particles_create();
+    virtual void particles_set_emitting(RID p_particles, bool p_emitting);
+    virtual void particles_set_amount(RID p_particles, int p_amount);
+    virtual void particles_set_lifetime(RID p_particles, float p_lifetime);
+    virtual void particles_set_one_shot(RID p_particles, bool p_one_shot);
+    virtual void particles_set_pre_process_time(RID p_particles, float p_time);
+    virtual void particles_set_explosiveness_ratio(RID p_particles, float p_ratio);
+    virtual void particles_set_randomness_ratio(RID p_particles, float p_ratio);
+    virtual void particles_set_custom_aabb(RID p_particles, const AABB &p_aabb);
+    virtual void particles_set_speed_scale(RID p_particles, float p_scale);
+    virtual void particles_set_use_local_coordinates(RID p_particles, bool p_enable);
+    virtual void particles_set_process_material(RID p_particles, RID p_material);
+    virtual void particles_set_fixed_fps(RID p_particles, int p_fps);
+    virtual void particles_set_fractional_delta(RID p_particles, bool p_enable);
+    virtual void particles_restart(RID p_particles);
+    virtual void particles_set_draw_order(RID p_particles, VS::ParticlesDrawOrder p_order);
+    virtual void particles_set_draw_passes(RID p_particles, int p_count);
+    virtual void particles_set_draw_pass_mesh(RID p_particles, int p_pass, RID p_mesh);
+    virtual void particles_request_process(RID p_particles);
+    virtual AABB particles_get_current_aabb(RID p_particles);
+    virtual AABB particles_get_aabb(RID p_particles) const;
+    virtual void particles_set_emission_transform(RID p_particles, const Transform &p_transform);
+    virtual bool particles_get_emitting(RID p_particles);
+    virtual int particles_get_draw_passes(RID p_particles) const;
+    virtual RID particles_get_draw_pass_mesh(RID p_particles, int p_pass) const;
+    virtual bool particles_is_inactive(RID p_particles) const;
+    bool owns_particles(RID p_particles) const { return particles_owner.owns(p_particles); }
+    void particles_begin_frame() { ++particles_frame; }
+    void particles_update(RID p_particles, float delta);
+    int particles_get_active_count(RID p_particles) const;
+    bool particles_uses_local_coordinates(RID p_particles) const;
+    Transform particles_get_emission_transform(RID p_particles) const;
+    Transform particles_get_active_transform(RID p_particles, int index) const;
+    Color particles_get_active_color(RID p_particles, int index) const;
     virtual RID skeleton_create();
     virtual void skeleton_allocate(RID p_skeleton, int p_bones, bool p_2d_skeleton = false);
     virtual void skeleton_set_base_transform_2d(RID p_skeleton, const Transform2D &p_base_transform);
@@ -309,6 +436,8 @@ class RasterizerSceneXbox360 : public RasterizerSceneDummy {
         float fog_height_min;
         float fog_height_max;
         float fog_height_curve;
+        Color fog_sun_color;
+        float fog_sun_amount;
         int tonemap_mode;
         float tonemap_exposure;
         float tonemap_white;
@@ -344,6 +473,12 @@ class RasterizerSceneXbox360 : public RasterizerSceneDummy {
         float dof_far_transition;
         float dof_far_amount;
         int dof_far_quality;
+        bool ssr_enabled;
+        int ssr_max_steps;
+        float ssr_fade_in;
+        float ssr_fade_out;
+        float ssr_depth_tolerance;
+        bool ssr_roughness;
         bool ssao_enabled;
         float ssao_radius;
         float ssao_intensity;
@@ -365,7 +500,8 @@ class RasterizerSceneXbox360 : public RasterizerSceneDummy {
                 fog_depth_begin(10.0f), fog_depth_end(100.0f), fog_depth_curve(0.0f),
                 fog_transmit_enabled(false), fog_transmit_curve(1.0f),
                 fog_height_enabled(false), fog_height_min(0.0f), fog_height_max(100.0f),
-                fog_height_curve(1.0f),
+                fog_height_curve(1.0f), fog_sun_color(1.0f, 1.0f, 1.0f, 1.0f),
+                fog_sun_amount(0.0f),
                 tonemap_mode(0), tonemap_exposure(1.0f), tonemap_white(1.0f),
                 tonemap_auto_exposure(false), tonemap_auto_exposure_min(0.05f),
                 tonemap_auto_exposure_max(8.0f), tonemap_auto_exposure_speed(0.5f),
@@ -382,6 +518,8 @@ class RasterizerSceneXbox360 : public RasterizerSceneDummy {
                 dof_near_amount(0.1f), dof_near_quality(1),
                 dof_far_enabled(false), dof_far_distance(100.0f), dof_far_transition(50.0f),
                 dof_far_amount(0.1f), dof_far_quality(1),
+                ssr_enabled(false), ssr_max_steps(64), ssr_fade_in(0.15f),
+                ssr_fade_out(0.15f), ssr_depth_tolerance(0.2f), ssr_roughness(false),
                 ssao_enabled(false), ssao_radius(1.0f), ssao_intensity(2.0f),
                 ssao_radius2(0.5f), ssao_intensity2(2.0f), ssao_bias(0.01f),
                 ssao_light_affect(0.0f), ssao_ao_channel_affect(0.0f),
@@ -479,6 +617,7 @@ private:
     uint32_t sky_ambient_cache_revision;
     float sky_ambient_cache_linear[3];
     bool unsupported_sky_ambient_logged;
+    float frame_delta;
 
     enum UnsupportedEnvironmentEffect {
         UNSUPPORTED_ENV_FOG = 1u << 0,
@@ -520,6 +659,7 @@ public:
     void configure(uint32_t *p_pixels, float *p_depth, int p_width, int p_height);
     void clear_depth();
     void set_transparent_target(bool p_transparent) { transparent_target = p_transparent; }
+    void set_frame_delta(float p_delta) { frame_delta = p_delta; }
 
     virtual RID environment_create();
     virtual RID light_instance_create(RID p_light);
@@ -588,6 +728,7 @@ class RasterizerCanvasXbox360 : public RasterizerCanvasDummy {
     Xbox360SoftwareCanvas canvas;
     Vector<TextureCacheEntry> texture_cache;
     uint64_t cache_frame;
+    float frame_delta;
     uint32_t unsupported_command_mask;
     bool unsupported_unknown_logged;
     bool unsupported_canvas_material_logged;
@@ -602,9 +743,10 @@ class RasterizerCanvasXbox360 : public RasterizerCanvasDummy {
 public:
     void configure(uint32_t *pixels, int width, int height);
     void set_transparent_target(bool p_transparent) { canvas.set_transparent_target(p_transparent); }
+    void set_frame_delta(float p_delta) { frame_delta = p_delta; }
     void begin_frame();
     explicit RasterizerCanvasXbox360(RasterizerStorageXbox360 *p_storage = NULL) :
-            storage(p_storage), cache_frame(0), unsupported_command_mask(0),
+            storage(p_storage), cache_frame(0), frame_delta(0.0f), unsupported_command_mask(0),
             unsupported_unknown_logged(false),
             unsupported_canvas_material_logged(false), unsupported_canvas_normal_map_logged(false),
             unsupported_canvas_antialias_logged(false),

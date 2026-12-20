@@ -589,6 +589,81 @@ int main() {
         assert(in_place[4] == 0xFF000000u);
     }
 
+    /* CPU FXAA keeps flat pixels and blends a single-pixel staircase edge. */
+    {
+        const uint32_t flat[9] = {
+            0xFF404040u, 0xFF404040u, 0xFF404040u,
+            0xFF404040u, 0xFF404040u, 0xFF404040u,
+            0xFF404040u, 0xFF404040u, 0xFF404040u
+        };
+        uint32_t flat_out[9];
+        xbox360_apply_fxaa_argb(flat, flat_out, 3, 3);
+        for (int i = 0; i < 9; ++i) assert(flat_out[i] == flat[i]);
+        const uint32_t edge[9] = {
+            0xFF000000u, 0xFF000000u, 0xFFFFFFFFu,
+            0xFF000000u, 0xFFFFFFFFu, 0xFFFFFFFFu,
+            0xFF000000u, 0xFFFFFFFFu, 0xFFFFFFFFu
+        };
+        uint32_t edge_out[9];
+        xbox360_apply_fxaa_argb(edge, edge_out, 3, 3);
+        assert(edge_out[4] == 0xFFC0C0C0u);
+        assert(edge_out[0] == 0xFF000000u && edge_out[8] == 0xFFFFFFFFu);
+        xbox360_apply_fxaa_argb(nullptr, edge_out, 3, 3);
+        xbox360_apply_fxaa_argb(edge, nullptr, 3, 3);
+    }
+
+    /* Fog sun scattering matches the GLES3 pow(dot(view, -light), 8) mix. */
+    {
+        const float dark_fog[3] = { 0.0f, 0.0f, 0.0f };
+        const float sun[3] = { 1.0f, 0.5f, 0.25f };
+        const float view[3] = { 0.0f, 0.0f, -1.0f };
+        const float toward_sun_light[3] = { 0.0f, 0.0f, 1.0f };
+        const float away_light[3] = { 0.0f, 0.0f, -1.0f };
+        float out[3];
+        xbox360_fog_sun_color(dark_fog, sun, view, toward_sun_light, 0.5f, out);
+        assert(fabsf(out[0] - 0.5f) < 1.0e-6f);
+        assert(fabsf(out[1] - 0.25f) < 1.0e-6f);
+        assert(fabsf(out[2] - 0.125f) < 1.0e-6f);
+        xbox360_fog_sun_color(dark_fog, sun, view, toward_sun_light, 0.0f, out);
+        assert(out[0] == 0.0f && out[1] == 0.0f && out[2] == 0.0f);
+        xbox360_fog_sun_color(dark_fog, sun, view, away_light, 1.0f, out);
+        assert(out[0] == 0.0f && out[1] == 0.0f && out[2] == 0.0f);
+        const float side_light[3] = { 1.0f, 0.0f, 0.0f };
+        xbox360_fog_sun_color(dark_fog, sun, view, side_light, 1.0f, out);
+        assert(out[0] == 0.0f && out[1] == 0.0f && out[2] == 0.0f);
+    }
+
+    /* SSR depth-hit tolerance and fade/fresnel/roughness weighting. */
+    {
+        assert(xbox360_ssr_depth_hit(5.0f, 5.1f, 0.2f));
+        assert(!xbox360_ssr_depth_hit(5.0f, 5.3f, 0.2f));
+        assert(!xbox360_ssr_depth_hit(-1.0f, 5.0f, 0.2f));
+        assert(!xbox360_ssr_depth_hit(5.0f, 3.0e38f, 0.2f));
+        assert(fabsf(xbox360_ssr_weight(0.5f, 0.0f, 1.0f, 0.2f, 0.2f) - 1.0f) < 1.0e-6f);
+        assert(xbox360_ssr_weight(0.0f, 0.0f, 1.0f, 0.2f, 0.2f) == 0.0f);
+        assert(xbox360_ssr_weight(1.0f, 0.0f, 1.0f, 0.2f, 0.2f) == 0.0f);
+        assert(fabsf(xbox360_ssr_weight(0.5f, 0.0f, 0.0f, 0.0f, 0.0f) - 0.05f) < 1.0e-6f);
+        assert(xbox360_ssr_weight(0.5f, 1.0f, 1.0f, 0.0f, 0.0f) == 0.0f);
+    }
+
+    /* Particle random sequence is deterministic and stays in [0, 1). */
+    {
+        uint32_t state_a = 1u;
+        uint32_t state_b = 1u;
+        assert(xbox360_particles_random_u32(state_a) ==
+                xbox360_particles_random_u32(state_b));
+        for (int i = 0; i < 16; ++i) {
+            const float value = xbox360_particles_random01(state_a);
+            assert(value >= 0.0f && value < 1.0f);
+        }
+        uint32_t state_c = 7u;
+        uint32_t state_d = 7u;
+        for (int i = 0; i < 4; ++i) {
+            assert(xbox360_particles_random_u32(state_c) ==
+                    xbox360_particles_random_u32(state_d));
+        }
+    }
+
     /* Deterministic 2D reference image: a colored quad, alpha-scissor-free
      * 3D scene and canvas operations produce stable FNV-1a digests. */
     uint32_t canvas_pixels[8 * 8];
