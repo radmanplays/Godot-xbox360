@@ -665,6 +665,27 @@ int main() {
         assert(xbox360_particle_initial_phase(0, 4, 0.0f, 1.0f, 1.0f) == 0.0f);
     }
 
+    /* Particle ramps interpolate endpoint colors and scalar curves through
+     * the red channel of the same RGBA8 storage. */
+    {
+        const uint8_t ramp[8] = {
+            0u, 10u, 20u, 255u,
+            200u, 110u, 60u, 0u
+        };
+        uint8_t sampled[4] = {};
+        xbox360_particle_sample_ramp_rgba8(ramp, 2, 1, 0.0f, sampled);
+        assert(sampled[0] == 0u && sampled[1] == 10u && sampled[2] == 20u &&
+                sampled[3] == 255u);
+        xbox360_particle_sample_ramp_rgba8(ramp, 2, 1, 1.0f, sampled);
+        assert(sampled[0] == 200u && sampled[1] == 110u && sampled[2] == 60u &&
+                sampled[3] == 0u);
+        xbox360_particle_sample_ramp_rgba8(ramp, 2, 1, 0.5f, sampled);
+        assert(sampled[0] == 100u && sampled[1] == 60u &&
+                sampled[2] == 40u && sampled[3] == 128u);
+        assert(fabsf(xbox360_particle_sample_curve_rgba8(ramp, 2, 1, 0.5f) -
+                (100.0f / 255.0f)) < 1.0e-6f);
+    }
+
     /* Ring/cylinder emission keeps the inner/outer radial bounds, axis and
      * axial height while sampling radius uniformly by area. */
     {
