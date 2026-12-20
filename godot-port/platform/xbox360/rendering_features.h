@@ -1326,7 +1326,16 @@ static inline float xbox360_particle_randomized_parameter(float value,
         float randomness, float sample) {
     randomness = xbox360_clampf(randomness, 0.0f, 1.0f);
     sample = xbox360_clampf(sample, 0.0f, 1.0f);
-    return value * (1.0f - randomness * sample);
+    return value * (1.0f - randomness + randomness * sample);
+}
+
+/* Angular velocity randomness in Godot's particle shader uses a signed
+ * random sample, unlike the [0, 1] samples used by the other parameters. */
+static inline float xbox360_particle_randomized_signed_parameter(float value,
+        float randomness, float sample) {
+    randomness = xbox360_clampf(randomness, 0.0f, 1.0f);
+    sample = xbox360_clampf(sample, -1.0f, 1.0f);
+    return value * (1.0f - randomness + randomness * sample);
 }
 
 /* Spread particles evenly through their emission phase. Randomness jitters
