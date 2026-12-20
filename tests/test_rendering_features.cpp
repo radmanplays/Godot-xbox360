@@ -893,5 +893,23 @@ int main() {
         assert(xbox360_gpu_texture_bytes(4, 4, 4, 2) == 80);
     }
 
+    /* S3TC BC1 block decoding. */
+    {
+        const uint8_t block[8] = { 0x00, 0xF8, 0x00, 0xF8, 0, 0, 0, 0 };
+        uint8_t pixels[4 * 4 * 4];
+        xbox360_decode_bc1_block(block, pixels, 16);
+        assert(pixels[0] == 255);
+        assert(pixels[1] == 0);
+        assert(pixels[2] == 0);
+        assert(pixels[3] == 255);
+    }
+    {
+        const uint8_t block[8] = { 0x00, 0xF8, 0x00, 0xF8, 0xFF, 0xFF, 0xFF, 0xFF };
+        uint8_t pixels[4 * 4 * 4];
+        xbox360_decode_bc1_block(block, pixels, 16);
+        /* Index 3 in the two-colour mode is transparent black. */
+        assert(pixels[3 * 4 + 3] == 0);
+    }
+
     return 0;
 }

@@ -1802,4 +1802,77 @@ static inline size_t xbox360_gpu_texture_bytes(int width, int height, int bytes_
     return total;
 }
 
+/* S3TC/BC1 block decoder. A 64-bit (8-byte) block decodes to a 4x4 RGBA8
+ * tile. Transparent blocks (c0 <= c1) use alpha 0 for index 3. */
+static inline void xbox360_decode_bc1_block(const uint8_t *block, uint8_t *rgba,
+        int stride_bytes) {
+    if (!block || !rgba || stride_bytes < 16) return;
+    const uint16_t c0 = (uint16_t)block[0] | ((uint16_t)block[1] << 8);
+    const uint16_t c1 = (uint16_t)block[2] | ((uint16_t)block[3] << 8);
+    const uint32_t indices = (uint32_t)block[4] | ((uint32_t)block[5] << 8) |
+            ((uint32_t)block[6] << 16) | ((uint32_t)block[7] << 24);
+    uint8_t color[4][4];
+    const uint8_t r0 = (uint8_t)(((c0 >> 11) & 31) * 255 / 31);
+    const uint8_t g0 = (uint8_t)(((c0 >> 5) & 63) * 255 / 63);
+    const uint8_t b0 = (uint8_t)((c0 & 31) * 255 / 31);
+    const uint8_t r1 = (uint8_t)(((c1 >> 11) & 31) * 255 / 31);
+    const uint8_t g1 = (uint8_t)(((c1 >> 5) & 63) * 255 / 63);
+    const uint8_t b1 = (uint8_t)((c1 & 31) * 255 / 31);
+    for (int channel = 0; channel < 3; ++channel) {
+        color[0][channel] = channel == 0 ? r0 : (channel == 1 ? g0 : b0);
+        color[1][channel] = channel == 0 ? r1 : (channel == 1 ? g1 : b1);
+    }
+    color[0][3] = 255;
+    color[1][3] = 255;
+    if (c0 > c1) {
+        for (int channel = 0; channel < 3; ++channel) {
+            color[2][channel] = (uint8_t)((2 * color[0][channel] + color[1][channel]) / 3);
+            color[3][channel] = (uint8_t)((color[0][channel] + 2 * color[1][channel]) / 3);
+        }
+        color[2][3] = 255;
+        color[3][3] = 255;
+    } else {
+        for (int channel = 0; channel < 3; ++channel) {
+            color[2][channel] = (uint8_t)((color[0][channel] + color[1][channel]) / 2);
+            color[3][channel] = 0;
+        }
+        color[2][3] = 255;
+        color[3][3] = 0;
+    }
+    for (int y = 0; y < 4; ++y) {
+        uint8_t *row = rgba + (size_t)y * (size_t)stride_bytes;
+        for (int x = 0; x < 4; ++x) {
+            const int index = (indices >> ((y * 4 + x) * 2)) & 3;
+            for (int channel = 0; channel < 4; ++channel)
+                row[x * 4 + channel] = color[index][channel];
+        }
+    }
+}
+
+static inline bool xbox360_decode_bc1_image(const uint8_t *source, int width, int height,
+        uint8_t *destination) {
+    if (!source || !destination || width <= 0 || height <= 0) return false;
+    const int blocks_x = (width + 3) / 4;
+    const int blocks_y = (height + 3) / 4;
+    for (int by = 0; by < blocks_y; ++by) {
+        for (int bx = 0; bx < blocks_x; ++bx) {
+            uint8_t block_pixels[4 * 4 * 4];
+            xbox360_decode_bc1_block(source + ((size_t)by * (size_t)blocks_x + (size_t)bx) * 8,
+                    block_pixels, 16);
+            for (int y = 0; y < 4; ++y) {
+                const int image_y = by * 4 + y;
+                if (image_y >= height) break;
+                for (int x = 0; x < 4; ++x) {
+                    const int image_x = bx * 4 + x;
+                    if (image_x >= width) break;
+                    for (int channel = 0; channel < 4; ++channel)
+                        destination[((size_t)image_y * (size_t)width + (size_t)image_x) * 4 + channel] =
+                                block_pixels[((size_t)y * 4 + (size_t)x) * 4 + channel];
+                }
+            }
+        }
+    }
+    return true;
+}
+
 #endif
