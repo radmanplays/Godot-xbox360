@@ -789,5 +789,95 @@ int main() {
     assert(scene.draw_triangle(s0, s2, s3, false));
     const uint32_t scene_digest = fnv1a(scene_pixels, 64);
     assert(scene_digest == 0xC68CCFF5u);
+
+    /* CPU LOD distance selection. */
+    const float lod_distances[3] = { 10.0f, 25.0f, 60.0f };
+    assert(xbox360_select_lod_level(4.0f, 3, lod_distances, 1.0f) == 0);
+    assert(xbox360_select_lod_level(12.0f, 3, lod_distances, 1.0f) == 1);
+    assert(xbox360_select_lod_level(40.0f, 3, lod_distances, 1.0f) == 2);
+    assert(xbox360_select_lod_level(100.0f, 3, lod_distances, 1.0f) == 2);
+    assert(xbox360_select_lod_level(40.0f, 3, lod_distances, 2.0f) == 1);
+    assert(xbox360_select_lod_level(-1.0f, 3, lod_distances, 1.0f) == 0);
+    assert(xbox360_select_lod_level(40.0f, 1, lod_distances, 1.0f) == 0);
+    assert(xbox360_select_lod_level(40.0f, 3, 0, 1.0f) == 0);
+
+    /* 2D normal-map lighting helper. */
+    const float neutral_normal[3] = { 0.5f, 0.5f, 1.0f };
+    assert(xbox360_canvas_normal_light_factor(neutral_normal, 0.0f, 0.0f, 1.0f, 1.0f) > 0.99f);
+    const float right_normal[3] = { 1.0f, 0.5f, 0.5f };
+    assert(xbox360_canvas_normal_light_factor(right_normal, 1.0f, 0.0f, 0.0f, 1.0f) > 0.5f);
+    const float left_normal[3] = { 0.0f, 0.5f, 0.5f };
+    assert(xbox360_canvas_normal_light_factor(left_normal, 1.0f, 0.0f, 0.0f, 1.0f) < 0.5f);
+    assert(xbox360_canvas_normal_light_factor(neutral_normal, 0.0f, 0.0f, 1.0f, 0.0f) > 0.99f);
+    assert(xbox360_2d_normal_map_light_factor(neutral_normal, 0.0f, 0.0f, 1.0f, 1.0f) > 0.99f);
+    assert(xbox360_canvas_normal_map_light_factor(neutral_normal, 0.0f, 0.0f, 1.0f, 1.0f) > 0.99f);
+
+    /* Transparent ordering uses the farthest vertex depth. */
+    assert(fabsf(xbox360_transparent_triangle_depth_key(1.0f, 2.0f, 3.0f) - 3.0f) < 1.0e-6f);
+    assert(fabsf(xbox360_transparent_triangle_depth_key(5.0f, 5.0f, 5.0f) - 5.0f) < 1.0e-6f);
+    assert(fabsf(xbox360_transparent_triangle_depth_key(-1.0f, 0.0f, 1.0f) - 1.0f) < 1.0e-6f);
+
+
+    /* Particle turbulence force is deterministic and bounded by strength. */
+    {
+        const float position[3] = { 1.25f, -0.5f, 2.0f };
+        float force_a[3] = {};
+        float force_b[3] = {};
+        xbox360_particle_turbulence_force(position, 0.25f, 2.0f, 3.0f, force_a);
+        xbox360_particle_turbulence_force(position, 0.25f, 2.0f, 3.0f, force_b);
+        assert(force_a[0] == force_b[0] && force_a[1] == force_b[1] && force_a[2] == force_b[2]);
+        for (int i = 0; i < 3; ++i) {
+            assert(force_a[i] >= -3.0f && force_a[i] <= 3.0f);
+        }
+        float zero_force[3] = {};
+        xbox360_particle_turbulence_force(position, 0.25f, 2.0f, 0.0f, zero_force);
+        assert(zero_force[0] == 0.0f && zero_force[1] == 0.0f && zero_force[2] == 0.0f);
+        float null_safe[3] = { 9.0f, 9.0f, 9.0f };
+        xbox360_particle_turbulence_force(nullptr, 0.0f, 1.0f, 1.0f, null_safe);
+        assert(null_safe[0] == 9.0f && null_safe[1] == 9.0f && null_safe[2] == 9.0f);
+    }
+
+    /* MSAA resolve averages samples per channel. */
+    {
+        const uint32_t samples[4] = { 0xFF000000u, 0xFFFFFFFFu, 0xFF000000u, 0xFFFFFFFFu };
+        assert(xbox360_resolve_msaa_samples(samples, 4) == 0xFF808080u);
+        const uint32_t single[1] = { 0xFF123456u };
+        assert(xbox360_resolve_msaa_samples(single, 1) == 0xFF123456u);
+        assert(xbox360_resolve_msaa_samples(nullptr, 4) == 0xFF000000u);
+        assert(xbox360_resolve_msaa_samples(samples, 0) == 0xFF000000u);
+    }
+
+    /* Transparent triangle depth span and overlap detection. */
+    {
+        float minimum = 0.0f;
+        float maximum = 0.0f;
+        xbox360_transparent_triangle_depth_span(1.0f, 2.0f, 3.0f, &minimum, &maximum);
+        assert(fabsf(minimum - 1.0f) < 1.0e-6f);
+        assert(fabsf(maximum - 3.0f) < 1.0e-6f);
+        xbox360_transparent_triangle_depth_span(5.0f, 5.0f, 5.0f, &minimum, &maximum);
+        assert(fabsf(minimum - 5.0f) < 1.0e-6f);
+        assert(fabsf(maximum - 5.0f) < 1.0e-6f);
+        assert(xbox360_transparent_triangles_overlap(1.0f, 3.0f, 2.0f, 4.0f));
+        assert(!xbox360_transparent_triangles_overlap(1.0f, 2.0f, 3.0f, 4.0f));
+        assert(xbox360_transparent_triangles_overlap(1.0f, 2.0f, 2.0f, 3.0f));
+    }
+
+    /* 2D canvas batch key groups identical texture/blend/flags. */
+    {
+        const void *texture = (const void *)0x1234;
+        const uint64_t key_a = xbox360_canvas_batch_key(texture, 0, 7u);
+        const uint64_t key_b = xbox360_canvas_batch_key(texture, 0, 7u);
+        const uint64_t key_c = xbox360_canvas_batch_key(texture, 1, 7u);
+        const uint64_t key_d = xbox360_canvas_batch_key((const void *)0x5678, 0, 7u);
+        assert(key_a == key_b);
+        assert(key_a != key_c);
+        assert(key_a != key_d);
+    }
+
+    /* Linear-light scaling helper. */
+    assert(fabsf(xbox360_linear_light_scale_channel(1.0f, 0.5f) -
+            xbox360_linear_to_srgb_channel(0.5f)) < 1.0e-6f);
+    assert(fabsf(xbox360_linear_light_scale_channel(0.0f, 2.0f) - 0.0f) < 1.0e-6f);
+    assert(fabsf(xbox360_linear_light_scale_channel(0.5f, 0.0f) - 0.0f) < 1.0e-6f);
     return 0;
 }

@@ -428,7 +428,11 @@ RasterizerCanvasXbox360::TextureCacheEntry *RasterizerCanvasXbox360::get_texture
     Ref<Image> image = Ref<Image>(memnew(Image));
     if (image.is_null()) return NULL;
     image->copy_internals_from(source_image);
-    if (image->is_compressed() && image->decompress() != OK) return NULL;
+    if (image->is_compressed() && image->decompress() != OK) {
+        xsdk_log_write("godot texture cache: compressed image decompression failed (format %d)",
+                (int)image->get_format());
+        return NULL;
+    }
     if (image->get_format() != Image::FORMAT_RGBA8) image->convert(Image::FORMAT_RGBA8);
 
     TextureCacheEntry entry;
@@ -1275,11 +1279,13 @@ RID RasterizerStorageXbox360::render_target_create() {
     RenderTargetData *target = memnew(RenderTargetData);
     ERR_FAIL_COND_V(!target, RID());
     target->texture = texture_create();
-    if (!target->texture.is_valid()) {
+    target->depth_texture = texture_create();
+    if (!target->texture.is_valid() || !target->depth_texture.is_valid()) {
         memdelete(target);
         return RID();
     }
     texture_allocate(target->texture, 1, 1, 1, Image::FORMAT_RGBA8);
+    texture_allocate(target->depth_texture, 1, 1, 1, Image::FORMAT_RGBA8);
     const RID render_target = render_target_owner.make_rid(target);
     for (int i = 0; i < texture_revisions.size(); ++i) {
         if (texture_revisions[i].texture == target->texture) {
@@ -1314,6 +1320,8 @@ void RasterizerStorageXbox360::render_target_set_size(RID p_render_target, int p
         target->height = 0;
         target->used = false;
         texture_allocate(target->texture, 1, 1, 1, Image::FORMAT_RGBA8);
+        if (target->depth_texture.is_valid())
+            texture_allocate(target->depth_texture, 1, 1, 1, Image::FORMAT_RGBA8);
         return;
     }
 
@@ -1351,6 +1359,8 @@ void RasterizerStorageXbox360::render_target_set_size(RID p_render_target, int p
     target->height = p_height;
     target->used = false;
     texture_allocate(target->texture, p_width, p_height, 1, Image::FORMAT_RGBA8);
+    if (target->depth_texture.is_valid())
+        texture_allocate(target->depth_texture, p_width, p_height, 1, Image::FORMAT_RGBA8);
     /* Publish the freshly zeroed CPU surface immediately. A newly allocated
      * ViewportTexture can be sampled before its first draw/update pass. */
     render_target_update_texture(p_render_target);
@@ -1368,9 +1378,9 @@ RID RasterizerStorageXbox360::render_target_get_texture(RID p_render_target) con
 }
 
 uint32_t RasterizerStorageXbox360::render_target_get_depth_texture_id(RID p_render_target) const {
-    (void)p_render_target;
-    report_unsupported_render_target_effect(UNSUPPORTED_RT_DEPTH_TEXTURE, "depth-texture export");
-    return 0;
+    const RenderTargetData *target = render_target_get_data(p_render_target);
+    if (!target || !target->depth_texture.is_valid()) return 0;
+    return target->depth_texture.get_id();
 }
 
 void RasterizerStorageXbox360::render_target_set_external_texture(RID p_render_target,
@@ -1476,6 +1486,37 @@ void RasterizerStorageXbox360::render_target_update_texture(RID p_render_target)
     if (image.is_null()) return;
     image->create(target->width, target->height, false, Image::FORMAT_RGBA8, bytes);
     texture_set_data(target->texture, image, 0);
+
+    if (target->depth_texture.is_valid() && target->depth &&
+            target->width > 0 && target->height > 0) {
+        PoolVector<uint8_t> depth_bytes;
+        const uint64_t depth_byte_count = (uint64_t)target->width * (uint64_t)target->height * 4u;
+        if (depth_byte_count <= (uint64_t)INT_MAX) {
+            depth_bytes.resize((int)depth_byte_count);
+            PoolVector<uint8_t>::Write depth_write = depth_bytes.write();
+            for (int y = 0; y < target->height; ++y) {
+                for (int x = 0; x < target->width; ++x) {
+                    const float depth_value = target->depth[(size_t)y * (size_t)target->width + (size_t)x];
+                    uint8_t encoded = 255u;
+                    if (depth_value < 3.402823466e+38F) {
+                        const float normalized = CLAMP(depth_value, 0.0f, 1.0f);
+                        encoded = (uint8_t)(normalized * 255.0f);
+                    }
+                    const size_t offset = ((size_t)y * (size_t)target->width + (size_t)x) * 4u;
+                    depth_write[offset + 0] = encoded;
+                    depth_write[offset + 1] = encoded;
+                    depth_write[offset + 2] = encoded;
+                    depth_write[offset + 3] = 255u;
+                }
+            }
+            depth_write.release();
+            Ref<Image> depth_image = Ref<Image>(memnew(Image));
+            if (!depth_image.is_null()) {
+                depth_image->create(target->width, target->height, false, Image::FORMAT_RGBA8, depth_bytes);
+                texture_set_data(target->depth_texture, depth_image, 0);
+            }
+        }
+    }
 }
 
 void RasterizerStorageXbox360::bump_texture_revision(RID p_texture) {
@@ -2070,7 +2111,11 @@ void RasterizerStorageXbox360::particles_simulate(ParticlesData *particles, floa
         Ref<Image> image = Ref<Image>(memnew(Image));
         if (image.is_null()) return false;
         image->copy_internals_from(source_image);
-        if (image->is_compressed() && image->decompress() != OK) return false;
+        if (image->is_compressed() && image->decompress() != OK) {
+            xsdk_log_write("godot particle texture cache: compressed image decompression failed (format %d)",
+                    (int)image->get_format());
+            return false;
+        }
         if (image->get_format() != Image::FORMAT_RGBA8) image->convert(Image::FORMAT_RGBA8);
         cache.width = image->get_width();
         cache.height = image->get_height();
@@ -2252,6 +2297,14 @@ void RasterizerStorageXbox360::particles_simulate(ParticlesData *particles, floa
                 (p.radial_accel + radial_curve) * p.radial_accel_random_factor,
                 (p.tangential_accel + tangential_curve) * p.tangential_accel_random_factor,
                 acceleration_values);
+        /* Turbulence is a building block only: ParticlesMaterial turbulence
+         * properties are not yet wired, so the strength stays at zero. */
+        float turbulence_values[3] = { 0.0f, 0.0f, 0.0f };
+        xbox360_particle_turbulence_force(position_values, p.age, 1.0f, 0.0f,
+                turbulence_values);
+        acceleration_values[0] += turbulence_values[0];
+        acceleration_values[1] += turbulence_values[1];
+        acceleration_values[2] += turbulence_values[2];
         p.velocity += Vector3(acceleration_values[0], acceleration_values[1],
                 acceleration_values[2]) * step;
         const float damping_curve = has_damping_curve ?
@@ -2851,6 +2904,8 @@ bool RasterizerStorageXbox360::free(RID p_rid) {
             }
             RasterizerStorageDummy::free(target->texture);
         }
+        if (target->depth_texture.is_valid())
+            RasterizerStorageDummy::free(target->depth_texture);
         if (target->pixels) memdelete_arr(target->pixels);
         if (target->depth) memdelete_arr(target->depth);
         memdelete(target);
@@ -3345,7 +3400,11 @@ RasterizerSceneXbox360::TextureCacheEntry *RasterizerSceneXbox360::get_texture_c
         image->create(source_width, source_height, false, Image::FORMAT_RGBA8, converted);
     } else {
         image->copy_internals_from(source_image);
-        if (image->is_compressed() && image->decompress() != OK) return NULL;
+        if (image->is_compressed() && image->decompress() != OK) {
+            xsdk_log_write("godot texture cache: compressed image decompression failed (format %d)",
+                    (int)image->get_format());
+            return NULL;
+        }
         image->convert(Image::FORMAT_RGBA8);
     }
 
@@ -4252,7 +4311,8 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
                         pending.texture_filter = texture_filter;
                         pending.perspective_correct = perspective_correct;
                         pending.alpha_scissor = alpha_scissor;
-                        pending.depth = (screen[0].depth + screen[1].depth + screen[2].depth) / 3.0f;
+                        pending.depth = xbox360_transparent_triangle_depth_key(screen[0].depth,
+                                screen[1].depth, screen[2].depth);
                         transparent_triangles.push_back(pending);
                     } else {
                         renderer.draw_triangle(screen[0], screen[1], screen[2], perspective_correct,

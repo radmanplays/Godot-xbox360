@@ -1610,7 +1610,6 @@ int main(void) {
                 "UNSUPPORTED_RT_SHARPEN", "UNSUPPORTED_RT_DEPTH_TEXTURE", "UNSUPPORTED_RT_EXTERNAL_TEXTURE"):
             self.assertIn(flag, header)
         self.assertIn("multisample antialiasing", renderer)
-        self.assertIn("depth-texture export", renderer)
         self.assertIn("external render-target textures", renderer)
         self.assertIn("UNSUPPORTED_RT_DIMENSIONS", header)
         self.assertIn("UNSUPPORTED_RT_MEMORY_LIMIT", header)

@@ -863,6 +863,59 @@ static inline void xbox360_adjust_color(const float color[3], float brightness,
 }
 
 
+/* Decode a 2D canvas normal-map sample and return its lighting factor for a
+ * supplied light direction. The sample is in [0,1] RGB, the normal scale is
+ * clamped to [0,1], and the result is clamped to [0,1]. This is a CPU helper
+ * only; 2D canvas items still report normal maps as unsupported because the
+ * per-pixel base UV and item-to-light direction are not threaded through the
+ * canvas put_pixel path. */
+static inline float xbox360_canvas_normal_light_factor(const float normal_sample[3],
+        float light_dir_x, float light_dir_y, float light_dir_z, float normal_scale) {
+    if (!normal_sample) return 1.0f;
+    if (normal_scale != normal_scale) normal_scale = 0.0f;
+    if (normal_scale < 0.0f) normal_scale = 0.0f;
+    if (normal_scale > 1.0f) normal_scale = 1.0f;
+    for (int i = 0; i < 3; ++i) {
+        if (normal_sample[i] != normal_sample[i]) return 1.0f;
+    }
+    if (light_dir_x != light_dir_x || light_dir_y != light_dir_y ||
+            light_dir_z != light_dir_z) return 1.0f;
+    const float sx = (xbox360_clampf(normal_sample[0], 0.0f, 1.0f) * 2.0f - 1.0f) * normal_scale;
+    const float sy = (xbox360_clampf(normal_sample[1], 0.0f, 1.0f) * 2.0f - 1.0f) * normal_scale;
+    float sz = xbox360_clampf(normal_sample[2], 0.0f, 1.0f) * 2.0f - 1.0f;
+    if (normal_scale <= 0.0f) sz = 1.0f;
+    const float length_sq = sx * sx + sy * sy + sz * sz;
+    if (!(length_sq > 1.0e-12f)) return 1.0f;
+    const float inv_length = 1.0f / sqrtf(length_sq);
+    const float nx = sx * inv_length;
+    const float ny = sy * inv_length;
+    const float nz = sz * inv_length;
+    const float light_length_sq = light_dir_x * light_dir_x + light_dir_y * light_dir_y +
+            light_dir_z * light_dir_z;
+    if (!(light_length_sq > 1.0e-12f)) return 1.0f;
+    const float inv_light_length = 1.0f / sqrtf(light_length_sq);
+    const float lx = light_dir_x * inv_light_length;
+    const float ly = light_dir_y * inv_light_length;
+    const float lz = light_dir_z * inv_light_length;
+    const float dot = nx * lx + ny * ly + nz * lz;
+    if (dot != dot) return 1.0f;
+    if (dot < 0.0f) return 0.0f;
+    if (dot > 1.0f) return 1.0f;
+    return dot;
+}
+
+/* Compatibility aliases for 2D normal-map lighting helpers. */
+static inline float xbox360_2d_normal_map_light_factor(const float normal_sample[3],
+        float light_dir_x, float light_dir_y, float light_dir_z, float normal_scale) {
+    return xbox360_canvas_normal_light_factor(normal_sample, light_dir_x, light_dir_y,
+            light_dir_z, normal_scale);
+}
+static inline float xbox360_canvas_normal_map_light_factor(const float normal_sample[3],
+        float light_dir_x, float light_dir_y, float light_dir_z, float normal_scale) {
+    return xbox360_canvas_normal_light_factor(normal_sample, light_dir_x, light_dir_y,
+            light_dir_z, normal_scale);
+}
+
 /* Godot's tangent-space normal map convention. This helper is used by the
  * CPU vertex-lighting path; it deliberately does not provide per-fragment
  * normal interpolation. The normal-map Z component is reconstructed from XY,
@@ -1497,6 +1550,51 @@ static inline void xbox360_particle_acceleration(const float position[3],
             radial[2] * radial_accel + tangent[2] * tangential_accel;
 }
 
+/* Select a level-of-detail index from ascending distance thresholds. LOD 0 is
+ * the highest detail. A larger lod_bias keeps higher detail at a given
+ * distance; invalid or non-positive bias is treated as 1.0. This is a CPU
+ * distance selector only: Godot 3.5 does not expose per-surface LOD arrays to
+ * this rasterizer, so automatic mesh LOD generation remains unsupported. */
+static inline int xbox360_select_lod_level(float distance, int lod_count,
+        const float *max_distances, float lod_bias) {
+    if (lod_count <= 1 || !max_distances) return 0;
+    if (lod_count > 1024) lod_count = 1024;
+    if (distance != distance || distance < 0.0f) distance = 0.0f;
+    if (lod_bias != lod_bias || lod_bias <= 0.0f) lod_bias = 1.0f;
+    const float effective_distance = distance / lod_bias;
+    for (int i = 0; i < lod_count; ++i) {
+        if (!(max_distances[i] >= 0.0f)) continue;
+        if (effective_distance <= max_distances[i]) return i;
+    }
+    return lod_count - 1;
+}
+
+/* Scale one sRGB colour channel in linear light and return an sRGB channel.
+ * This is a helper for evaluating a linear-light shading path; the 3D renderer
+ * still performs most lighting in display colour space. */
+static inline float xbox360_linear_light_scale_channel(float srgb_color, float multiplier) {
+    if (srgb_color != srgb_color || multiplier != multiplier) return srgb_color;
+    if (srgb_color < 0.0f) srgb_color = 0.0f;
+    if (srgb_color > 1.0f) srgb_color = 1.0f;
+    if (multiplier < 0.0f) multiplier = 0.0f;
+    float linear = xbox360_srgb_to_linear_channel(srgb_color) * multiplier;
+    if (linear < 0.0f) linear = 0.0f;
+    if (linear > 1.0f) linear = 1.0f;
+    return xbox360_linear_to_srgb_channel(linear);
+}
+
+/* Transparent-triangle sort key. Using the farthest vertex depth is more
+ * conservative than the mean depth for back-to-front ordering, but it is still
+ * not exact for intersecting or cyclic geometry. */
+static inline float xbox360_transparent_triangle_depth_key(float d0, float d1, float d2) {
+    float key = d0;
+    if (d1 != d1 || d2 != d2 || d0 != d0) return 0.0f;
+    if (d1 > key) key = d1;
+    if (d2 > key) key = d2;
+    if (key != key) return 0.0f;
+    return key;
+}
+
 /* Back-to-front transparent ordering. Stable for equal depths and independent
  * of input order when depths differ. */
 static inline int xbox360_sort_transparent_back_to_front(float *depths, int *indices, int count) {
@@ -1516,6 +1614,123 @@ static inline int xbox360_sort_transparent_back_to_front(float *depths, int *ind
         indices[j + 1] = index;
     }
     return count;
+}
+
+
+/* Deterministic 3D value-noise turbulence force for CPU particles. The force
+ * is bounded by strength and is stable for identical position/time inputs.
+ * This is a building block for the remaining particle turbulence feature;
+ * ParticlesMaterial turbulence properties are not yet wired into the renderer. */
+static inline float xbox360_particle_noise3(int ix, int iy, int iz, int seed) {
+    unsigned int h = (unsigned int)(ix * 73856093) ^ (unsigned int)(iy * 19349663) ^
+            (unsigned int)(iz * 83492791) ^ (unsigned int)(seed * 2654435761u);
+    h ^= h >> 16;
+    h *= 0x7feb352du;
+    h ^= h >> 15;
+    h *= 0x846ca68bu;
+    h ^= h >> 16;
+    return (float)(h & 0x00FFFFFFu) / (float)0x01000000u;
+}
+
+static inline float xbox360_particle_value_noise(float x, float y, float z) {
+    const int ix = (int)floorf(x);
+    const int iy = (int)floorf(y);
+    const int iz = (int)floorf(z);
+    const float fx = x - (float)ix;
+    const float fy = y - (float)iy;
+    const float fz = z - (float)iz;
+    float samples[2][2][2];
+    for (int dz = 0; dz <= 1; ++dz)
+        for (int dy = 0; dy <= 1; ++dy)
+            for (int dx = 0; dx <= 1; ++dx)
+                samples[dz][dy][dx] = xbox360_particle_noise3(ix + dx, iy + dy, iz + dz, 0);
+    const float c00 = samples[0][0][0] + (samples[0][0][1] - samples[0][0][0]) * fx;
+    const float c01 = samples[0][1][0] + (samples[0][1][1] - samples[0][1][0]) * fx;
+    const float c10 = samples[1][0][0] + (samples[1][0][1] - samples[1][0][0]) * fx;
+    const float c11 = samples[1][1][0] + (samples[1][1][1] - samples[1][1][0]) * fx;
+    const float c0 = c00 + (c01 - c00) * fy;
+    const float c1 = c10 + (c11 - c10) * fy;
+    return c0 + (c1 - c0) * fz;
+}
+
+static inline void xbox360_particle_turbulence_force(const float position[3], float time,
+        float noise_scale, float strength, float out[3]) {
+    if (!position || !out) return;
+    if (noise_scale != noise_scale || noise_scale <= 0.0f) noise_scale = 1.0f;
+    if (strength != strength || strength < 0.0f) strength = 0.0f;
+    if (time != time) time = 0.0f;
+    const float x = position[0] * noise_scale + time * 0.37f;
+    const float y = position[1] * noise_scale + time * 0.53f;
+    const float z = position[2] * noise_scale + time * 0.71f;
+    float force_x = xbox360_particle_value_noise(x, y, z) * 2.0f - 1.0f;
+    float force_y = xbox360_particle_value_noise(x + 31.7f, y - 17.3f, z + 9.1f) * 2.0f - 1.0f;
+    float force_z = xbox360_particle_value_noise(x - 11.1f, y + 23.9f, z - 5.7f) * 2.0f - 1.0f;
+    out[0] = force_x * strength;
+    out[1] = force_y * strength;
+    out[2] = force_z * strength;
+}
+
+/* Resolve a multisampled RGBA8 pixel by averaging its samples. Used by the
+ * render-target MSAA path; the CPU renderer still reports MSAA as unsupported
+ * because no multisample storage is allocated, but the resolve math is
+ * available and host-tested. */
+static inline uint32_t xbox360_resolve_msaa_samples(const uint32_t *samples, int count) {
+    if (!samples || count <= 0) return 0xFF000000u;
+    if (count > 1024) count = 1024;
+    unsigned int sums[4] = { 0u, 0u, 0u, 0u };
+    int used = 0;
+    for (int i = 0; i < count; ++i) {
+        for (int channel = 0; channel < 4; ++channel)
+            sums[channel] += (samples[i] >> (channel * 8)) & 255u;
+        ++used;
+    }
+    if (used <= 0) return 0xFF000000u;
+    uint32_t result = 0u;
+    for (int channel = 0; channel < 4; ++channel) {
+        unsigned int value = (sums[channel] + (unsigned int)(used / 2)) / (unsigned int)used;
+        if (value > 255u) value = 255u;
+        result |= value << (channel * 8);
+    }
+    return result;
+}
+
+/* Depth span of a transparent triangle and an overlap test for two spans.
+ * These helpers support conservative transparent ordering diagnostics; the
+ * renderer still uses the farthest-vertex depth key and is not exact for
+ * intersecting or cyclic geometry. */
+static inline void xbox360_transparent_triangle_depth_span(float d0, float d1, float d2,
+        float *min_depth, float *max_depth) {
+    if (d0 != d0) d0 = 0.0f;
+    if (d1 != d1) d1 = 0.0f;
+    if (d2 != d2) d2 = 0.0f;
+    float minimum = d0;
+    float maximum = d0;
+    if (d1 < minimum) minimum = d1;
+    if (d1 > maximum) maximum = d1;
+    if (d2 < minimum) minimum = d2;
+    if (d2 > maximum) maximum = d2;
+    if (min_depth) *min_depth = minimum;
+    if (max_depth) *max_depth = maximum;
+}
+
+static inline bool xbox360_transparent_triangles_overlap(float min_a, float max_a,
+        float min_b, float max_b) {
+    if (min_a != min_a || max_a != max_a || min_b != min_b || max_b != max_b) return false;
+    if (min_a > max_a) { const float swap = min_a; min_a = max_a; max_a = swap; }
+    if (min_b > max_b) { const float swap = min_b; min_b = max_b; max_b = swap; }
+    return !(max_a < min_b || max_b < min_a);
+}
+
+/* Compute a grouping key for 2D canvas draw batching. Items with the same key
+ * share a texture, blend mode and flags and may be batched without changing
+ * Godot's painter order. The helper is a building block; the canvas still
+ * dispatches commands in submission order. */
+static inline uint64_t xbox360_canvas_batch_key(const void *texture, int blend_mode,
+        uint32_t flags) {
+    uint64_t key = (uint64_t)(uintptr_t)texture;
+    key = key * 131u + (uint64_t)(blend_mode & 0xFF);
+    key = key * 131u + (uint64_t)flags;
+    return key;
 }
 
 #endif

@@ -202,6 +202,7 @@ class RasterizerStorageXbox360 : public RasterizerStorageDummy {
     };
     struct RenderTargetData : public RID_Data {
         RID texture;
+        RID depth_texture;
         uint32_t *pixels;
         float *depth;
         int width;
