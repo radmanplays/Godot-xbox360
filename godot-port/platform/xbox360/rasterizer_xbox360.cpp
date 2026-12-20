@@ -1835,11 +1835,18 @@ void RasterizerStorageXbox360::_multimesh_instance_set_transform(RID rid, int in
     ERR_FAIL_COND(!m);
     ERR_FAIL_COND(m->transform_format != VS::MULTIMESH_TRANSFORM_3D);
     ERR_FAIL_INDEX(index, m->instance_count);
-    PoolVector<float>::Write w = m->data.write();
-    float *p = w.ptr() + index * m->stride_floats;
-    p[0]=t.basis.elements[0][0]; p[1]=t.basis.elements[0][1]; p[2]=t.basis.elements[0][2]; p[3]=t.origin.x;
-    p[4]=t.basis.elements[1][0]; p[5]=t.basis.elements[1][1]; p[6]=t.basis.elements[1][2]; p[7]=t.origin.y;
-    p[8]=t.basis.elements[2][0]; p[9]=t.basis.elements[2][1]; p[10]=t.basis.elements[2][2]; p[11]=t.origin.z;
+    {
+        PoolVector<float>::Write w = (m->interpolator.interpolated ?
+                m->interpolator._data_curr : m->data).write();
+        float *p = w.ptr() + index * m->stride_floats;
+        p[0]=t.basis.elements[0][0]; p[1]=t.basis.elements[0][1]; p[2]=t.basis.elements[0][2]; p[3]=t.origin.x;
+        p[4]=t.basis.elements[1][0]; p[5]=t.basis.elements[1][1]; p[6]=t.basis.elements[1][2]; p[7]=t.origin.y;
+        p[8]=t.basis.elements[2][0]; p[9]=t.basis.elements[2][1]; p[10]=t.basis.elements[2][2]; p[11]=t.origin.z;
+    }
+    if (m->interpolator.interpolated) {
+        multimesh_set_as_bulk_array_interpolated(rid,
+                m->interpolator._data_curr, m->interpolator._data_prev);
+    }
 }
 void RasterizerStorageXbox360::_multimesh_instance_set_transform_2d(RID rid, int index, const Transform2D &t) {
     MultiMeshData *m = multimesh_owner.getornull(rid);
@@ -1870,26 +1877,39 @@ void RasterizerStorageXbox360::_multimesh_instance_set_color(RID rid, int index,
     MultiMeshData *m = multimesh_owner.getornull(rid);
     ERR_FAIL_COND(!m); ERR_FAIL_INDEX(index, m->instance_count);
     ERR_FAIL_COND(m->color_format == VS::MULTIMESH_COLOR_NONE);
-    PoolVector<float>::Write w = m->data.write();
-    float *p = w.ptr() + index * m->stride_floats + m->transform_floats;
-    if (m->color_format == VS::MULTIMESH_COLOR_8BIT) {
-        uint8_t *b = (uint8_t *)p;
-        b[0]=xbox360_multimesh_component_to_u8(c.r); b[1]=xbox360_multimesh_component_to_u8(c.g);
-        b[2]=xbox360_multimesh_component_to_u8(c.b); b[3]=xbox360_multimesh_component_to_u8(c.a);
-    } else { p[0]=c.r; p[1]=c.g; p[2]=c.b; p[3]=c.a; }
+    {
+        PoolVector<float>::Write w = (m->interpolator.interpolated ?
+                m->interpolator._data_curr : m->data).write();
+        float *p = w.ptr() + index * m->stride_floats + m->transform_floats;
+        if (m->color_format == VS::MULTIMESH_COLOR_8BIT) {
+            uint8_t *b = (uint8_t *)p;
+            b[0]=xbox360_multimesh_component_to_u8(c.r); b[1]=xbox360_multimesh_component_to_u8(c.g);
+            b[2]=xbox360_multimesh_component_to_u8(c.b); b[3]=xbox360_multimesh_component_to_u8(c.a);
+        } else { p[0]=c.r; p[1]=c.g; p[2]=c.b; p[3]=c.a; }
+    }
+    if (m->interpolator.interpolated) {
+        multimesh_set_as_bulk_array_interpolated(rid,
+                m->interpolator._data_curr, m->interpolator._data_prev);
+    }
 }
 void RasterizerStorageXbox360::_multimesh_instance_set_custom_data(RID rid, int index, const Color &c) {
     MultiMeshData *m = multimesh_owner.getornull(rid);
     ERR_FAIL_COND(!m); ERR_FAIL_INDEX(index, m->instance_count);
     ERR_FAIL_COND(m->custom_data_format == VS::MULTIMESH_CUSTOM_DATA_NONE);
-    PoolVector<float>::Write w = m->data.write();
-    float *p = w.ptr() + index * m->stride_floats + m->transform_floats + m->color_floats;
-    if (m->custom_data_format == VS::MULTIMESH_CUSTOM_DATA_8BIT) {
-        uint8_t *b = (uint8_t *)p;
-        b[0]=xbox360_multimesh_component_to_u8(c.r); b[1]=xbox360_multimesh_component_to_u8(c.g);
-        b[2]=xbox360_multimesh_component_to_u8(c.b); b[3]=xbox360_multimesh_component_to_u8(c.a);
-    } else { p[0]=c.r; p[1]=c.g; p[2]=c.b; p[3]=c.a; }
-    if (!m->interpolator.interpolated) sync_multimesh_interpolation_data(m);
+    {
+        PoolVector<float>::Write w = (m->interpolator.interpolated ?
+                m->interpolator._data_curr : m->data).write();
+        float *p = w.ptr() + index * m->stride_floats + m->transform_floats + m->color_floats;
+        if (m->custom_data_format == VS::MULTIMESH_CUSTOM_DATA_8BIT) {
+            uint8_t *b = (uint8_t *)p;
+            b[0]=xbox360_multimesh_component_to_u8(c.r); b[1]=xbox360_multimesh_component_to_u8(c.g);
+            b[2]=xbox360_multimesh_component_to_u8(c.b); b[3]=xbox360_multimesh_component_to_u8(c.a);
+        } else { p[0]=c.r; p[1]=c.g; p[2]=c.b; p[3]=c.a; }
+    }
+    if (m->interpolator.interpolated) {
+        multimesh_set_as_bulk_array_interpolated(rid,
+                m->interpolator._data_curr, m->interpolator._data_prev);
+    }
 }
 RID RasterizerStorageXbox360::_multimesh_get_mesh(RID rid) const {
     const MultiMeshData *m = multimesh_owner.getornull(rid);
