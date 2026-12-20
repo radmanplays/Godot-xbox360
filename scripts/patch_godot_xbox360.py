@@ -169,7 +169,7 @@ else:
     replace_once(
         dir_access,
         '#include "dir_access_unix.h"',
-        '#include "dir_access_unix.h"\n#ifdef XBOX360_ENABLED\n#include "platform/xbox360/fatx_path_helpers.h"\n#endif',
+        '#include "dir_access_unix.h"\n#include "platform/xbox360/fatx_path_helpers.h"',
     )
 
 
