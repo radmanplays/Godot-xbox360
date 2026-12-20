@@ -225,6 +225,7 @@ public:
     virtual int _multimesh_get_visible_instances(RID p_multimesh) const;
     virtual AABB _multimesh_get_aabb(RID p_multimesh) const;
     virtual RasterizerStorage::MMInterpolator *_multimesh_get_interpolator(RID p_multimesh) const;
+    virtual void multimesh_set_physics_interpolated(RID p_multimesh, bool p_interpolated);
     virtual void multimesh_set_physics_interpolation_quality(RID p_multimesh, int p_quality);
     bool multimesh_uses_2d_transform(RID p_multimesh) const;
 
