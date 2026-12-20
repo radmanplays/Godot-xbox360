@@ -1,6 +1,7 @@
 # Changelog
 
 ## 0.7.0-experimental — 19 December 2026
+- Wired the pinned Godot 3.5.3 shared MultiMesh physics interpolator into Xbox 360 storage for 2D/3D transforms, instance colors and custom data; seeded snapshots on enable, committed the latest physics state on disable, scheduled 2D transform updates through the shared interpolated bulk path, clamped the 2D quality mode to safe linear interpolation, and cleaned up interpolation RID lists on free. Host source-wiring coverage added; target visual validation pending.
 
 - Fixed the SCons overlay build failure (`NameError: name '__file__' is not defined`): `platform/xbox360/SCsub` now resolves the validator directory and dependency with SCons `env.Dir`/`env.File` nodes. A host fixture executes the SConscript without a script-file global; the actual PowerPC build still needs CI/toolchain verification.
 - Made XEX title-version parsing overflow-safe in C++ and both Python validators: components accumulate with 4/4/16/8-bit bounds and are rejected as soon as they reach the limit, with ASCII-only digits. Host tests compare C++ and Python accept/reject decisions and parsed values for boundaries, empty/missing/extra components, huge 4096-digit inputs and each component overflow.
