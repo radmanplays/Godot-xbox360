@@ -2400,21 +2400,28 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
 
         Array arrays = visual_server->mesh_surface_get_arrays(mesh, surface);
         if (arrays.size() < VS::ARRAY_MAX) continue;
-        if ((arrays[VS::ARRAY_BONES].get_type() != Variant::NIL ||
-                arrays[VS::ARRAY_WEIGHTS].get_type() != Variant::NIL) && !unsupported_skinning_logged) {
-            unsupported_skinning_logged = true;
-            xsdk_log_write("godot 3D: skeletal vertex weights and bone indices are unsupported");
-        }
         PoolVector<Vector3> vertices = arrays[VS::ARRAY_VERTEX];
         if (vertices.size() < 3) continue;
         PoolVector<Vector3> normals = arrays[VS::ARRAY_NORMAL];
         PoolRealArray tangent_values = arrays[VS::ARRAY_TANGENT];
+        PoolVector<int> bone_indices = arrays[VS::ARRAY_BONES];
+        PoolRealArray bone_weights = arrays[VS::ARRAY_WEIGHTS];
         PoolVector<Color> colors = arrays[VS::ARRAY_COLOR];
         PoolVector<Vector2> uvs = arrays[VS::ARRAY_TEX_UV];
         PoolVector<int> indices = arrays[VS::ARRAY_INDEX];
         const int vertex_count = vertices.size();
         const bool has_normals = normals.size() == vertex_count;
         const bool has_tangents = vertex_count > 0 && tangent_values.size() == vertex_count * 4;
+        const bool skinning_requested = bone_indices.size() > 0 || bone_weights.size() > 0;
+        const bool skinning_arrays_valid = bone_indices.size() == vertex_count * 4 &&
+                bone_weights.size() == vertex_count * 4;
+        const int skeleton_bone_count = storage && instance->skeleton.is_valid() ?
+                storage->skeleton_get_bone_count(instance->skeleton) : 0;
+        const bool use_skinning = skinning_requested && skinning_arrays_valid && skeleton_bone_count > 0;
+        if (skinning_requested && !use_skinning && !unsupported_skinning_logged) {
+            unsupported_skinning_logged = true;
+            xsdk_log_write("godot 3D: skeletal skinning skipped because the mesh bone/weight arrays or attached skeleton are incomplete");
+        }
         const bool has_colors = colors.size() == vertex_count;
         const bool has_uvs = uvs.size() == vertex_count;
         Color surface_albedo(1.0f, 1.0f, 1.0f, 1.0f);
@@ -2514,6 +2521,16 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
         const int element_count = indices.size() > 0 ? indices.size() : vertex_count;
         PoolVector<Vector3>::Read vertex_read = vertices.read();
         PoolVector<Vector3>::Read normal_read = normals.read();
+        PoolVector<int>::Read bone_index_read = bone_indices.read();
+        PoolRealArray::Read bone_weight_read = bone_weights.read();
+        Vector<Transform> skeleton_bone_transforms;
+        if (use_skinning) {
+            skeleton_bone_transforms.resize(skeleton_bone_count);
+            for (int bone = 0; bone < skeleton_bone_count; ++bone) {
+                skeleton_bone_transforms.write[bone] =
+                        storage->skeleton_bone_get_transform(instance->skeleton, bone);
+            }
+        }
         PoolVector<Color>::Read color_read = colors.read();
         PoolVector<Vector2>::Read uv_read = uvs.read();
         PoolVector<int>::Read index_read = indices.read();
@@ -2533,12 +2550,49 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
             cached_view_normals.resize(vertex_count);
             cached_lit_colors.resize(vertex_count);
         }
+        const float model_view_handedness = model_view.basis.determinant() < 0.0f ? -1.0f : 1.0f;
         const auto prepare_vertex = [&](int vertex) {
             if (vertex_ready[vertex]) return;
-            const Vector3 view_position = model_view.xform(vertex_read[vertex]);
+            Vector3 local_position = vertex_read[vertex];
+            Vector3 local_normal = has_normals ? normal_read[vertex] : Vector3();
+            Vector3 local_tangent = has_tangents ?
+                    Vector3(tangent_read[vertex * 4], tangent_read[vertex * 4 + 1],
+                            tangent_read[vertex * 4 + 2]) : Vector3();
+            float tangent_handedness = has_tangents ? (float)tangent_read[vertex * 4 + 3] : 1.0f;
+            if (use_skinning) {
+                Basis skin_basis(Vector3(), Vector3(), Vector3());
+                Vector3 skin_origin;
+                float used_weight = 0.0f;
+                for (int influence = 0; influence < 4; ++influence) {
+                    const int index = bone_index_read[vertex * 4 + influence];
+                    const float weight = (float)bone_weight_read[vertex * 4 + influence];
+                    if (!(weight > 0.0f) || weight != weight ||
+                            index < 0 || index >= skeleton_bone_count) {
+                        continue;
+                    }
+                    const Transform &bone = skeleton_bone_transforms[index];
+                    skin_basis += bone.basis * weight;
+                    skin_origin += bone.origin * weight;
+                    used_weight += weight;
+                }
+                if (used_weight > 1.0e-6f) {
+                    local_position = skin_basis.xform(local_position) + skin_origin;
+                    const float determinant = skin_basis.determinant();
+                    if (has_normals) {
+                        const Basis skin_normal_basis = fabsf(determinant) > 1.0e-8f ?
+                                skin_basis.inverse().transposed() : skin_basis;
+                        local_normal = skin_normal_basis.xform(local_normal).normalized();
+                    }
+                    if (has_tangents) {
+                        local_tangent = skin_basis.xform(local_tangent);
+                        if (determinant < 0.0f) tangent_handedness = -tangent_handedness;
+                    }
+                }
+            }
+            const Vector3 view_position = model_view.xform(local_position);
             cached_view_positions.write[vertex] = view_position;
             if (has_normals) {
-                Vector3 transformed_normal = normal_basis.xform(normal_read[vertex]).normalized();
+                Vector3 transformed_normal = normal_basis.xform(local_normal).normalized();
                 if (normal_texture_entry) {
                     const Vector2 uv = uv_read[vertex];
                     const uint32_t packed_sample = xbox360_sample_texture_rgba8(
@@ -2549,13 +2603,12 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
                         (float)(packed_sample & 255u) / 255.0f
                     };
                     const float normal_vector[3] = { transformed_normal.x, transformed_normal.y, transformed_normal.z };
-                    const Vector3 tangent_local(tangent_read[vertex * 4],
-                            tangent_read[vertex * 4 + 1], tangent_read[vertex * 4 + 2]);
-                    const Vector3 tangent_view = model_view.basis.xform(tangent_local);
+                    const Vector3 tangent_view = model_view.basis.xform(local_tangent);
                     const float tangent_vector[3] = { tangent_view.x, tangent_view.y, tangent_view.z };
                     float mapped_normal[3];
                     xbox360_apply_tangent_space_normal_map(normal_vector, tangent_vector,
-                            tangent_read[vertex * 4 + 3], normal_sample, normal_scale, mapped_normal);
+                            tangent_handedness * model_view_handedness,
+                            normal_sample, normal_scale, mapped_normal);
                     transformed_normal = Vector3(mapped_normal[0], mapped_normal[1], mapped_normal[2]);
                 }
                 cached_view_normals.write[vertex] = transformed_normal;
