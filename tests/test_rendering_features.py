@@ -42,6 +42,13 @@ class RenderingFeatureTests(unittest.TestCase):
         rasterizer_header = (PORT / "rasterizer_xbox360.h").read_text(encoding="utf-8")
         self.assertIn("RasterizerStorage::MMInterpolator interpolator;", rasterizer_header)
         self.assertIn("return &m->interpolator;", renderer)
+        transform3d = renderer.split("::_multimesh_instance_set_transform(", 1)[1].split("}", 1)[0]
+        transform2d = renderer.split("::_multimesh_instance_set_transform_2d", 1)[1].split("}", 1)[0]
+        instance_color = renderer.split("::_multimesh_instance_set_color", 1)[1].split("}", 1)[0]
+        instance_custom = renderer.split("::_multimesh_instance_set_custom_data", 1)[1].split("}", 1)[0]
+        for setter in (transform3d, transform2d, instance_color, instance_custom):
+            self.assertIn("multimesh_set_as_bulk_array_interpolated", setter)
+            self.assertIn("m->interpolator._data_curr", setter)
         self.assertIn("multimesh_set_as_bulk_array_interpolated(rid,", renderer)
         self.assertIn("_interpolation_data.notify_free_multimesh(p_rid)", renderer)
         self.assertIn("void RasterizerStorageXbox360::multimesh_set_physics_interpolated", renderer)
