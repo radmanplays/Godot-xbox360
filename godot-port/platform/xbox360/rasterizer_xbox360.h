@@ -92,16 +92,20 @@ class RasterizerStorageXbox360 : public RasterizerStorageDummy {
             float scale;
             float base_scale;
             float angle;
+            float base_angle;
+            float angular_rotation;
             float angular_velocity;
             float linear_accel;
             float radial_accel;
             float tangential_accel;
+            float damping;
             Color initial_color;
             Color color;
             bool alive;
             Particle() : age(0.0f), lifetime(1.0f), scale(1.0f), base_scale(1.0f),
-                    angle(0.0f), angular_velocity(0.0f), linear_accel(0.0f),
-                    radial_accel(0.0f), tangential_accel(0.0f),
+                    angle(0.0f), base_angle(0.0f), angular_rotation(0.0f),
+                    angular_velocity(0.0f), linear_accel(0.0f), radial_accel(0.0f),
+                    tangential_accel(0.0f), damping(0.0f),
                     initial_color(1, 1, 1, 1), color(1, 1, 1, 1), alive(false) {}
         };
         bool emitting;
@@ -126,6 +130,12 @@ class RasterizerStorageXbox360 : public RasterizerStorageDummy {
         ParticleTextureCache color_initial_ramp_cache;
         ParticleTextureCache color_ramp_cache;
         ParticleTextureCache scale_curve_cache;
+        ParticleTextureCache angle_curve_cache;
+        ParticleTextureCache angular_velocity_curve_cache;
+        ParticleTextureCache linear_accel_curve_cache;
+        ParticleTextureCache radial_accel_curve_cache;
+        ParticleTextureCache tangential_accel_curve_cache;
+        ParticleTextureCache damping_curve_cache;
         VS::ParticlesDrawOrder draw_order;
         Vector<RID> draw_passes;
         Transform emission_transform;
