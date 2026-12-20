@@ -34,7 +34,7 @@ class RenderingFeatureTests(unittest.TestCase):
         self.assertIn("xbox360_canvas_light_blend", features)
         self.assertIn("begin_light_pass", canvas)
         self.assertIn("active_light", canvas)
-        self.assertIn("Xbox360CanvasLightContext light_contexts[16]", renderer)
+        self.assertIn("Vector<Xbox360CanvasLightContext> light_contexts", renderer)
         self.assertIn("xbox360_canvas_light_mode_from_shader_source", renderer)
         self.assertIn("texture_normal", renderer)
         self.assertIn("normal_texture_sampling.sampling, uv.x, uv.y", renderer)
