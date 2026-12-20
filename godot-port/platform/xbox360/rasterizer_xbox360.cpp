@@ -2039,6 +2039,83 @@ void RasterizerStorageXbox360::particles_simulate(ParticlesData *particles, floa
     const float ring_radius = MAX(0.0f, get_real("emission_ring_radius", 1.0f));
     const float ring_height = MAX(0.0f, get_real("emission_ring_height", 1.0f));
     const Vector3 ring_axis = get_vector3("emission_ring_axis", Vector3(0, 1, 0));
+    const auto get_rid = [&](const char *name) -> RID {
+        if (!process) return RID();
+        const Variant value = material_get_param(particles->process_material, StringName(name));
+        return value.get_type() == Variant::_RID ? (RID)value : RID();
+    };
+    const RID color_initial_ramp_rid = get_rid("color_initial_ramp");
+    const RID color_ramp_rid = get_rid("color_ramp");
+    const RID scale_curve_rid = get_rid("scale_curve");
+
+    const auto update_ramp_cache = [&](ParticlesData::ParticleTextureCache &cache,
+            RID texture) -> bool {
+        if (!texture.is_valid()) {
+            cache = ParticlesData::ParticleTextureCache();
+            return false;
+        }
+        const uint32_t revision = texture_get_revision(texture);
+        if (cache.valid && cache.texture == texture && cache.revision == revision)
+            return true;
+        cache = ParticlesData::ParticleTextureCache();
+        Ref<Image> source_image = texture_get_data(texture, 0);
+        if (source_image.is_null() || source_image->empty()) return false;
+        Ref<Image> image = Ref<Image>(memnew(Image));
+        if (image.is_null()) return false;
+        image->copy_internals_from(source_image);
+        if (image->is_compressed() && image->decompress() != OK) return false;
+        if (image->get_format() != Image::FORMAT_RGBA8) image->convert(Image::FORMAT_RGBA8);
+        cache.width = image->get_width();
+        cache.height = image->get_height();
+        if (cache.width <= 0 || cache.height <= 0 ||
+                (size_t)cache.width > SIZE_MAX / 4u / (size_t)cache.height) {
+            cache = ParticlesData::ParticleTextureCache();
+            return false;
+        }
+        cache.rgba = image->get_data();
+        const size_t expected_bytes = (size_t)cache.width * (size_t)cache.height * 4u;
+        if ((size_t)cache.rgba.size() != expected_bytes) {
+            cache = ParticlesData::ParticleTextureCache();
+            return false;
+        }
+        cache.texture = texture;
+        cache.revision = revision;
+        cache.valid = true;
+        return true;
+    };
+    const bool has_initial_ramp = update_ramp_cache(particles->color_initial_ramp_cache,
+            color_initial_ramp_rid);
+    const bool has_color_ramp = update_ramp_cache(particles->color_ramp_cache,
+            color_ramp_rid);
+    const bool has_scale_curve = update_ramp_cache(particles->scale_curve_cache,
+            scale_curve_rid);
+    const auto sample_ramp = [&](const ParticlesData::ParticleTextureCache &cache,
+            float position) -> Color {
+        if (!cache.valid) return Color(1, 1, 1, 1);
+        PoolVector<uint8_t>::Read read = cache.rgba.read();
+        uint8_t sample[4] = { 255u, 255u, 255u, 255u };
+        xbox360_particle_sample_ramp_rgba8(read.ptr(), cache.width, cache.height,
+                position, sample);
+        return Color((float)sample[0] / 255.0f, (float)sample[1] / 255.0f,
+                (float)sample[2] / 255.0f, (float)sample[3] / 255.0f);
+    };
+    const auto sample_curve = [&](const ParticlesData::ParticleTextureCache &cache,
+            float position) -> float {
+        if (!cache.valid) return 1.0f;
+        PoolVector<uint8_t>::Read read = cache.rgba.read();
+        return xbox360_particle_sample_curve_rgba8(read.ptr(), cache.width,
+                cache.height, position);
+    };
+    const auto update_particle_appearance = [&](ParticlesData::Particle &particle) {
+        const float phase = CLAMP(particle.age / MAX(0.01f, particle.lifetime), 0.0f, 1.0f);
+        const Color ramp = has_color_ramp ?
+                sample_ramp(particles->color_ramp_cache, phase) : Color(1, 1, 1, 1);
+        particle.color = Color(particle.initial_color.r * ramp.r,
+                particle.initial_color.g * ramp.g, particle.initial_color.b * ramp.b,
+                particle.initial_color.a * ramp.a);
+        particle.scale = particle.base_scale *
+                (has_scale_curve ? sample_curve(particles->scale_curve_cache, phase) : 1.0f);
+    };
 
     const auto spawn_particle = [&](ParticlesData::Particle &p) {
         p.age = 0.0f;
@@ -2099,8 +2176,17 @@ void RasterizerStorageXbox360::particles_simulate(ParticlesData *particles, floa
         p.base_scale = base_scale * (1.0f - scale_random *
                 xbox360_particles_random01(particles->random_state));
         p.scale = p.base_scale;
-        p.color = base_color;
+        p.initial_color = base_color;
+        if (has_initial_ramp) {
+            const Color initial_ramp = sample_ramp(particles->color_initial_ramp_cache,
+                    xbox360_particles_random01(particles->random_state));
+            p.initial_color = Color(base_color.r * initial_ramp.r,
+                    base_color.g * initial_ramp.g, base_color.b * initial_ramp.b,
+                    base_color.a * initial_ramp.a);
+        }
+        p.color = p.initial_color;
         p.alive = true;
+        update_particle_appearance(p);
     };
 
     const Vector3 particle_direction = base_direction.length_squared() > 1.0e-8f ?
@@ -2153,6 +2239,7 @@ void RasterizerStorageXbox360::particles_simulate(ParticlesData *particles, floa
                         p.age += step;
                         if (p.age >= p.lifetime) { p.alive = false; continue; }
                         integrate_particle(p, step);
+                        update_particle_appearance(p);
                     }
                 }
             }
@@ -2185,6 +2272,7 @@ void RasterizerStorageXbox360::particles_simulate(ParticlesData *particles, floa
             else { p.alive = false; continue; }
         }
         integrate_particle(p, delta);
+        update_particle_appearance(p);
     }
     int alive_count = 0;
     for (int i = 0; i < particles->particles.size(); ++i)
