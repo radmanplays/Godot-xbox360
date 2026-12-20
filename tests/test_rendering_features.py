@@ -26,6 +26,8 @@ class RenderingFeatureTests(unittest.TestCase):
         features = (PORT / "rendering_features.h").read_text(encoding="utf-8")
         canvas = (PORT / "software_canvas.h").read_text(encoding="utf-8")
         renderer = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
+        rasterizer_header = (PORT / "rasterizer_xbox360.h").read_text(encoding="utf-8")
+        self.assertIn("void set_transparent_target(bool p_transparent) { canvas.set_transparent_target(p_transparent); }", rasterizer_header)
         self.assertIn("xbox360_tonemap_aces_curve", features)
         self.assertIn("xbox360_tonemap_aces_fitted_curve", features)
         self.assertNotIn("case XBOX360_TONE_ACES:\n        case XBOX360_TONE_ACES_FITTED:", features)
