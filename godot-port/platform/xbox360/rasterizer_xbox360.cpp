@@ -1586,8 +1586,10 @@ void RasterizerStorageXbox360::immediate_begin(RID p_immediate, VS::PrimitiveTyp
     immediate->chunks.push_back(chunk);
     immediate->mask = 0;
     immediate->current_normal = Vector3();
+    immediate->current_tangent = Plane(Vector3(1, 0, 0), 1.0f);
     immediate->current_color = Color(1, 1, 1, 1);
     immediate->current_uv = Vector2();
+    immediate->current_uv2 = Vector2();
     immediate->building = true;
 }
 
@@ -1600,6 +1602,10 @@ void RasterizerStorageXbox360::immediate_vertex(RID p_immediate, const Vector3 &
         chunk.normals.push_back(immediate->current_normal);
         chunk.has_normals = true;
     }
+    if (immediate->mask & (1u << VS::ARRAY_FORMAT_TANGENT)) {
+        chunk.tangents.push_back(immediate->current_tangent);
+        chunk.has_tangents = true;
+    }
     if (immediate->mask & (1u << VS::ARRAY_FORMAT_COLOR)) {
         chunk.colors.push_back(immediate->current_color);
         chunk.has_colors = true;
@@ -1607,6 +1613,10 @@ void RasterizerStorageXbox360::immediate_vertex(RID p_immediate, const Vector3 &
     if (immediate->mask & (1u << VS::ARRAY_FORMAT_TEX_UV)) {
         chunk.uvs.push_back(immediate->current_uv);
         chunk.has_uvs = true;
+    }
+    if (immediate->mask & (1u << VS::ARRAY_FORMAT_TEX_UV2)) {
+        chunk.uvs2.push_back(immediate->current_uv2);
+        chunk.has_uvs2 = true;
     }
     immediate->mask |= (1u << VS::ARRAY_FORMAT_VERTEX);
     if (chunk.vertices.empty() && immediate->chunks.size() == 1) {
@@ -1626,12 +1636,11 @@ void RasterizerStorageXbox360::immediate_normal(RID p_immediate, const Vector3 &
 }
 
 void RasterizerStorageXbox360::immediate_tangent(RID p_immediate, const Plane &p_tangent) {
-    (void)p_tangent;
     ImmediateData *immediate = immediate_owner.getornull(p_immediate);
     ERR_FAIL_NULL(immediate);
     ERR_FAIL_COND(!immediate->building);
-    /* Tangents are not packed into the CPU immediate surface; normal
-     * mapping remains unavailable for immediate geometry. */
+    immediate->mask |= (1u << VS::ARRAY_FORMAT_TANGENT);
+    immediate->current_tangent = p_tangent;
 }
 
 void RasterizerStorageXbox360::immediate_color(RID p_immediate, const Color &p_color) {
@@ -1651,10 +1660,11 @@ void RasterizerStorageXbox360::immediate_uv(RID p_immediate, const Vector2 &p_te
 }
 
 void RasterizerStorageXbox360::immediate_uv2(RID p_immediate, const Vector2 &p_tex_uv) {
-    (void)p_tex_uv;
     ImmediateData *immediate = immediate_owner.getornull(p_immediate);
     ERR_FAIL_NULL(immediate);
     ERR_FAIL_COND(!immediate->building);
+    immediate->mask |= (1u << VS::ARRAY_FORMAT_TEX_UV2);
+    immediate->current_uv2 = p_tex_uv;
 }
 
 void RasterizerStorageXbox360::immediate_end(RID p_immediate) {
@@ -1671,15 +1681,23 @@ void RasterizerStorageXbox360::immediate_end(RID p_immediate) {
         const int vertex_count = chunk.vertices.size();
         if (vertex_count <= 0) continue;
         const bool has_normals = chunk.normals.size() == vertex_count;
+        const bool has_tangents = chunk.tangents.size() == vertex_count;
         const bool has_colors = chunk.colors.size() == vertex_count;
         const bool has_uvs = chunk.uvs.size() == vertex_count;
+        const bool has_uvs2 = chunk.uvs2.size() == vertex_count;
         uint32_t format = (1u << VS::ARRAY_FORMAT_VERTEX);
         int stride = 12;
-        int normal_offset = 0, color_offset = 0, uv_offset = 0;
+        int normal_offset = 0, tangent_offset = 0, color_offset = 0;
+        int uv_offset = 0, uv2_offset = 0;
         if (has_normals) {
             format |= (1u << VS::ARRAY_FORMAT_NORMAL);
             normal_offset = stride;
             stride += 12;
+        }
+        if (has_tangents) {
+            format |= (1u << VS::ARRAY_FORMAT_TANGENT);
+            tangent_offset = stride;
+            stride += 16;
         }
         if (has_colors) {
             format |= (1u << VS::ARRAY_FORMAT_COLOR);
@@ -1689,6 +1707,11 @@ void RasterizerStorageXbox360::immediate_end(RID p_immediate) {
         if (has_uvs) {
             format |= (1u << VS::ARRAY_FORMAT_TEX_UV);
             uv_offset = stride;
+            stride += 8;
+        }
+        if (has_uvs2) {
+            format |= (1u << VS::ARRAY_FORMAT_TEX_UV2);
+            uv2_offset = stride;
             stride += 8;
         }
         if ((size_t)vertex_count > (size_t)INT_MAX / (size_t)stride) continue;
@@ -1709,6 +1732,13 @@ void RasterizerStorageXbox360::immediate_end(RID p_immediate) {
                 const float normal_values[3] = { normal.x, normal.y, normal.z };
                 memcpy(target + normal_offset, normal_values, sizeof(normal_values));
             }
+            if (has_tangents) {
+                const Plane tangent = chunk.tangents[vertex];
+                const float tangent_values[4] = {
+                    tangent.normal.x, tangent.normal.y, tangent.normal.z, tangent.d
+                };
+                memcpy(target + tangent_offset, tangent_values, sizeof(tangent_values));
+            }
             if (has_colors) {
                 const Color color = chunk.colors[vertex];
                 const float color_values[4] = { color.r, color.g, color.b, color.a };
@@ -1718,6 +1748,11 @@ void RasterizerStorageXbox360::immediate_end(RID p_immediate) {
                 const Vector2 uv = chunk.uvs[vertex];
                 const float uv_values[2] = { uv.x, uv.y };
                 memcpy(target + uv_offset, uv_values, sizeof(uv_values));
+            }
+            if (has_uvs2) {
+                const Vector2 uv2 = chunk.uvs2[vertex];
+                const float uv2_values[2] = { uv2.x, uv2.y };
+                memcpy(target + uv2_offset, uv2_values, sizeof(uv2_values));
             }
         }
         write.release();
