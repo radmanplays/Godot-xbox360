@@ -182,7 +182,7 @@ A source audit found that the second triangle of `draw_textured_quad()` omitted 
 - Additional surface formats/attributes, UV2/lightmaps and proper instance/surface material precedence for all material types.
 
 **Remaining material semantics.**
-- Normal maps, metallic/PBR workflows, material overlays/next passes and ShaderMaterial remain unsupported. Mipmapped/anisotropic-LOD/sRGB-aware sampling, approximate Blinn-Phong specular/roughness, emission add/multiply and alpha-scissor cutout depth writes are implemented in the CPU path (host-tested; target rendering unverified).
+- SpatialMaterial normal maps now use `texture_normal`, `normal_scale`, `ARRAY_TANGENT` handedness and the pinned GLES3 XY remap/Z reconstruction. The CPU path samples the normal texture at mesh vertices (mip level 0) and applies the tangent frame before its existing vertex-light calculation. It is intentionally documented as vertex-lit; it does not interpolate tangent frames or re-light per fragment. Host math and source-wiring tests cover the supported slice; target output is unverified. Metallic/PBR workflows, material overlays/next passes and ShaderMaterial remain unsupported. Mipmapped/anisotropic-LOD/sRGB-aware sampling, approximate Blinn-Phong specular/roughness, emission add/multiply and alpha-scissor cutout depth writes are implemented in the CPU path.
 - Godot's Spatial shader language is not directly the same as the subset of GLSL accepted by xost. Shader support needs an explicit compiler path and a documented accepted subset; accepting arbitrary ShaderMaterial while silently ignoring its shader is incorrect.
 
 **Remaining scene effects.**
