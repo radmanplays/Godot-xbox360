@@ -2168,6 +2168,10 @@ RasterizerSceneXbox360::RasterizerSceneXbox360(RasterizerStorageXbox360 *p_stora
     unsupported_skinning_logged = false;
     unsupported_scene_instances_logged = 0;
     transparent_target = false;
+    sky_ambient_cache_valid = false;
+    sky_ambient_cache_revision = 0;
+    sky_ambient_cache_linear[0] = sky_ambient_cache_linear[1] = sky_ambient_cache_linear[2] = 0.0f;
+    unsupported_sky_ambient_logged = false;
 }
 
 RID RasterizerSceneXbox360::light_instance_create(RID p_light) {
@@ -2301,6 +2305,41 @@ RasterizerSceneXbox360::TextureCacheEntry *RasterizerSceneXbox360::get_texture_c
     }
     texture_cache.push_back(entry);
     return &texture_cache.write[texture_cache.size() - 1];
+}
+
+bool RasterizerSceneXbox360::get_sky_ambient_linear(RID p_sky, float out_linear[3]) {
+    if (!storage || !out_linear) return false;
+    const RID panorama = storage->sky_get_panorama(p_sky);
+    if (!panorama.is_valid()) {
+        sky_ambient_cache_valid = false;
+        return false;
+    }
+    const uint32_t revision = storage->texture_get_revision(panorama);
+    if (sky_ambient_cache_valid && sky_ambient_cache_panorama == panorama &&
+            sky_ambient_cache_revision == revision) {
+        out_linear[0] = sky_ambient_cache_linear[0];
+        out_linear[1] = sky_ambient_cache_linear[1];
+        out_linear[2] = sky_ambient_cache_linear[2];
+        return true;
+    }
+    sky_ambient_cache_valid = false;
+    TextureCacheEntry *entry = get_texture_cache(panorama);
+    if (!entry || entry->width <= 0 || entry->height <= 0) return false;
+    PoolVector<uint8_t>::Read read = entry->rgba.read();
+    const uint8_t *base = read.ptr();
+    if (entry->mip_offsets.size() > 0) base += entry->mip_offsets[0];
+    float average[3];
+    if (!xbox360_sky_average_rgba8(base, entry->width, entry->height, average)) return false;
+    sky_ambient_cache_panorama = panorama;
+    sky_ambient_cache_revision = revision;
+    sky_ambient_cache_linear[0] = average[0];
+    sky_ambient_cache_linear[1] = average[1];
+    sky_ambient_cache_linear[2] = average[2];
+    sky_ambient_cache_valid = true;
+    out_linear[0] = average[0];
+    out_linear[1] = average[1];
+    out_linear[2] = average[2];
+    return true;
 }
 
 bool RasterizerSceneXbox360::render_sky_background(const EnvironmentData *environment, RID p_sky,
@@ -2591,7 +2630,7 @@ void RasterizerSceneXbox360::environment_set_ambient_light(RID p_env, const Colo
     ERR_FAIL_NULL(environment);
     environment->ambient_color = p_color;
     environment->ambient_energy = MAX(0.0f, p_energy);
-    (void)p_sky_contribution; /* Sky radiance/irradiance ambient contribution is not generated. */
+    environment->ambient_sky_contribution = p_sky_contribution;
 }
 
 void RasterizerSceneXbox360::set_debug_draw_mode(VS::ViewportDebugDraw p_debug_draw) {
@@ -3204,6 +3243,25 @@ void RasterizerSceneXbox360::render_scene(const Transform &p_cam_transform,
     EnvironmentData *environment = environment_owner.getornull(p_environment);
     if (environment) {
         ambient = environment->ambient_color * environment->ambient_energy;
+        const float sky_contribution = CLAMP(environment->ambient_sky_contribution, 0.0f, 1.0f);
+        if (sky_contribution > 0.0f) {
+            float sky_linear[3] = { 0.0f, 0.0f, 0.0f };
+            if (environment->sky.is_valid() && get_sky_ambient_linear(environment->sky, sky_linear)) {
+                const float ambient_srgb[3] = {
+                    CLAMP(environment->ambient_color.r, 0.0f, 1.0f),
+                    CLAMP(environment->ambient_color.g, 0.0f, 1.0f),
+                    CLAMP(environment->ambient_color.b, 0.0f, 1.0f)
+                };
+                float mixed_srgb[3];
+                xbox360_sky_mix_ambient_srgb(ambient_srgb, sky_linear,
+                        environment->background_energy, sky_contribution, mixed_srgb);
+                ambient = Color(mixed_srgb[0], mixed_srgb[1], mixed_srgb[2], 1.0f) *
+                        environment->ambient_energy;
+            } else if (!unsupported_sky_ambient_logged) {
+                unsupported_sky_ambient_logged = true;
+                xsdk_log_write("godot 3D: ambient sky contribution has no usable sky panorama; using ambient colour");
+            }
+        }
         if (environment->background == VS::ENV_BG_CAMERA_FEED) {
             report_unsupported_environment_effect(UNSUPPORTED_ENV_CAMERA_FEED, "camera-feed backgrounds");
         } else if (environment->background == VS::ENV_BG_KEEP) {

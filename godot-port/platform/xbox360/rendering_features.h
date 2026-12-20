@@ -464,6 +464,53 @@ static inline uint32_t xbox360_sky_apply_energy(uint32_t sampled_argb, float ene
     return xbox360_sky_argb_from_linear(r * energy, g * energy, b * energy);
 }
 
+/* Average an equirectangular RGBA8 panorama in linear light. Rows are
+ * weighted by sin(theta) so polar oversampling does not dominate the sky
+ * ambient colour. Returns false for missing or invalid data. */
+static inline bool xbox360_sky_average_rgba8(const uint8_t *rgba, int width, int height,
+        float out_linear[3]) {
+    if (!rgba || !out_linear || width <= 0 || height <= 0 ||
+            (uint64_t)width * (uint64_t)height > 0x7FFFFFFFULL) return false;
+    const double pi = 3.14159265358979323846;
+    double sum_r = 0.0;
+    double sum_g = 0.0;
+    double sum_b = 0.0;
+    double total_weight = 0.0;
+    for (int y = 0; y < height; ++y) {
+        const double theta = ((double)y + 0.5) * pi / (double)height;
+        const double weight = sin(theta);
+        if (!(weight > 0.0)) continue;
+        for (int x = 0; x < width; ++x) {
+            const size_t offset = (((size_t)y * (size_t)width) + (size_t)x) * 4u;
+            sum_r += (double)xbox360_srgb_to_linear_channel(rgba[offset + 0] / 255.0f) * weight;
+            sum_g += (double)xbox360_srgb_to_linear_channel(rgba[offset + 1] / 255.0f) * weight;
+            sum_b += (double)xbox360_srgb_to_linear_channel(rgba[offset + 2] / 255.0f) * weight;
+        }
+        total_weight += weight * (double)width;
+    }
+    if (!(total_weight > 0.0)) return false;
+    out_linear[0] = (float)(sum_r / total_weight);
+    out_linear[1] = (float)(sum_g / total_weight);
+    out_linear[2] = (float)(sum_b / total_weight);
+    return true;
+}
+
+/* Approximate Godot's ambient sky mix in display colour space: the ambient
+ * colour and sRGB-encoded linear sky average are mixed by contribution. The
+ * sky contribution is multiplied by background energy in linear light first. */
+static inline void xbox360_sky_mix_ambient_srgb(const float ambient_srgb[3],
+        const float sky_linear[3], float background_energy, float contribution,
+        float out_srgb[3]) {
+    contribution = xbox360_clampf(contribution, 0.0f, 1.0f);
+    if (background_energy != background_energy || background_energy < 0.0f)
+        background_energy = 0.0f;
+    for (int i = 0; i < 3; ++i) {
+        const float sky_srgb = xbox360_linear_to_srgb_channel(
+                sky_linear[i] * background_energy);
+        out_srgb[i] = ambient_srgb[i] + (sky_srgb - ambient_srgb[i]) * contribution;
+    }
+}
+
 /* Environment depth fog factor matching Godot's linear depth fog range. */
 static inline float xbox360_fog_factor_depth(float depth, float begin, float end, float curve) {
     if (depth <= begin || end <= begin || depth != depth) return 0.0f;

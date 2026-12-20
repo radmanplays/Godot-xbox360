@@ -204,6 +204,50 @@ int main() {
     assert(xbox360_sky_apply_energy(0xFFFFFFFFu, 0.0f) == 0xFF000000u);
     assert(xbox360_sky_apply_energy(0x40010203u, 1.0f) == 0xFF010203u);
 
+    /* Sky ambient averages use linear decoding and sin(theta) row weights. */
+    uint8_t weighted_sky[4 * 4];
+    for (int i = 0; i < 16; ++i) {
+        const bool bright_row = (i / 4 == 1 || i / 4 == 2);
+        weighted_sky[i] = bright_row ? 255 : ((i % 4 == 3) ? 255 : 0);
+    }
+    weighted_sky[3] = weighted_sky[7] = weighted_sky[11] = weighted_sky[15] = 255;
+    float sky_average[3];
+    assert(xbox360_sky_average_rgba8(weighted_sky, 1, 4, sky_average));
+    assert(fabsf(sky_average[0] - 0.70710678f) < 1.0e-4f);
+    assert(fabsf(sky_average[1] - 0.70710678f) < 1.0e-4f);
+    assert(fabsf(sky_average[2] - 0.70710678f) < 1.0e-4f);
+    uint8_t gray_sky[2 * 2 * 4];
+    for (int i = 0; i < 16; i += 4) {
+        gray_sky[i + 0] = 128;
+        gray_sky[i + 1] = 128;
+        gray_sky[i + 2] = 128;
+        gray_sky[i + 3] = 255;
+    }
+    assert(xbox360_sky_average_rgba8(gray_sky, 2, 2, sky_average));
+    assert(fabsf(sky_average[0] - 0.2158605f) < 1.0e-4f);
+    assert(!xbox360_sky_average_rgba8(nullptr, 2, 2, sky_average));
+    assert(!xbox360_sky_average_rgba8(gray_sky, 0, 2, sky_average));
+
+    /* Sky ambient mix blends by contribution and scales linear sky by energy. */
+    const float ambient_srgb[3] = { 0.2f, 0.4f, 0.6f };
+    const float linear_sky[3] = { 0.25f, 1.0f, 0.0f };
+    float mixed_ambient[3];
+    xbox360_sky_mix_ambient_srgb(ambient_srgb, linear_sky, 1.0f, 0.0f, mixed_ambient);
+    assert(fabsf(mixed_ambient[0] - 0.2f) < 1.0e-6f);
+    assert(fabsf(mixed_ambient[1] - 0.4f) < 1.0e-6f);
+    assert(fabsf(mixed_ambient[2] - 0.6f) < 1.0e-6f);
+    xbox360_sky_mix_ambient_srgb(ambient_srgb, linear_sky, 1.0f, 1.0f, mixed_ambient);
+    assert(fabsf(mixed_ambient[0] - xbox360_linear_to_srgb_channel(0.25f)) < 1.0e-6f);
+    assert(fabsf(mixed_ambient[1] - 1.0f) < 1.0e-6f);
+    assert(fabsf(mixed_ambient[2]) < 1.0e-6f);
+    xbox360_sky_mix_ambient_srgb(ambient_srgb, linear_sky, 1.0f, 0.5f, mixed_ambient);
+    assert(fabsf(mixed_ambient[0] - (0.2f + (xbox360_linear_to_srgb_channel(0.25f) - 0.2f) * 0.5f)) < 1.0e-6f);
+    const float white_sky[3] = { 1.0f, 1.0f, 1.0f };
+    xbox360_sky_mix_ambient_srgb(ambient_srgb, white_sky, 0.5f, 1.0f, mixed_ambient);
+    assert(fabsf(mixed_ambient[0] - xbox360_linear_to_srgb_channel(0.5f)) < 1.0e-6f);
+    xbox360_sky_mix_ambient_srgb(ambient_srgb, linear_sky, 1.0f, 2.0f, mixed_ambient);
+    assert(fabsf(mixed_ambient[0] - xbox360_linear_to_srgb_channel(0.25f)) < 1.0e-6f);
+
     /* Godot 3.5.3 GLES3 tonemapping: linear leaves the exposed HDR value,
      * while Reinhard, filmic, ACES and ACES-fitted clamp to [0, 1]. */
     assert(fabsf(xbox360_tonemap_channel(0.5f, XBOX360_TONE_LINEAR, 1.0f, 1.0f) - 0.5f) < 1.0e-6f);

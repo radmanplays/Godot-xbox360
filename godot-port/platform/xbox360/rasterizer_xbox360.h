@@ -274,6 +274,7 @@ class RasterizerSceneXbox360 : public RasterizerSceneDummy {
         Color ambient_color;
         float background_energy;
         float ambient_energy;
+        float ambient_sky_contribution;
         int canvas_max_layer;
         bool fog_enabled;
         bool fog_depth_enabled;
@@ -324,7 +325,8 @@ class RasterizerSceneXbox360 : public RasterizerSceneDummy {
         EnvironmentData() : background(VS::ENV_BG_CLEAR_COLOR),
                 sky_custom_fov(0.0f), sky_orientation(),
                 background_color(0, 0, 0, 1), ambient_color(0.2f, 0.2f, 0.2f, 1),
-                background_energy(1.0f), ambient_energy(1.0f), canvas_max_layer(0),
+                background_energy(1.0f), ambient_energy(1.0f),
+                ambient_sky_contribution(0.0f), canvas_max_layer(0),
                 fog_enabled(false), fog_depth_enabled(true), fog_color(0.5f, 0.5f, 0.5f, 1.0f),
                 fog_depth_begin(10.0f), fog_depth_end(100.0f), fog_depth_curve(0.0f),
                 tonemap_mode(0), tonemap_exposure(1.0f), tonemap_white(1.0f),
@@ -431,6 +433,11 @@ private:
     bool unsupported_skinning_logged;
     uint32_t unsupported_scene_instances_logged;
     bool transparent_target;
+    bool sky_ambient_cache_valid;
+    RID sky_ambient_cache_panorama;
+    uint32_t sky_ambient_cache_revision;
+    float sky_ambient_cache_linear[3];
+    bool unsupported_sky_ambient_logged;
 
     enum UnsupportedEnvironmentEffect {
         UNSUPPORTED_ENV_FOG = 1u << 0,
@@ -459,6 +466,7 @@ private:
     TextureCacheEntry *get_texture_cache(RID p_texture);
     bool render_sky_background(const EnvironmentData *environment, RID p_sky,
             const Transform &p_cam_transform, const CameraMatrix &p_cam_projection);
+    bool get_sky_ambient_linear(RID p_sky, float out_linear[3]);
     void render_mesh_instance(InstanceBase *instance, RID mesh,
             const Transform &object_transform, const Color &instance_color,
             const Transform &view_transform, const CameraMatrix &projection,
