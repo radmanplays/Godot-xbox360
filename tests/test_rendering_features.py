@@ -188,7 +188,7 @@ class RenderingFeatureTests(unittest.TestCase):
         self.assertIn("particles->radial_accel_curve_cache", renderer)
         self.assertIn("particles->tangential_accel_curve_cache", renderer)
         self.assertIn("particles->damping_curve_cache", renderer)
-        self.assertIn("p.damping = xbox360_particle_randomized_parameter", renderer)
+        self.assertIn("p.damping_random_factor = xbox360_particle_randomized_parameter", renderer)
         self.assertIn("xbox360_particle_degrees_to_radians", renderer)
         self.assertIn("particle.base_angle + angle_curve", renderer)
         self.assertIn("particle.angular_velocity + angular_velocity_curve", renderer)
