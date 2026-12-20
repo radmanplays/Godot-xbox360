@@ -469,7 +469,6 @@ class RasterizerCanvasXbox360 : public RasterizerCanvasDummy {
     uint64_t cache_frame;
     uint32_t unsupported_command_mask;
     bool unsupported_unknown_logged;
-    bool unsupported_canvas_lights_logged;
     bool unsupported_canvas_material_logged;
     bool unsupported_canvas_normal_map_logged;
     bool unsupported_canvas_antialias_logged;
@@ -485,7 +484,7 @@ public:
     void begin_frame();
     explicit RasterizerCanvasXbox360(RasterizerStorageXbox360 *p_storage = NULL) :
             storage(p_storage), cache_frame(0), unsupported_command_mask(0),
-            unsupported_unknown_logged(false), unsupported_canvas_lights_logged(false),
+            unsupported_unknown_logged(false),
             unsupported_canvas_material_logged(false), unsupported_canvas_normal_map_logged(false),
             unsupported_canvas_antialias_logged(false), unsupported_canvas_skinning_logged(false) {}
     virtual void canvas_render_items(Item *p_item_list, int p_z, const Color &p_modulate, Light *p_light,
