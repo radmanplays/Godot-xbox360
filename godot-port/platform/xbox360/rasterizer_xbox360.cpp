@@ -2560,7 +2560,7 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
                             tangent_read[vertex * 4 + 2]) : Vector3();
             float tangent_handedness = has_tangents ? (float)tangent_read[vertex * 4 + 3] : 1.0f;
             if (use_skinning) {
-                Basis skin_basis(Vector3(), Vector3(), Vector3());
+                Basis skin_basis{Vector3(), Vector3(), Vector3()};
                 Vector3 skin_origin;
                 float used_weight = 0.0f;
                 for (int influence = 0; influence < 4; ++influence) {
