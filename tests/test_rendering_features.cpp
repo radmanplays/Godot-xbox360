@@ -287,6 +287,13 @@ int main() {
         assert(fabsf(xbox360_line_coverage(3.5f, 1.5f, 0.0f, 2.25f, 7.0f, 2.25f, 1.0f) - 0.25f) < 1.0e-5f);
         assert(xbox360_line_coverage(3.5f, 3.5f, 0.0f, 2.25f, 7.0f, 2.25f, 1.0f) == 0.0f);
         assert(xbox360_line_coverage(3.5f, 2.25f, 0.0f, 2.25f, 7.0f, 2.25f, 1.0f) == 1.0f);
+        assert(xbox360_next_material_pass_index(0, XBOX360_MAX_MATERIAL_PASSES) == 1);
+        assert(xbox360_next_material_pass_index(1, XBOX360_MAX_MATERIAL_PASSES) == 2);
+        assert(xbox360_next_material_pass_index(2, XBOX360_MAX_MATERIAL_PASSES) == 3);
+        assert(xbox360_next_material_pass_index(3, XBOX360_MAX_MATERIAL_PASSES) == -1);
+        assert(xbox360_next_material_pass_index(4, XBOX360_MAX_MATERIAL_PASSES) == -1);
+        assert(xbox360_next_material_pass_index(-1, XBOX360_MAX_MATERIAL_PASSES) == -1);
+        assert(xbox360_next_material_pass_index(0, 0) == -1);
         const float blend_weights[2] = { 0.25f, 0.5f };
         assert(fabsf(xbox360_blend_shape_base_weight(blend_weights, 2,
                 XBOX360_BLEND_SHAPE_NORMALIZED) - 0.25f) < 1.0e-6f);
@@ -312,6 +319,38 @@ int main() {
         aa_canvas.set_blend_mode(XBOX360_CANVAS_BLEND_MUL);
         aa_canvas.put_pixel_coverage(4, 4, 0xFF000000u, 0.5f);
         assert(aa_pixels[4 * 8 + 4] == 0xFF404040u);
+
+        /* Translucent polylines must draw a join once. Straight and sharp-corner
+         * joins are checked against the union (nearest-segment) coverage. */
+        const Xbox360Point straight_points[3] = {
+            Xbox360Point(1.0f, 2.0f), Xbox360Point(4.0f, 2.0f), Xbox360Point(7.0f, 2.0f)
+        };
+        const uint32_t translucent_colors[3] = { 0x80FFFFFFu, 0x80FFFFFFu, 0x80FFFFFFu };
+        aa_canvas.clear(0xFF000000u);
+        aa_canvas.set_blend_mode(XBOX360_CANVAS_BLEND_MIX);
+        aa_canvas.draw_antialiased_gradient_polyline(straight_points, translucent_colors, 3, 2.0f);
+        assert(aa_pixels[2 * 8 + 4] == 0xFF808080u);
+        const Xbox360Point corner_points[3] = {
+            Xbox360Point(1.25f, 1.25f), Xbox360Point(4.5f, 2.25f), Xbox360Point(2.25f, 6.5f)
+        };
+        aa_canvas.clear(0xFF000000u);
+        aa_canvas.draw_antialiased_gradient_polyline(corner_points, translucent_colors, 3, 1.5f);
+        for (int y = 0; y < 8; ++y) {
+            for (int x = 0; x < 8; ++x) {
+                float expected_coverage = 0.0f;
+                for (int segment = 0; segment < 2; ++segment) {
+                    const Xbox360Point &a = corner_points[segment];
+                    const Xbox360Point &b = corner_points[segment + 1];
+                    const float coverage = xbox360_line_coverage(x + 0.5f, y + 0.5f,
+                            a.x, a.y, b.x, b.y, 1.5f);
+                    if (coverage > expected_coverage) expected_coverage = coverage;
+                }
+                const uint32_t alpha = (uint32_t)(128.0f * expected_coverage + 0.5f);
+                const uint32_t expected = expected_coverage > 0.0f ?
+                        (0xFF000000u | (alpha << 16) | (alpha << 8) | alpha) : 0xFF000000u;
+                assert(aa_pixels[y * 8 + x] == expected);
+            }
+        }
     }
 
     /* SSAO, depth of field, glow extraction/blur/blend and ARGB lerp. */
@@ -358,6 +397,13 @@ int main() {
         assert(blur_dst[4] == 0xFF000000u);
         xbox360_box_blur_argb(blur_source, blur_dst, nullptr, 5, 1, 2);
         assert(blur_dst[0] == blur_source[0] && blur_dst[2] == blur_source[2]);
+        uint32_t in_place[5] = {
+            0xFF000000u, 0xFF000000u, 0xFFFFFFFFu, 0xFF000000u, 0xFF000000u
+        };
+        xbox360_box_blur_argb(in_place, in_place, blur_temp, 5, 1, 1);
+        assert(in_place[0] == 0xFF000000u && in_place[1] == 0xFF555555u);
+        assert(in_place[2] == 0xFF555555u && in_place[3] == 0xFF555555u);
+        assert(in_place[4] == 0xFF000000u);
     }
 
     /* Deterministic 2D reference image: a colored quad, alpha-scissor-free

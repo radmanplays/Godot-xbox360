@@ -208,6 +208,106 @@ class Xbox360SoftwareCanvas {
         return true;
     }
 
+    static double line_distance_squared(double px, double py, double x0, double y0,
+            double x1, double y1) {
+        const double dx = x1 - x0;
+        const double dy = y1 - y0;
+        const double length_squared = dx * dx + dy * dy;
+        double t = 0.0;
+        if (length_squared > 1.0e-12) {
+            t = ((px - x0) * dx + (py - y0) * dy) / length_squared;
+            if (t < 0.0) t = 0.0;
+            if (t > 1.0) t = 1.0;
+        }
+        const double cx = x0 + t * dx;
+        const double cy = y0 + t * dy;
+        return (px - cx) * (px - cx) + (py - cy) * (py - cy);
+    }
+
+    /* Draw one antialiased segment or a connected polyline. Each pixel is
+     * owned by the nearest segment, so joins have a single union coverage
+     * value and translucent polylines do not blend shared vertices twice. */
+    void draw_antialiased_segment(const Xbox360Point *points, const uint32_t *colors,
+            int count, int segment, float line_width) {
+        const Xbox360Point &p0 = points[segment];
+        const Xbox360Point &p1 = points[segment + 1];
+        if (!finite_float(p0.x) || !finite_float(p0.y) ||
+                !finite_float(p1.x) || !finite_float(p1.y)) return;
+        const double x0 = p0.x, y0 = p0.y, x1 = p1.x, y1 = p1.y;
+        const double dx = x1 - x0;
+        const double dy = y1 - y0;
+        const double length_squared = dx * dx + dy * dy;
+        const double extent = (double)line_width * 0.5 + 1.0;
+        const int left_limit = clip_left;
+        const int right_limit = clip_right - 1;
+        const int top_limit = clip_top;
+        const int bottom_limit = clip_bottom - 1;
+
+        const auto visit = [&](int x, int y) {
+            const double px = (double)x + 0.5;
+            const double py = (double)y + 0.5;
+            const float coverage = xbox360_line_coverage((float)px, (float)py,
+                    p0.x, p0.y, p1.x, p1.y, line_width);
+            if (!(coverage > 0.0f)) return;
+            const double distance_squared = line_distance_squared(px, py, x0, y0, x1, y1);
+            for (int neighbor = segment - 1; neighbor <= segment + 1; neighbor += 2) {
+                if (neighbor < 0 || neighbor >= count - 1) continue;
+                const Xbox360Point &n0 = points[neighbor];
+                const Xbox360Point &n1 = points[neighbor + 1];
+                const double neighbor_distance_squared = line_distance_squared(
+                        px, py, (double)n0.x, (double)n0.y, (double)n1.x, (double)n1.y);
+                if (neighbor_distance_squared < distance_squared - 1.0e-9 ||
+                        (fabs(neighbor_distance_squared - distance_squared) <= 1.0e-9 &&
+                        neighbor < segment)) return;
+            }
+            double t = 0.0;
+            if (length_squared > 1.0e-12) {
+                t = ((px - x0) * dx + (py - y0) * dy) / length_squared;
+                if (t < 0.0) t = 0.0;
+                if (t > 1.0) t = 1.0;
+            }
+            const uint32_t color_a = colors[segment];
+            const uint32_t color_b = colors[segment + 1];
+            put_pixel_coverage(x, y, interpolate_line_argb(color_a, color_b, t), coverage);
+        };
+
+        if (fabs(dx) >= fabs(dy)) {
+            const double slope = fabs(dx) > 1.0e-12 ? dy / dx : 0.0;
+            const double vertical_extent = extent * sqrt(1.0 + slope * slope) + 1.0;
+            const int left = (int)floor(fmax(fmin(x0, x1) - extent, (double)left_limit));
+            const int right = (int)ceil(fmin(fmax(x0, x1) + extent, (double)right_limit));
+            if (left > right) return;
+            const double min_x = fmin(x0, x1);
+            const double max_x = fmax(x0, x1);
+            for (int x = left; x <= right; ++x) {
+                const double px = (double)x + 0.5;
+                const double clamped_x = px < min_x ? min_x : (px > max_x ? max_x : px);
+                const double t = fabs(dx) > 1.0e-12 ? (clamped_x - x0) / dx : 0.0;
+                const double center_y = y0 + t * dy;
+                const int top = (int)floor(fmax(center_y - vertical_extent, (double)top_limit));
+                const int bottom = (int)ceil(fmin(center_y + vertical_extent, (double)bottom_limit));
+                for (int y = top; y <= bottom; ++y) visit(x, y);
+            }
+        } else {
+            const double slope = fabs(dy) > 1.0e-12 ? dx / dy : 0.0;
+            const double horizontal_extent = extent * sqrt(1.0 + slope * slope) + 1.0;
+            const int top = (int)floor(fmax(fmin(y0, y1) - extent, (double)top_limit));
+            const int bottom = (int)ceil(fmin(fmax(y0, y1) + extent, (double)bottom_limit));
+            if (top > bottom) return;
+            const double min_y = fmin(y0, y1);
+            const double max_y = fmax(y0, y1);
+            for (int y = top; y <= bottom; ++y) {
+                const double py = (double)y + 0.5;
+                const double clamped_y = py < min_y ? min_y : (py > max_y ? max_y : py);
+                const double t = fabs(dy) > 1.0e-12 ? (clamped_y - y0) / dy : 0.0;
+                const double center_x = x0 + t * dx;
+                const int left = (int)floor(fmax(center_x - horizontal_extent, (double)left_limit));
+                const int right = (int)ceil(fmin(center_x + horizontal_extent, (double)right_limit));
+                for (int x = left; x <= right; ++x) visit(x, y);
+            }
+        }
+    }
+
 public:
     Xbox360SoftwareCanvas() : pixels(0), blend_mode(XBOX360_CANVAS_BLEND_MIX),
             transparent_target(false), active_light(0), width(0), height(0),
@@ -479,43 +579,18 @@ public:
 
     void draw_antialiased_gradient_line(float x0, float y0, float x1, float y1,
             float line_width, uint32_t color_start, uint32_t color_end) {
-        if (!valid_clip() || !finite_float(x0) || !finite_float(y0) ||
-                !finite_float(x1) || !finite_float(y1) || !finite_float(line_width) ||
-                !(line_width > 0.0f)) return;
-        const double extent = (double)line_width * 0.5 + 1.0;
-        const double min_x = fmin((double)x0, (double)x1) - extent;
-        const double max_x = fmax((double)x0, (double)x1) + extent;
-        const double min_y = fmin((double)y0, (double)y1) - extent;
-        const double max_y = fmax((double)y0, (double)y1) + extent;
-        if (max_x < (double)clip_left || min_x >= (double)clip_right ||
-                max_y < (double)clip_top || min_y >= (double)clip_bottom) return;
-        const double clipped_min_x = fmax(min_x, (double)clip_left);
-        const double clipped_max_x = fmin(max_x, (double)(clip_right - 1));
-        const double clipped_min_y = fmax(min_y, (double)clip_top);
-        const double clipped_max_y = fmin(max_y, (double)(clip_bottom - 1));
-        if (clipped_max_x < clipped_min_x || clipped_max_y < clipped_min_y) return;
-        const int left = (int)floor(clipped_min_x);
-        const int right = (int)ceil(clipped_max_x);
-        const int top = (int)floor(clipped_min_y);
-        const int bottom = (int)ceil(clipped_max_y);
-        const double dx = (double)x1 - (double)x0;
-        const double dy = (double)y1 - (double)y0;
-        const double length_squared = dx * dx + dy * dy;
-        for (int y = top; y <= bottom; ++y) {
-            for (int x = left; x <= right; ++x) {
-                const float coverage = xbox360_line_coverage((float)x + 0.5f,
-                        (float)y + 0.5f, x0, y0, x1, y1, line_width);
-                if (!(coverage > 0.0f)) continue;
-                double t = 0.0;
-                if (length_squared > 1.0e-12) {
-                    t = (((double)x + 0.5 - x0) * dx + ((double)y + 0.5 - y0) * dy) /
-                            length_squared;
-                    if (t < 0.0) t = 0.0;
-                    if (t > 1.0) t = 1.0;
-                }
-                put_pixel_coverage(x, y, interpolate_line_argb(color_start, color_end, t),
-                        coverage);
-            }
+        if (!valid_clip() || !finite_float(line_width) || !(line_width > 0.0f)) return;
+        Xbox360Point points[2] = { Xbox360Point(x0, y0), Xbox360Point(x1, y1) };
+        const uint32_t colors[2] = { color_start, color_end };
+        draw_antialiased_segment(points, colors, 2, 0, line_width);
+    }
+
+    void draw_antialiased_gradient_polyline(const Xbox360Point *points,
+            const uint32_t *colors, int count, float line_width) {
+        if (!points || !colors || count < 2 || !valid_clip() ||
+                !finite_float(line_width) || !(line_width > 0.0f)) return;
+        for (int segment = 0; segment + 1 < count; ++segment) {
+            draw_antialiased_segment(points, colors, count, segment, line_width);
         }
     }
 

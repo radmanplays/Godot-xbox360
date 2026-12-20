@@ -403,7 +403,10 @@ private:
     int width;
     int height;
     uint64_t cache_frame;
+    Vector<uint32_t> postprocess_buffer_a;
+    Vector<uint32_t> postprocess_buffer_b;
     bool unsupported_material_shader_logged;
+    bool unsupported_material_chain_logged;
     bool unsupported_shadows_logged;
     bool unsupported_reflections_logged;
     bool unsupported_sky_logged;
@@ -443,7 +446,8 @@ private:
             const Transform &view_transform, const CameraMatrix &projection,
             bool perspective_correct, const Color &ambient,
             const Vector<RenderLight> &lights, RID forced_material = RID(),
-            int forced_surface = -1, int material_pass = 0);
+            int forced_surface = -1, int material_pass = 0,
+            bool material_overlay_pass = false, const RID *material_history = NULL);
 
 public:
     void configure(uint32_t *p_pixels, float *p_depth, int p_width, int p_height);

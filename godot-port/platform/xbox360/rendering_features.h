@@ -651,6 +651,16 @@ enum Xbox360BlendShapeMode {
     XBOX360_BLEND_SHAPE_RELATIVE = 1
 };
 
+/* Maximum total material passes per chain, including the base pass. Material
+ * overlays start a separate chain with the same budget. */
+enum { XBOX360_MAX_MATERIAL_PASSES = 4 };
+
+static inline int xbox360_next_material_pass_index(int material_pass, int max_passes) {
+    if (material_pass < 0 || max_passes <= 0) return -1;
+    const int next_pass = material_pass + 1;
+    return next_pass < max_passes ? next_pass : -1;
+}
+
 static inline float xbox360_blend_shape_base_weight(const float *weights,
         int count, int mode) {
     float base = 1.0f;
@@ -792,7 +802,8 @@ static inline uint32_t xbox360_glow_extract(uint32_t color, float threshold,
 }
 
 /* Separable box blur for ARGB8 post-process buffers. temp must hold at least
- * width * height pixels. Radius 0 copies src to dst. */
+ * width * height pixels and must not alias src or dst. dst may equal src.
+ * Radius 0 copies src to dst when they differ. */
 static inline void xbox360_box_blur_argb(const uint32_t *src, uint32_t *dst,
         uint32_t *temp, int width, int height, int radius) {
     if (!src || !dst || width <= 0 || height <= 0) return;
