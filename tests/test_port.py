@@ -1081,7 +1081,7 @@ int main(void) {
         header = (PORT / "rasterizer_xbox360.h").read_text(encoding="utf-8")
         self.assertIn("point and line mesh primitive topologies are unsupported", renderer)
         self.assertIn("normal map skipped because the surface has no complete normal, tangent and UV vertex data", renderer)
-        self.assertIn("skeletal vertex weights and bone indices are unsupported", renderer)
+        self.assertIn("skeletal skinning skipped because the mesh bone/weight arrays or attached skeleton are incomplete", renderer)
         self.assertIn("unsupported_mesh_topology_logged", header)
         self.assertIn("unsupported_tangent_logged", header)
         self.assertIn("unsupported_skinning_logged", header)
