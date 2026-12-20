@@ -203,6 +203,7 @@ class RenderingFeatureTests(unittest.TestCase):
         self.assertIn("xbox360_particle_initial_phase", features)
         self.assertIn("particles->randomness", renderer)
         self.assertIn("p.linear_accel_random_factor = xbox360_particle_randomized_parameter", renderer)
+        self.assertIn("const float speed = xbox360_particle_randomized_parameter(initial_velocity", renderer)
         self.assertIn("xbox360_particle_randomized_signed_parameter", renderer)
         self.assertIn("xbox360_particle_acceleration", features)
         self.assertIn("integrate_particle(p, step)", renderer)

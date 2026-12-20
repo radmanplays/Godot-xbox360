@@ -2191,8 +2191,8 @@ void RasterizerStorageXbox360::particles_simulate(ParticlesData *particles, floa
             direction = (direction + tangent * (cosf(angle) * cone_radius) +
                     bitangent * (sinf(angle) * cone_radius)).normalized();
         }
-        const float speed = initial_velocity * (1.0f - initial_velocity_random *
-                xbox360_particles_random01(particles->random_state));
+        const float speed = xbox360_particle_randomized_parameter(initial_velocity,
+                initial_velocity_random, xbox360_particles_random01(particles->random_state));
         p.velocity = direction * speed;
         p.linear_accel = linear_accel;
         p.linear_accel_random_factor = xbox360_particle_randomized_parameter(1.0f,
