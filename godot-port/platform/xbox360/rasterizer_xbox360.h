@@ -75,6 +75,15 @@ class RasterizerStorageXbox360 : public RasterizerStorageDummy {
         ImmediateData() : building(false), mask(0), current_color(1, 1, 1, 1) {}
     };
     struct ParticlesData : public RID_Data {
+        struct ParticleTextureCache {
+            RID texture;
+            uint32_t revision;
+            int width;
+            int height;
+            PoolVector<uint8_t> rgba;
+            bool valid;
+            ParticleTextureCache() : revision(0), width(0), height(0), valid(false) {}
+        };
         struct Particle {
             Vector3 position;
             Vector3 velocity;
@@ -87,12 +96,13 @@ class RasterizerStorageXbox360 : public RasterizerStorageDummy {
             float linear_accel;
             float radial_accel;
             float tangential_accel;
+            Color initial_color;
             Color color;
             bool alive;
             Particle() : age(0.0f), lifetime(1.0f), scale(1.0f), base_scale(1.0f),
                     angle(0.0f), angular_velocity(0.0f), linear_accel(0.0f),
                     radial_accel(0.0f), tangential_accel(0.0f),
-                    color(1, 1, 1, 1), alive(false) {}
+                    initial_color(1, 1, 1, 1), color(1, 1, 1, 1), alive(false) {}
         };
         bool emitting;
         bool one_shot;
@@ -113,6 +123,9 @@ class RasterizerStorageXbox360 : public RasterizerStorageDummy {
         AABB custom_aabb;
         bool custom_aabb_set;
         RID process_material;
+        ParticleTextureCache color_initial_ramp_cache;
+        ParticleTextureCache color_ramp_cache;
+        ParticleTextureCache scale_curve_cache;
         VS::ParticlesDrawOrder draw_order;
         Vector<RID> draw_passes;
         Transform emission_transform;
