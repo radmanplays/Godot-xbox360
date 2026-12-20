@@ -477,6 +477,7 @@ class RasterizerCanvasXbox360 : public RasterizerCanvasDummy {
 
 public:
     void configure(uint32_t *pixels, int width, int height);
+    void set_transparent_target(bool p_transparent) { canvas.set_transparent_target(p_transparent); }
     void begin_frame();
     explicit RasterizerCanvasXbox360(RasterizerStorageXbox360 *p_storage = NULL) :
             storage(p_storage), cache_frame(0), unsupported_command_mask(0),
