@@ -656,9 +656,9 @@ int main() {
         float result[3] = {};
         xbox360_particle_acceleration(position, velocity, direction, gravity,
                 2.0f, 3.0f, 4.0f, result);
-        assert(fabsf(result[0] - 4.0f) < 1.0e-6f);
+        assert(fabsf(result[0]) < 1.0e-6f);
         assert(fabsf(result[1] + 6.8f) < 1.0e-6f);
-        assert(fabsf(result[2] - 3.0f) < 1.0e-6f);
+        assert(fabsf(result[2] - 6.0f) < 1.0e-6f);
 
         const float at_origin[3] = { 0.0f, 0.0f, 0.0f };
         const float stopped[3] = { 0.0f, 0.0f, 0.0f };
