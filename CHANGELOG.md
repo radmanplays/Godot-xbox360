@@ -1,6 +1,7 @@
 # Changelog
 
 ## 0.7.0-experimental — 19 December 2026
+- Removed the fixed 16-light-per-CanvasItem limit from CPU 2D lighting. The renderer now counts eligible lights by enabled state, item mask, z range and transformed rect, then dynamically sizes light-context and pinned texture-view arrays before rendering all matching passes. Host source tests assert dynamic allocation and absence of the old truncation branch; target performance with dense light scenes remains unmeasured.
 - Added a restricted CPU vertex-lit 3D normal-map path: reads `SpatialMaterial.texture_normal`/`normal_scale`, consumes four-float `ARRAY_TANGENT` frames including handedness, samples normal data through the shared texture cache without sRGB conversion, and applies Godot 3.5.3 GLES3's tangent-space XY remap/Z reconstruction before existing vertex lighting. Host math/source tests cover neutral, tangent, bitangent, handedness, strength and invalid tangent frames. It is not per-fragment normal mapping; Xbox rendering remains unverified.
 - Wired the pinned Godot 3.5.3 shared MultiMesh physics interpolator into Xbox 360 storage for 2D/3D transforms, instance colors and custom data; seeded snapshots on enable, committed the latest physics state on disable, scheduled 2D transform updates through the shared interpolated bulk path, clamped the 2D quality mode to safe linear interpolation, and cleaned up interpolation RID lists on free. Host source-wiring coverage added; target visual validation pending.
 
