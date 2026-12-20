@@ -2235,9 +2235,41 @@ RasterizerSceneXbox360::TextureCacheEntry *RasterizerSceneXbox360::get_texture_c
 
     Ref<Image> image = Ref<Image>(memnew(Image));
     if (image.is_null()) return NULL;
-    image->copy_internals_from(source_image);
-    if (image->is_compressed() && image->decompress() != OK) return NULL;
-    image->convert(Image::FORMAT_RGBA8);
+    const bool source_is_linear_rgbe =
+            source_image->get_format() == Image::FORMAT_RGBE9995;
+    if (source_is_linear_rgbe) {
+        /* ProceduralSky produces linear RGBE9995 HDR pixels. Encode them to
+         * sRGB bytes instead of letting Image::convert clamp linear values
+         * straight into byte channels, which makes the default sky too dark. */
+        const int source_width = source_image->get_width();
+        const int source_height = source_image->get_height();
+        if (source_width <= 0 || source_height <= 0 ||
+                (size_t)source_width > SIZE_MAX / 4 / (size_t)source_height ||
+                (size_t)source_width * (size_t)source_height > (size_t)INT_MAX / 4) return NULL;
+        const size_t source_pixels = (size_t)source_width * (size_t)source_height;
+        PoolVector<uint8_t> source_data = source_image->get_data();
+        if ((size_t)source_data.size() < source_pixels * 4u) return NULL;
+        PoolVector<uint8_t> converted;
+        converted.resize((int)(source_pixels * 4u));
+        PoolVector<uint8_t>::Read source_read = source_data.read();
+        PoolVector<uint8_t>::Write converted_write = converted.write();
+        const uint8_t *source_bytes = source_read.ptr();
+        uint8_t *converted_bytes = converted_write.ptr();
+        for (size_t i = 0; i < source_pixels; ++i) {
+            uint32_t rgbe = 0;
+            memcpy(&rgbe, source_bytes + i * 4u, sizeof(rgbe));
+            const uint32_t argb = xbox360_sky_rgbe9995_to_argb(rgbe);
+            converted_bytes[i * 4u + 0] = (uint8_t)((argb >> 16) & 255u);
+            converted_bytes[i * 4u + 1] = (uint8_t)((argb >> 8) & 255u);
+            converted_bytes[i * 4u + 2] = (uint8_t)(argb & 255u);
+            converted_bytes[i * 4u + 3] = 255u;
+        }
+        image->create(source_width, source_height, false, Image::FORMAT_RGBA8, converted);
+    } else {
+        image->copy_internals_from(source_image);
+        if (image->is_compressed() && image->decompress() != OK) return NULL;
+        image->convert(Image::FORMAT_RGBA8);
+    }
 
     TextureCacheEntry entry;
     entry.rid = p_texture;
@@ -2254,7 +2286,8 @@ RasterizerSceneXbox360::TextureCacheEntry *RasterizerSceneXbox360::get_texture_c
     entry.filter = (texture_flags & VS::TEXTURE_FLAG_FILTER) != 0;
     entry.mipmaps = (texture_flags & (VS::TEXTURE_FLAG_MIPMAPS | VS::TEXTURE_FLAG_ANISOTROPIC_FILTER)) != 0;
     entry.anisotropic = (texture_flags & VS::TEXTURE_FLAG_ANISOTROPIC_FILTER) != 0;
-    entry.srgb = (texture_flags & VS::TEXTURE_FLAG_CONVERT_TO_LINEAR) != 0;
+    entry.srgb = source_is_linear_rgbe ||
+            (texture_flags & VS::TEXTURE_FLAG_CONVERT_TO_LINEAR) != 0;
     PoolVector<uint8_t> base_rgba = image->get_data();
     if (!build_rgba8_mip_chain(base_rgba, entry.width, entry.height, entry.mipmaps,
             entry.srgb, entry.rgba, entry.mip_offsets, entry.mip_widths,
@@ -2285,6 +2318,7 @@ bool RasterizerSceneXbox360::render_sky_background(const EnvironmentData *enviro
     view.sampling.filter = true;
     view.sampling.mipmaps = false;
     view.sampling.trilinear = false;
+    view.sampling.srgb_to_linear = true;
     view.sampling.anisotropy = 1;
     view.sampling.lod_bias = 0.0f;
 

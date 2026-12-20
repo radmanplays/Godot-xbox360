@@ -1,6 +1,7 @@
 # Changelog
 
 ## 0.7.0-experimental — 20 December 2026
+- Fixed `ProceduralSky` colour handling: RGBE9995 linear HDR pixels are decoded and encoded to sRGB for the RGBA8 texture cache instead of written as raw linear bytes, and sky background energy is applied in linear light before sRGB encoding. Host tests cover RGBE conversion, over-one clamping and linear-light energy; target rendering remains unverified.
 - Added CPU antialiased CanvasItem line and polyline drawing through distance-based coverage and coverage-aware compositing (including multiply blending). Connected polylines use nearest-segment ownership so joins draw one union coverage value without double-blending translucent vertices; line scanning follows the major axis. Host pixel tests cover partial coverage, multiply blending and translucent straight/sharp-corner joins. Antialiased triangle-strip polylines and polygons remain unsupported.
 - Added CPU 3D blend shapes using Godot blend-shape arrays and instance weights, with normalized/relative base weights and blending of positions, normals, tangents, colours and UVs before skinning and lighting. UV2 and blend-shape skin-weight arrays are not blended.
 - Added approximate metallic shading (`metallic` diffuse attenuation and specular tint), material next-pass chains and `MeshInstance.material_overlay` extra passes. Each chain allows four total passes including its base pass; overlays start a separate chain and repeated material references stop cycles. Fixed specular scaling so the scalar specular parameter is applied once.

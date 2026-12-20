@@ -185,8 +185,21 @@ int main() {
     xbox360_sky_ray_from_inverse_projection(inverse_aspect2, 1.0f, 0.0f, ray);
     assert(fabsf(ray[0] / ray[2] + 2.0f) < 1.0e-5f);
 
+    /* RGBE9995 sky data is linear HDR: encode it to sRGB bytes before caching.
+     * Linear 0.5 becomes sRGB 0xBC; direct byte conversion would be 0x80. */
+    const uint32_t rgbe_white = (16u << 27) | (256u << 18) | (256u << 9) | 256u;
+    const uint32_t rgbe_half = (15u << 27) | (256u << 18) | (256u << 9) | 256u;
+    const uint32_t rgbe_over_one = (16u << 27) | (384u << 18) | (384u << 9) | 384u;
+    assert(xbox360_sky_rgbe9995_to_argb(0u) == 0xFF000000u);
+    assert(xbox360_sky_rgbe9995_to_argb(rgbe_white) == 0xFFFFFFFFu);
+    assert(xbox360_sky_rgbe9995_to_argb(rgbe_half) == 0xFFBCBCBCu);
+    assert(xbox360_sky_rgbe9995_to_argb(rgbe_over_one) == 0xFFFFFFFFu);
+    /* Energy scales in linear light: half of linear 0.5 (round-tripped through
+     * sRGB 0xBC) encodes back to 0x89, not sRGB-space 0x5E. */
+    assert(xbox360_sky_apply_energy(xbox360_sky_rgbe9995_to_argb(rgbe_half), 0.5f) ==
+            0xFF898989u);
     assert(xbox360_sky_apply_energy(0xFFFFFFFFu, 1.0f) == 0xFFFFFFFFu);
-    assert(xbox360_sky_apply_energy(0xFFFFFFFFu, 0.5f) == 0xFF808080u);
+    assert(xbox360_sky_apply_energy(0xFFFFFFFFu, 0.5f) == 0xFFBCBCBCu);
     assert(xbox360_sky_apply_energy(0xFFFFFFFFu, 2.0f) == 0xFFFFFFFFu);
     assert(xbox360_sky_apply_energy(0xFFFFFFFFu, 0.0f) == 0xFF000000u);
     assert(xbox360_sky_apply_energy(0x40010203u, 1.0f) == 0xFF010203u);

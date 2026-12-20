@@ -435,14 +435,33 @@ static inline void xbox360_sky_panorama_uv(const float world_dir[3],
     v = (float)(acos((double)xbox360_clampf(y, -1.0f, 1.0f)) / 3.14159265358979323846);
 }
 
-/* Apply environment background energy to a sampled sky colour. Sky alpha is
- * kept opaque for the background pass. */
+/* Encode linear sky RGB to an opaque sRGB framebuffer pixel. */
+static inline uint32_t xbox360_sky_argb_from_linear(float r, float g, float b) {
+    const uint32_t red = xbox360_float_to_u8(xbox360_linear_to_srgb_channel(r));
+    const uint32_t green = xbox360_float_to_u8(xbox360_linear_to_srgb_channel(g));
+    const uint32_t blue = xbox360_float_to_u8(xbox360_linear_to_srgb_channel(b));
+    return 0xFF000000u | (red << 16) | (green << 8) | blue;
+}
+
+/* ProceduralSky stores RGBE9995, which is linear HDR. Convert it once to
+ * sRGB bytes for the shared RGBA8 cache; values above 1 clamp to white. */
+static inline uint32_t xbox360_sky_rgbe9995_to_argb(uint32_t rgbe9995) {
+    const float r_bits = (float)(rgbe9995 & 0x1ffu);
+    const float g_bits = (float)((rgbe9995 >> 9) & 0x1ffu);
+    const float b_bits = (float)((rgbe9995 >> 18) & 0x1ffu);
+    const int exponent = (int)((rgbe9995 >> 27) & 0x1fu);
+    const float scale = powf(2.0f, (float)exponent - 24.0f);
+    return xbox360_sky_argb_from_linear(r_bits * scale, g_bits * scale, b_bits * scale);
+}
+
+/* Apply environment background energy in linear light to a sampled sRGB sky
+ * colour. Sky alpha is kept opaque for the background pass. */
 static inline uint32_t xbox360_sky_apply_energy(uint32_t sampled_argb, float energy) {
     if (energy != energy || energy < 0.0f) energy = 0.0f;
-    const uint32_t r = xbox360_float_to_u8(((sampled_argb >> 16) & 255u) / 255.0f * energy);
-    const uint32_t g = xbox360_float_to_u8(((sampled_argb >> 8) & 255u) / 255.0f * energy);
-    const uint32_t b = xbox360_float_to_u8((sampled_argb & 255u) / 255.0f * energy);
-    return 0xFF000000u | (r << 16) | (g << 8) | b;
+    const float r = xbox360_srgb_to_linear_channel(((sampled_argb >> 16) & 255u) / 255.0f);
+    const float g = xbox360_srgb_to_linear_channel(((sampled_argb >> 8) & 255u) / 255.0f);
+    const float b = xbox360_srgb_to_linear_channel((sampled_argb & 255u) / 255.0f);
+    return xbox360_sky_argb_from_linear(r * energy, g * energy, b * energy);
 }
 
 /* Environment depth fog factor matching Godot's linear depth fog range. */
