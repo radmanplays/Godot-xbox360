@@ -60,6 +60,11 @@ class RenderingFeatureTests(unittest.TestCase):
         self.assertIn("multimesh->interpolator._data_prev = multimesh->data", renderer)
         self.assertIn("if (tf == VS::MULTIMESH_TRANSFORM_2D) m->interpolator.quality = 0;", renderer)
         self.assertIn("base_alpha_ok && !ci->light_masked", renderer)
+        self.assertIn("Vector<Xbox360TextureSamplingView<TextureCacheEntry> > light_views", renderer)
+        self.assertIn("Vector<Xbox360CanvasLightContext> light_contexts", renderer)
+        self.assertIn("light_views.resize(candidate_light_count)", renderer)
+        self.assertNotIn("light_count >= 16", renderer)
+        self.assertNotIn("more than 16 lights on one CanvasItem", renderer)
 
 
 if __name__ == "__main__":
