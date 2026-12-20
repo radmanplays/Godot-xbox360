@@ -646,6 +646,25 @@ int main() {
         assert(xbox360_ssr_weight(0.5f, 1.0f, 1.0f, 0.0f, 0.0f) == 0.0f);
     }
 
+    /* Particle randomness scales parameters down from their base value, and
+     * emission randomness jitters evenly spaced emission phases. */
+    {
+        assert(fabsf(xbox360_particle_randomized_parameter(100.0f, 0.0f, 1.0f) -
+                100.0f) < 1.0e-6f);
+        assert(fabsf(xbox360_particle_randomized_parameter(100.0f, 0.25f, 1.0f) -
+                75.0f) < 1.0e-6f);
+        assert(fabsf(xbox360_particle_randomized_parameter(100.0f, 0.4f, 0.5f) -
+                80.0f) < 1.0e-6f);
+        assert(xbox360_particle_initial_phase(0, 4, 1.0f, 0.0f, 0.5f) == 0.0f);
+        assert(fabsf(xbox360_particle_initial_phase(2, 4, 1.0f, 0.0f, 0.5f) -
+                0.5f) < 1.0e-6f);
+        assert(fabsf(xbox360_particle_initial_phase(2, 4, 1.0f, 1.0f, 0.0f) -
+                0.375f) < 1.0e-6f);
+        assert(fabsf(xbox360_particle_initial_phase(2, 4, 1.0f, 1.0f, 1.0f) -
+                0.625f) < 1.0e-6f);
+        assert(xbox360_particle_initial_phase(0, 4, 0.0f, 1.0f, 1.0f) == 0.0f);
+    }
+
     /* Particle acceleration combines velocity-aligned, radial and tangential
      * forces with gravity, including safe zero-vector fallbacks. */
     {
