@@ -1388,7 +1388,7 @@ static inline void xbox360_particle_ring_position(const float axis_input[3],
     };
     const float radius_squared = inner_radius * inner_radius +
             (outer_radius * outer_radius - inner_radius * inner_radius) * radial_sample;
-    const float radius = sqrtf(MAX(0.0f, radius_squared));
+    const float radius = sqrtf(radius_squared > 0.0f ? radius_squared : 0.0f);
     const float angle = angular_sample * 6.28318530717958647692f;
     const float axial = (height_sample - 0.5f) * height;
     const float radial_x = cosf(angle) * radius;
