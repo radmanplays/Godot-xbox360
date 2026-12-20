@@ -1340,6 +1340,64 @@ static inline float xbox360_particle_initial_phase(int index, int count,
     return phase * phase_duration;
 }
 
+/* Uniform-volume ring/cylinder emission. The radius is sampled uniformly by
+ * area between the inner and outer radii, not linearly (which overpopulates
+ * the centre). The axis and basis are normalized with a stable fallback. */
+static inline void xbox360_particle_ring_position(const float axis_input[3],
+        float inner_radius, float outer_radius, float height, float radial_sample,
+        float angular_sample, float height_sample, float result[3]) {
+    if (!axis_input || !result) return;
+    float axis[3] = { axis_input[0], axis_input[1], axis_input[2] };
+    const float axis_length = sqrtf(axis[0] * axis[0] + axis[1] * axis[1] +
+            axis[2] * axis[2]);
+    if (axis_length > 1.0e-6f) {
+        const float inverse = 1.0f / axis_length;
+        axis[0] *= inverse; axis[1] *= inverse; axis[2] *= inverse;
+    } else {
+        axis[0] = 0.0f; axis[1] = 1.0f; axis[2] = 0.0f;
+    }
+    inner_radius = inner_radius > 0.0f ? inner_radius : 0.0f;
+    outer_radius = outer_radius > 0.0f ? outer_radius : 0.0f;
+    if (inner_radius > outer_radius) {
+        const float swap = inner_radius;
+        inner_radius = outer_radius;
+        outer_radius = swap;
+    }
+    radial_sample = xbox360_clampf(radial_sample, 0.0f, 1.0f);
+    angular_sample = xbox360_clampf(angular_sample, 0.0f, 1.0f);
+    height_sample = xbox360_clampf(height_sample, 0.0f, 1.0f);
+    if (!(height >= 0.0f)) height = 0.0f;
+
+    const float reference[3] = { fabsf(axis[1]) < 0.99f ? 0.0f : 1.0f,
+            fabsf(axis[1]) < 0.99f ? 1.0f : 0.0f, 0.0f };
+    float tangent[3] = {
+        axis[1] * reference[2] - axis[2] * reference[1],
+        axis[2] * reference[0] - axis[0] * reference[2],
+        axis[0] * reference[1] - axis[1] * reference[0]
+    };
+    const float tangent_length = sqrtf(tangent[0] * tangent[0] +
+            tangent[1] * tangent[1] + tangent[2] * tangent[2]);
+    if (tangent_length > 1.0e-6f) {
+        tangent[0] /= tangent_length; tangent[1] /= tangent_length;
+        tangent[2] /= tangent_length;
+    }
+    const float bitangent[3] = {
+        axis[1] * tangent[2] - axis[2] * tangent[1],
+        axis[2] * tangent[0] - axis[0] * tangent[2],
+        axis[0] * tangent[1] - axis[1] * tangent[0]
+    };
+    const float radius_squared = inner_radius * inner_radius +
+            (outer_radius * outer_radius - inner_radius * inner_radius) * radial_sample;
+    const float radius = sqrtf(MAX(0.0f, radius_squared));
+    const float angle = angular_sample * 6.28318530717958647692f;
+    const float axial = (height_sample - 0.5f) * height;
+    const float radial_x = cosf(angle) * radius;
+    const float radial_y = sinf(angle) * radius;
+    result[0] = tangent[0] * radial_x + bitangent[0] * radial_y + axis[0] * axial;
+    result[1] = tangent[1] * radial_x + bitangent[1] * radial_y + axis[1] * axial;
+    result[2] = tangent[2] * radial_x + bitangent[2] * radial_y + axis[2] * axial;
+}
+
 /* Compute Godot-style particle acceleration from the particle's current state.
  * Radial force points away from the emitter origin; tangential force follows
  * direction x radial. Linear acceleration follows the current velocity. */
