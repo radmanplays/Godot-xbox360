@@ -172,6 +172,8 @@ class RenderingFeatureTests(unittest.TestCase):
         self.assertIn('get_real("radial_accel"', renderer)
         self.assertIn('get_real("tangential_accel"', renderer)
         self.assertIn('get_real("angular_velocity"', renderer)
+        self.assertIn("xbox360_particle_acceleration(position_values, velocity_values", renderer)
+        self.assertIn("xbox360_particle_acceleration", features)
         self.assertIn("integrate_particle(p, step)", renderer)
         self.assertIn("integrate_particle(p, delta)", renderer)
         self.assertIn("const float cosine = cosf(p.angle)", renderer)
