@@ -58,23 +58,30 @@ jobs:
 
       - name: Fetch pinned Godot 3.5.3 source
         run: |
+          set -euo pipefail
           # GitHub occasionally resets large filtered clones. Retry the complete
           # clone-and-checkout transaction so a partial promisor clone is discarded.
           for attempt in 1 2 3 4 5; do
             rm -rf "$GODOT_SOURCE"
             if [ -d /tmp/godot-src-cache/.git ]; then
               cp -a /tmp/godot-src-cache "$GODOT_SOURCE"
-              git -C "$GODOT_SOURCE" checkout --detach "$GODOT_COMMIT"
+              git -C "$GODOT_SOURCE" checkout --detach "$GODOT_COMMIT" || true
+              # Cache contains .git only; restore working files from the object store.
+              git -C "$GODOT_SOURCE" reset --hard "$GODOT_COMMIT" || true
             else
-              git clone --filter=blob:none https://github.com/godotengine/godot.git "$GODOT_SOURCE" &&
-                git -C "$GODOT_SOURCE" checkout --detach "$GODOT_COMMIT"
+              if git clone --filter=blob:none https://github.com/godotengine/godot.git "$GODOT_SOURCE"; then
+                git -C "$GODOT_SOURCE" checkout --detach "$GODOT_COMMIT" || true
+              fi
             fi
-            if [ "$(git -C "$GODOT_SOURCE" rev-parse HEAD 2>/dev/null || true)" = "$GODOT_COMMIT" ]; then
+            if [ "$(git -C "$GODOT_SOURCE" rev-parse HEAD 2>/dev/null || true)" = "$GODOT_COMMIT" ] && \
+                [ -f "$GODOT_SOURCE/SConstruct" ] && [ -d "$GODOT_SOURCE/platform" ] && \
+                [ -f "$GODOT_SOURCE/drivers/SCsub" ]; then
               rm -rf /tmp/godot-src-cache
               mkdir -p /tmp/godot-src-cache
               cp -a "$GODOT_SOURCE/.git" /tmp/godot-src-cache/
               break
             fi
+            rm -rf /tmp/godot-src-cache
             if [ "$attempt" -eq 5 ]; then
               echo "Failed to fetch pinned Godot source after $attempt attempts." >&2
               exit 1

@@ -4,6 +4,7 @@ from pathlib import Path
 import os
 import ast
 import re
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -1468,6 +1469,42 @@ int main(void) {
             }, capture_output=True, text=True)
             self.assertEqual(result.returncode, 3)
             self.assertIn("Expected a Godot 3.5.3", result.stderr)
+
+    def test_ci_git_caches_restore_worktree_and_check_required_files(self):
+        powerpc = (ROOT / ".github/workflows/powerpc-build.yml").read_text(encoding="utf-8")
+        editor = (ROOT / ".github/workflows/editor-export-validation.yml").read_text(encoding="utf-8")
+        for workflow in (powerpc, editor):
+            self.assertIn("reset --hard", workflow)
+            self.assertIn('[ -f "$GODOT_SOURCE/SConstruct" ]', workflow)
+            self.assertIn('[ -d "$GODOT_SOURCE/platform" ]', workflow)
+            self.assertIn('[ -f "$GODOT_SOURCE/drivers/SCsub" ]', workflow)
+        self.assertIn('[ ! -f "$XSDK_ROOT/src/audio.c" ]', powerpc)
+        self.assertIn('test -f "$XSDK_ROOT/src/audio.c"', powerpc)
+        self.assertIn('[ ! -f "$XSDK_ROOT/tools/toolchain/build.sh" ]', powerpc)
+        self.assertIn('test -f "$XSDK_ROOT/tools/toolchain/build.sh"', powerpc)
+        # Reproduce the .git-only cache path: checkout alone leaves the worktree
+        # missing, while reset --hard restores the required source files.
+        with tempfile.TemporaryDirectory() as temporary:
+            temp = Path(temporary)
+            origin = temp / "origin"
+            origin.mkdir()
+            subprocess.check_call(["git", "init", "-q", str(origin)])
+            subprocess.check_call(["git", "-C", str(origin), "config", "user.name", "Test"])
+            subprocess.check_call(["git", "-C", str(origin), "config", "user.email", "test@example.com"])
+            (origin / "src").mkdir()
+            (origin / "src/audio.c").write_text("int audio(void) { return 0; }\n", encoding="utf-8")
+            subprocess.check_call(["git", "-C", str(origin), "add", "src/audio.c"])
+            subprocess.check_call(["git", "-C", str(origin), "commit", "-q", "-m", "fixture"])
+            commit = subprocess.check_output(["git", "-C", str(origin), "rev-parse", "HEAD"], text=True).strip()
+            cache = temp / "cache"
+            shutil.copytree(origin / ".git", cache / ".git")
+            restored = temp / "restored"
+            shutil.copytree(cache, restored)
+            subprocess.check_call(["git", "-C", str(restored), "checkout", "--detach", commit])
+            self.assertFalse((restored / "src/audio.c").exists())
+            subprocess.check_call(["git", "-C", str(restored), "reset", "--hard", commit])
+            self.assertEqual((restored / "src/audio.c").read_text(encoding="utf-8"),
+                    "int audio(void) { return 0; }\n")
 
     def test_runtime_defaults_to_sidecar_pack(self):
         entry = (PORT / "godot_xbox360.cpp").read_text(encoding="utf-8")
