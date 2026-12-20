@@ -82,9 +82,16 @@ class RasterizerStorageXbox360 : public RasterizerStorageDummy {
             float lifetime;
             float scale;
             float base_scale;
+            float angle;
+            float angular_velocity;
+            float linear_accel;
+            float radial_accel;
+            float tangential_accel;
             Color color;
             bool alive;
             Particle() : age(0.0f), lifetime(1.0f), scale(1.0f), base_scale(1.0f),
+                    angle(0.0f), angular_velocity(0.0f), linear_accel(0.0f),
+                    radial_accel(0.0f), tangential_accel(0.0f),
                     color(1, 1, 1, 1), alive(false) {}
         };
         bool emitting;
