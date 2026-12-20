@@ -1316,6 +1316,30 @@ static inline float xbox360_particles_random01(uint32_t &state) {
             (1.0f / 16777216.0f);
 }
 
+/* ParticlesMaterial randomness scales a property down from its base value. */
+static inline float xbox360_particle_randomized_parameter(float value,
+        float randomness, float sample) {
+    randomness = xbox360_clampf(randomness, 0.0f, 1.0f);
+    sample = xbox360_clampf(sample, 0.0f, 1.0f);
+    return value * (1.0f - randomness * sample);
+}
+
+/* Spread particles evenly through their emission phase. Randomness jitters
+ * each slot by up to half an interval; explosiveness shortens the phase. */
+static inline float xbox360_particle_initial_phase(int index, int count,
+        float phase_duration, float randomness, float sample) {
+    if (count <= 0 || !(phase_duration > 0.0f)) return 0.0f;
+    randomness = xbox360_clampf(randomness, 0.0f, 1.0f);
+    sample = xbox360_clampf(sample, 0.0f, 1.0f);
+    if (index < 0) index = 0;
+    if (index >= count) index = count - 1;
+    const float inverse_count = 1.0f / (float)count;
+    float phase = (float)index * inverse_count +
+            (sample - 0.5f) * randomness * inverse_count;
+    phase = xbox360_clampf(phase, 0.0f, 1.0f);
+    return phase * phase_duration;
+}
+
 /* Compute Godot-style particle acceleration from the particle's current state.
  * Radial force points away from the emitter origin; tangential force follows
  * direction x radial. Linear acceleration follows the current velocity. */
