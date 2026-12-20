@@ -1,6 +1,7 @@
 # Changelog
 
 ## 0.7.0-experimental — 19 December 2026
+- Added a restricted CPU vertex-lit 3D normal-map path: reads `SpatialMaterial.texture_normal`/`normal_scale`, consumes four-float `ARRAY_TANGENT` frames including handedness, samples normal data through the shared texture cache without sRGB conversion, and applies Godot 3.5.3 GLES3's tangent-space XY remap/Z reconstruction before existing vertex lighting. Host math/source tests cover neutral, tangent, bitangent, handedness, strength and invalid tangent frames. It is not per-fragment normal mapping; Xbox rendering remains unverified.
 - Wired the pinned Godot 3.5.3 shared MultiMesh physics interpolator into Xbox 360 storage for 2D/3D transforms, instance colors and custom data; seeded snapshots on enable, committed the latest physics state on disable, scheduled 2D transform updates through the shared interpolated bulk path, clamped the 2D quality mode to safe linear interpolation, and cleaned up interpolation RID lists on free. Host source-wiring coverage added; target visual validation pending.
 
 - Fixed the SCons overlay build failure (`NameError: name '__file__' is not defined`): `platform/xbox360/SCsub` now resolves the validator directory and dependency with SCons `env.Dir`/`env.File` nodes. A host fixture executes the SConscript without a script-file global; the actual PowerPC build still needs CI/toolchain verification.
