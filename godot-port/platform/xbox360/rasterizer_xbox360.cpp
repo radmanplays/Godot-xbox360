@@ -3719,7 +3719,7 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
         const bool blend_shape_normalized = !storage ||
                 storage->mesh_get_blend_shape_mode(mesh) == VS::BLEND_SHAPE_MODE_NORMALIZED;
         PoolRealArray::Read blend_weight_read = instance->blend_values.read();
-        if (requested_blend_shape_count > 0 && blend_weight_read.size() > 0) {
+        if (requested_blend_shape_count > 0 && instance->blend_values.size() > 0) {
             const Array blend_shape_arrays =
                     visual_server->mesh_surface_get_blend_shape_arrays(mesh, surface);
             const int available_shapes = MIN(requested_blend_shape_count,
@@ -3755,8 +3755,8 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
                 blend_shapes.push_back(shape_data);
             }
         }
-        const int used_blend_weight_count = blend_weight_read.size() > 0 ?
-                MIN(requested_blend_shape_count, blend_weight_read.size()) : 0;
+        const int used_blend_weight_count = instance->blend_values.size() > 0 ?
+                MIN(requested_blend_shape_count, instance->blend_values.size()) : 0;
         const float blend_shape_base_weight = blend_shapes.size() > 0 ?
                 xbox360_blend_shape_base_weight(blend_weight_read.ptr(), used_blend_weight_count,
                         blend_shape_normalized ? XBOX360_BLEND_SHAPE_NORMALIZED :
