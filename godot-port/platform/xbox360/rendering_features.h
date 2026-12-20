@@ -587,6 +587,63 @@ static inline void xbox360_adjust_color(const float color[3], float brightness,
     }
 }
 
+
+/* Godot's tangent-space normal map convention. This helper is used by the
+ * CPU vertex-lighting path; it deliberately does not provide per-fragment
+ * normal interpolation. The normal-map Z component is reconstructed from XY,
+ * matching the pinned GLES3 scene shader's normal map path. */
+static inline void xbox360_apply_tangent_space_normal_map(const float normal[3],
+        const float tangent[3], float handedness, const float sample_rgb[3],
+        float strength, float out[3]) {
+    const float normal_length_sq = normal[0] * normal[0] +
+            normal[1] * normal[1] + normal[2] * normal[2];
+    if (!(normal_length_sq > 1.0e-12f) || normal_length_sq != normal_length_sq) {
+        out[0] = 0.0f; out[1] = 0.0f; out[2] = 1.0f;
+        return;
+    }
+    const float inv_normal_length = 1.0f / sqrtf(normal_length_sq);
+    const float nx = normal[0] * inv_normal_length;
+    const float ny = normal[1] * inv_normal_length;
+    const float nz = normal[2] * inv_normal_length;
+    const float projection = tangent[0] * nx + tangent[1] * ny + tangent[2] * nz;
+    float tx = tangent[0] - nx * projection;
+    float ty = tangent[1] - ny * projection;
+    float tz = tangent[2] - nz * projection;
+    const float tangent_length_sq = tx * tx + ty * ty + tz * tz;
+    if (!(tangent_length_sq > 1.0e-12f) || tangent_length_sq != tangent_length_sq ||
+            handedness == 0.0f || handedness != handedness) {
+        out[0] = nx; out[1] = ny; out[2] = nz;
+        return;
+    }
+    const float inv_tangent_length = 1.0f / sqrtf(tangent_length_sq);
+    tx *= inv_tangent_length; ty *= inv_tangent_length; tz *= inv_tangent_length;
+    const float sign = handedness < 0.0f ? -1.0f : 1.0f;
+    const float bx = (ny * tz - nz * ty) * sign;
+    const float by = (nz * tx - nx * tz) * sign;
+    const float bz = (nx * ty - ny * tx) * sign;
+    const float sx = xbox360_clampf(sample_rgb[0], 0.0f, 1.0f) * 2.0f - 1.0f;
+    const float sy = xbox360_clampf(sample_rgb[1], 0.0f, 1.0f) * 2.0f - 1.0f;
+    const float tangent_z_sq = 1.0f - sx * sx - sy * sy;
+    const float sz = sqrtf(tangent_z_sq > 0.0f ? tangent_z_sq : 0.0f);
+    const float mapped_x = tx * sx + bx * sy + nx * sz;
+    const float mapped_y = ty * sx + by * sy + ny * sz;
+    const float mapped_z = tz * sx + bz * sy + nz * sz;
+    const float used_strength = xbox360_clampf(strength, 0.0f, 1.0f);
+    const float result_x = nx + (mapped_x - nx) * used_strength;
+    const float result_y = ny + (mapped_y - ny) * used_strength;
+    const float result_z = nz + (mapped_z - nz) * used_strength;
+    const float result_length_sq = result_x * result_x +
+            result_y * result_y + result_z * result_z;
+    if (!(result_length_sq > 1.0e-12f) || result_length_sq != result_length_sq) {
+        out[0] = nx; out[1] = ny; out[2] = nz;
+        return;
+    }
+    const float inv_result_length = 1.0f / sqrtf(result_length_sq);
+    out[0] = result_x * inv_result_length;
+    out[1] = result_y * inv_result_length;
+    out[2] = result_z * inv_result_length;
+}
+
 /* Back-to-front transparent ordering. Stable for equal depths and independent
  * of input order when depths differ. */
 static inline int xbox360_sort_transparent_back_to_front(float *depths, int *indices, int count) {
