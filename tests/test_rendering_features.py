@@ -36,6 +36,11 @@ class RenderingFeatureTests(unittest.TestCase):
         self.assertIn("active_light", canvas)
         self.assertIn("Xbox360CanvasLightContext light_contexts[16]", renderer)
         self.assertIn("xbox360_canvas_light_mode_from_shader_source", renderer)
+        rasterizer_header = (PORT / "rasterizer_xbox360.h").read_text(encoding="utf-8")
+        self.assertIn("RasterizerStorage::MMInterpolator interpolator;", rasterizer_header)
+        self.assertIn("return &m->interpolator;", renderer)
+        self.assertIn("multimesh_set_as_bulk_array_interpolated(rid,", renderer)
+        self.assertIn("_interpolation_data.notify_free_multimesh(p_rid)", renderer)
         self.assertIn("base_alpha_ok && !ci->light_masked", renderer)
 
 
