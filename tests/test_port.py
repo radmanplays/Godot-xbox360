@@ -1151,8 +1151,11 @@ int main(void) {
         self.assertIn("intersects_transformed(light->xform_cache, light->rect_cache)", renderer)
         self.assertIn("canvas.begin_light_pass(&light_contexts[light_index])", renderer)
         self.assertIn("canvas.end_light_pass()", renderer)
-        self.assertIn("light_count >= 16", renderer)
-        self.assertIn("more than 16 lights on one CanvasItem", renderer)
+        self.assertIn("candidate_light_count", renderer)
+        self.assertIn("light_views.resize(candidate_light_count)", renderer)
+        self.assertIn("light_contexts.resize(candidate_light_count)", renderer)
+        self.assertNotIn("light_count >= 16", renderer)
+        self.assertNotIn("more than 16 lights on one CanvasItem", renderer)
         self.assertIn("xbox360_canvas_light_blend", (PORT / "software_canvas.h").read_text(encoding="utf-8"))
         self.assertIn("material_get_canvas_light_mode", header)
         self.assertIn("xbox360_canvas_light_mode_from_shader_source", renderer)
@@ -1162,7 +1165,7 @@ int main(void) {
         self.assertIn("line->antialiased", renderer)
         self.assertIn("polygon->bones.size() || polygon->weights.size()", renderer)
         self.assertIn("log_canvas_unsupported_once", renderer)
-        self.assertIn("unsupported_canvas_lights_logged", header)
+        self.assertNotIn("unsupported_canvas_lights_logged", header)
 
 
     def test_canvas_command_dispatch_covers_pinned_godot_enum(self):
