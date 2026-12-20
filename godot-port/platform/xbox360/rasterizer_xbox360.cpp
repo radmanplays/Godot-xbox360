@@ -611,27 +611,34 @@ void RasterizerCanvasXbox360::canvas_render_items(Item *item, int p_z, const Col
                 (item_blend_mode == XBOX360_CANVAS_BLEND_MIX ||
                 item_blend_mode == XBOX360_CANVAS_BLEND_PREMULTIPLIED_ALPHA);
 
-        /* Collect up to Godot GLES3's 16 lights per item. Sampling views pin
-         * texture data for the whole item so command texture fetches cannot
-         * invalidate a light pointer. */
+        /* Count eligible lights first so per-item context and pinned texture
+         * views can be sized once. Do not silently drop valid lights above a
+         * fixed per-item limit. */
         static const uint8_t white_light_pixel[4] = { 255, 255, 255, 255 };
-        Xbox360TextureSamplingView<TextureCacheEntry> light_views[16];
-        Xbox360CanvasLightContext light_contexts[16];
-        int light_count = 0;
+        int candidate_light_count = 0;
         if (can_receive_lights) {
-            Light *light = p_light;
-            while (light) {
+            for (Light *light = p_light; light; light = light->next_ptr) {
+                if (light->enabled &&
+                        (ci->light_mask & light->item_mask) != 0 &&
+                        p_z >= light->z_min && p_z <= light->z_max &&
+                        ci->global_rect_cache.intersects_transformed(light->xform_cache, light->rect_cache) &&
+                        candidate_light_count < INT_MAX) {
+                    ++candidate_light_count;
+                }
+            }
+        }
+        Vector<Xbox360TextureSamplingView<TextureCacheEntry> > light_views;
+        Vector<Xbox360CanvasLightContext> light_contexts;
+        light_views.resize(candidate_light_count);
+        light_contexts.resize(candidate_light_count);
+        int light_count = 0;
+        if (candidate_light_count > 0) {
+            for (Light *light = p_light; light; light = light->next_ptr) {
                 if (!light->enabled ||
                         (ci->light_mask & light->item_mask) == 0 ||
                         p_z < light->z_min || p_z > light->z_max ||
                         !ci->global_rect_cache.intersects_transformed(light->xform_cache, light->rect_cache)) {
-                    light = light->next_ptr;
                     continue;
-                }
-                if (light_count >= 16) {
-                    log_canvas_unsupported_once(unsupported_canvas_lights_logged,
-                            "more than 16 lights on one CanvasItem");
-                    break;
                 }
                 const uint8_t *light_rgba = white_light_pixel;
                 int light_width = 1;
@@ -640,14 +647,14 @@ void RasterizerCanvasXbox360::canvas_render_items(Item *item, int p_z, const Col
                 if (light->texture.is_valid()) {
                     TextureCacheEntry *light_texture = get_texture_cache(light->texture);
                     if (light_texture) {
-                        light_views[light_count].reset(*light_texture);
+                        light_views.write[light_count].reset(*light_texture);
                         light_rgba = light_views[light_count].read.ptr();
                         light_width = light_texture->width;
                         light_height = light_texture->height;
                         light_filter = light_texture->filter;
                     }
                 }
-                Xbox360CanvasLightContext &context = light_contexts[light_count];
+                Xbox360CanvasLightContext &context = light_contexts.write[light_count];
                 context.rgba = light_rgba;
                 context.width = light_width;
                 context.height = light_height;
@@ -664,7 +671,6 @@ void RasterizerCanvasXbox360::canvas_render_items(Item *item, int p_z, const Col
                 context.color[3] = light->color.a * light->energy;
                 context.mode = (int)light->mode;
                 ++light_count;
-                light = light->next_ptr;
             }
         }
         const int pass_count = light_count + (draw_base ? 1 : 0);
