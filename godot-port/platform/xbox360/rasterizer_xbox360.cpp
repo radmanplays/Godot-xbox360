@@ -2074,20 +2074,16 @@ void RasterizerStorageXbox360::particles_simulate(ParticlesData *particles, floa
         const float speed = initial_velocity * (1.0f - initial_velocity_random *
                 xbox360_particles_random01(particles->random_state));
         p.velocity = direction * speed;
-        p.linear_accel = linear_accel * (1.0f +
-                (xbox360_particles_random01(particles->random_state) * 2.0f - 1.0f) *
-                linear_accel_random);
-        p.radial_accel = radial_accel * (1.0f +
-                (xbox360_particles_random01(particles->random_state) * 2.0f - 1.0f) *
-                radial_accel_random);
-        p.tangential_accel = tangential_accel * (1.0f +
-                (xbox360_particles_random01(particles->random_state) * 2.0f - 1.0f) *
-                tangential_accel_random);
-        p.angle = angle + (xbox360_particles_random01(particles->random_state) * 2.0f - 1.0f) *
-                angle_random * 6.28318530717958647692f;
-        p.angular_velocity = angular_velocity *
-                (1.0f + (xbox360_particles_random01(particles->random_state) * 2.0f - 1.0f) *
-                angular_velocity_random);
+        p.linear_accel = xbox360_particle_randomized_parameter(linear_accel,
+                linear_accel_random, xbox360_particles_random01(particles->random_state));
+        p.radial_accel = xbox360_particle_randomized_parameter(radial_accel,
+                radial_accel_random, xbox360_particles_random01(particles->random_state));
+        p.tangential_accel = xbox360_particle_randomized_parameter(tangential_accel,
+                tangential_accel_random, xbox360_particles_random01(particles->random_state));
+        p.angle = xbox360_particle_randomized_parameter(angle, angle_random,
+                xbox360_particles_random01(particles->random_state));
+        p.angular_velocity = xbox360_particle_randomized_parameter(angular_velocity,
+                angular_velocity_random, xbox360_particles_random01(particles->random_state));
         p.base_scale = base_scale * (1.0f - scale_random *
                 xbox360_particles_random01(particles->random_state));
         p.scale = p.base_scale;
@@ -2130,10 +2126,9 @@ void RasterizerStorageXbox360::particles_simulate(ParticlesData *particles, floa
             for (int i = 0; i < particles->particles.size(); ++i) {
                 ParticlesData::Particle &p = particles->particles.write[i];
                 spawn_particle(p);
-                if (!particles->one_shot && particles->explosiveness < 1.0f) {
-                    p.age = xbox360_particles_random01(particles->random_state) * p.lifetime *
-                            (1.0f - particles->explosiveness);
-                }
+                p.age = xbox360_particle_initial_phase(i, particles->particles.size(),
+                        p.lifetime * (1.0f - particles->explosiveness), particles->randomness,
+                        xbox360_particles_random01(particles->random_state));
             }
             if (particles->pre_process_time > 0.0f) {
                 float remaining = particles->pre_process_time;
