@@ -2098,11 +2098,6 @@ void RasterizerStorageXbox360::particles_simulate(ParticlesData *particles, floa
     const Vector3 particle_direction = base_direction.length_squared() > 1.0e-8f ?
             base_direction.normalized() : Vector3(1, 0, 0);
     const auto integrate_particle = [&](ParticlesData::Particle &p, float step) {
-        const Vector3 velocity_direction = p.velocity.length_squared() > 1.0e-8f ?
-                p.velocity.normalized() : particle_direction;
-        const Vector3 radial_direction = p.position.length_squared() > 1.0e-8f ?
-                p.position.normalized() : Vector3();
-        const Vector3 tangential_direction = particle_direction.cross(radial_direction).normalized();
         const float position_values[3] = { p.position.x, p.position.y, p.position.z };
         const float velocity_values[3] = { p.velocity.x, p.velocity.y, p.velocity.z };
         const float direction_values[3] = {
