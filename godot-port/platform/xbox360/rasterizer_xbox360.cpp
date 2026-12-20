@@ -2374,10 +2374,6 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
 
         Array arrays = visual_server->mesh_surface_get_arrays(mesh, surface);
         if (arrays.size() < VS::ARRAY_MAX) continue;
-        if (arrays[VS::ARRAY_TANGENT].get_type() != Variant::NIL && !unsupported_tangent_logged) {
-            unsupported_tangent_logged = true;
-            xsdk_log_write("godot 3D: tangent vertex attributes are unsupported");
-        }
         if ((arrays[VS::ARRAY_BONES].get_type() != Variant::NIL ||
                 arrays[VS::ARRAY_WEIGHTS].get_type() != Variant::NIL) && !unsupported_skinning_logged) {
             unsupported_skinning_logged = true;
@@ -2386,11 +2382,13 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
         PoolVector<Vector3> vertices = arrays[VS::ARRAY_VERTEX];
         if (vertices.size() < 3) continue;
         PoolVector<Vector3> normals = arrays[VS::ARRAY_NORMAL];
+        PoolRealArray tangent_values = arrays[VS::ARRAY_TANGENT];
         PoolVector<Color> colors = arrays[VS::ARRAY_COLOR];
         PoolVector<Vector2> uvs = arrays[VS::ARRAY_TEX_UV];
         PoolVector<int> indices = arrays[VS::ARRAY_INDEX];
         const int vertex_count = vertices.size();
         const bool has_normals = normals.size() == vertex_count;
+        const bool has_tangents = vertex_count > 0 && tangent_values.size() == vertex_count * 4;
         const bool has_colors = colors.size() == vertex_count;
         const bool has_uvs = uvs.size() == vertex_count;
         Color surface_albedo(1.0f, 1.0f, 1.0f, 1.0f);
@@ -2408,6 +2406,8 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
         const int material_cull_mode = storage ?
                 storage->material_get_cull_mode(surface_material) : XBOX360_MATERIAL_CULL_BACK;
         RID albedo_texture;
+        RID normal_texture;
+        float normal_scale = 1.0f;
         bool surface_transparent = false;
         bool use_alpha_scissor = false;
         float alpha_scissor_threshold = 0.5f;
@@ -2428,6 +2428,10 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
             if (albedo.get_type() == Variant::COLOR) surface_albedo = albedo;
             const Variant texture = storage->material_get_param(surface_material, StringName("texture_albedo"));
             if (texture.get_type() == Variant::_RID) albedo_texture = texture;
+            const Variant normal_map = storage->material_get_param(surface_material, StringName("texture_normal"));
+            if (normal_map.get_type() == Variant::_RID) normal_texture = normal_map;
+            const Variant normal_scale_value = storage->material_get_param(surface_material, StringName("normal_scale"));
+            if (normal_scale_value.get_type() == Variant::REAL) normal_scale = (float)normal_scale_value;
             const Variant transparent = storage->material_get_param(surface_material, StringName("flags_transparent"));
             if (transparent.get_type() == Variant::BOOL) surface_transparent = (bool)transparent;
             const Variant scissor = storage->material_get_param(surface_material, StringName("params_use_alpha_scissor"));
@@ -2453,6 +2457,21 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
         material_specular = MAX(0.0f, material_specular);
         material_roughness = CLAMP(material_roughness, 0.0f, 1.0f);
         emission_energy = MAX(0.0f, emission_energy);
+        normal_scale = CLAMP(normal_scale, 0.0f, 1.0f);
+        const bool normal_map_requested = normal_texture.is_valid();
+        const bool normal_map_attributes_valid = has_normals && has_tangents && has_uvs;
+        if (normal_map_requested && !normal_map_attributes_valid && !unsupported_tangent_logged) {
+            unsupported_tangent_logged = true;
+            xsdk_log_write("godot 3D: normal map skipped because the surface has no complete normal, tangent and UV vertex data");
+        }
+        PoolRealArray::Read tangent_read = tangent_values.read();
+        TextureCacheEntry *normal_texture_entry = normal_map_requested && normal_map_attributes_valid ?
+                get_texture_cache(normal_texture) : NULL;
+        Xbox360TextureSamplingView<TextureCacheEntry> normal_texture_sampling;
+        if (normal_texture_entry) {
+            normal_texture_sampling.reset(*normal_texture_entry);
+            normal_texture_sampling.sampling.srgb_to_linear = false;
+        }
 
         TextureCacheEntry *texture_entry = has_uvs ? get_texture_cache(albedo_texture) : NULL;
         Xbox360TextureSamplingView<TextureCacheEntry> texture_sampling;
@@ -2493,7 +2512,26 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
             const Vector3 view_position = model_view.xform(vertex_read[vertex]);
             cached_view_positions.write[vertex] = view_position;
             if (has_normals) {
-                const Vector3 transformed_normal = normal_basis.xform(normal_read[vertex]).normalized();
+                Vector3 transformed_normal = normal_basis.xform(normal_read[vertex]).normalized();
+                if (normal_texture_entry) {
+                    const Vector2 uv = uv_read[vertex];
+                    const uint32_t packed_sample = xbox360_sample_texture_rgba8(
+                            normal_texture_sampling.sampling, uv.x, uv.y, 0.0f);
+                    const float normal_sample[3] = {
+                        (float)((packed_sample >> 16) & 255u) / 255.0f,
+                        (float)((packed_sample >> 8) & 255u) / 255.0f,
+                        (float)(packed_sample & 255u) / 255.0f
+                    };
+                    const float normal_vector[3] = { transformed_normal.x, transformed_normal.y, transformed_normal.z };
+                    const Vector3 tangent_local(tangent_read[vertex * 4],
+                            tangent_read[vertex * 4 + 1], tangent_read[vertex * 4 + 2]);
+                    const Vector3 tangent_view = model_view.basis.xform(tangent_local);
+                    const float tangent_vector[3] = { tangent_view.x, tangent_view.y, tangent_view.z };
+                    float mapped_normal[3];
+                    xbox360_apply_tangent_space_normal_map(normal_vector, tangent_vector,
+                            tangent_read[vertex * 4 + 3], normal_sample, normal_scale, mapped_normal);
+                    transformed_normal = Vector3(mapped_normal[0], mapped_normal[1], mapped_normal[2]);
+                }
                 cached_view_normals.write[vertex] = transformed_normal;
                 const Color base_color = surface_albedo *
                         (has_colors ? color_read[vertex] : default_color);
