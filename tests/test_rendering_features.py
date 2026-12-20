@@ -36,6 +36,7 @@ class RenderingFeatureTests(unittest.TestCase):
         self.assertIn("active_light", canvas)
         self.assertIn("Xbox360CanvasLightContext light_contexts[16]", renderer)
         self.assertIn("xbox360_canvas_light_mode_from_shader_source", renderer)
+        self.assertIn("base_alpha_ok && !ci->light_masked", renderer)
 
 
 if __name__ == "__main__":
