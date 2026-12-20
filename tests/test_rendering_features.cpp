@@ -646,6 +646,29 @@ int main() {
         assert(xbox360_ssr_weight(0.5f, 1.0f, 1.0f, 0.0f, 0.0f) == 0.0f);
     }
 
+    /* Particle acceleration combines velocity-aligned, radial and tangential
+     * forces with gravity, including safe zero-vector fallbacks. */
+    {
+        const float position[3] = { 0.0f, 2.0f, 0.0f };
+        const float velocity[3] = { 0.0f, 0.0f, 3.0f };
+        const float direction[3] = { 1.0f, 0.0f, 0.0f };
+        const float gravity[3] = { 0.0f, -9.8f, 0.0f };
+        float result[3] = {};
+        xbox360_particle_acceleration(position, velocity, direction, gravity,
+                2.0f, 3.0f, 4.0f, result);
+        assert(fabsf(result[0] - 4.0f) < 1.0e-6f);
+        assert(fabsf(result[1] + 6.8f) < 1.0e-6f);
+        assert(fabsf(result[2] - 3.0f) < 1.0e-6f);
+
+        const float at_origin[3] = { 0.0f, 0.0f, 0.0f };
+        const float stopped[3] = { 0.0f, 0.0f, 0.0f };
+        const float zero_gravity[3] = { 0.0f, 0.0f, 0.0f };
+        xbox360_particle_acceleration(at_origin, stopped, direction, zero_gravity,
+                5.0f, 7.0f, 11.0f, result);
+        assert(fabsf(result[0] - 5.0f) < 1.0e-6f);
+        assert(result[1] == 0.0f && result[2] == 0.0f);
+    }
+
     /* Particle random sequence is deterministic and stays in [0, 1). */
     {
         uint32_t state_a = 1u;
