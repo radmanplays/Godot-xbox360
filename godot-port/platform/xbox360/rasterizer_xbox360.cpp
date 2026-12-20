@@ -602,7 +602,10 @@ void RasterizerCanvasXbox360::canvas_render_items(Item *item, int p_z, const Col
         const bool base_alpha_ok = !(base_item_modulate.a <= 0.001f &&
                 item_blend_mode != XBOX360_CANVAS_BLEND_MUL &&
                 item_blend_mode != XBOX360_CANVAS_BLEND_DISABLED);
-        const bool draw_base = base_alpha_ok &&
+        /* Godot marks items intersecting a CanvasLightMode::MASK light as
+         * light_masked before this callback. GLES3 suppresses only the base
+         * pass for those items; any ordinary light passes remain independent. */
+        const bool draw_base = base_alpha_ok && !ci->light_masked &&
                 item_light_mode != XBOX360_CANVAS_LIGHT_MODE_LIGHT_ONLY;
         const bool can_receive_lights = item_light_mode != XBOX360_CANVAS_LIGHT_MODE_UNSHADED &&
                 (item_blend_mode == XBOX360_CANVAS_BLEND_MIX ||
