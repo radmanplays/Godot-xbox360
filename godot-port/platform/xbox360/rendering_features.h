@@ -1316,6 +1316,62 @@ static inline float xbox360_particles_random01(uint32_t &state) {
             (1.0f / 16777216.0f);
 }
 
+/* Compute Godot-style particle acceleration from the particle's current state.
+ * Radial force points away from the emitter origin; tangential force follows
+ * direction x radial. Linear acceleration follows the current velocity. */
+static inline void xbox360_particle_acceleration(const float position[3],
+        const float velocity[3], const float direction[3], const float gravity[3],
+        float linear_accel, float radial_accel, float tangential_accel,
+        float result[3]) {
+    if (!position || !velocity || !direction || !gravity || !result) return;
+    float radial[3] = { position[0], position[1], position[2] };
+    float radial_length = sqrtf(radial[0] * radial[0] + radial[1] * radial[1] +
+            radial[2] * radial[2]);
+    if (radial_length > 1.0e-6f) {
+        const float inverse = 1.0f / radial_length;
+        radial[0] *= inverse; radial[1] *= inverse; radial[2] *= inverse;
+    } else {
+        radial[0] = radial[1] = radial[2] = 0.0f;
+    }
+
+    float axis[3] = { direction[0], direction[1], direction[2] };
+    float axis_length = sqrtf(axis[0] * axis[0] + axis[1] * axis[1] +
+            axis[2] * axis[2]);
+    if (axis_length > 1.0e-6f) {
+        const float inverse = 1.0f / axis_length;
+        axis[0] *= inverse; axis[1] *= inverse; axis[2] *= inverse;
+    } else {
+        axis[0] = 1.0f; axis[1] = axis[2] = 0.0f;
+    }
+
+    float velocity_direction[3] = { velocity[0], velocity[1], velocity[2] };
+    float velocity_length = sqrtf(velocity_direction[0] * velocity_direction[0] +
+            velocity_direction[1] * velocity_direction[1] +
+            velocity_direction[2] * velocity_direction[2]);
+    if (velocity_length > 1.0e-6f) {
+        const float inverse = 1.0f / velocity_length;
+        velocity_direction[0] *= inverse;
+        velocity_direction[1] *= inverse;
+        velocity_direction[2] *= inverse;
+    } else {
+        velocity_direction[0] = axis[0];
+        velocity_direction[1] = axis[1];
+        velocity_direction[2] = axis[2];
+    }
+
+    const float tangent[3] = {
+        axis[1] * radial[2] - axis[2] * radial[1],
+        axis[2] * radial[0] - axis[0] * radial[2],
+        axis[0] * radial[1] - axis[1] * radial[0]
+    };
+    result[0] = gravity[0] + velocity_direction[0] * linear_accel +
+            radial[0] * radial_accel + tangent[0] * tangential_accel;
+    result[1] = gravity[1] + velocity_direction[1] * linear_accel +
+            radial[1] * radial_accel + tangent[1] * tangential_accel;
+    result[2] = gravity[2] + velocity_direction[2] * linear_accel +
+            radial[2] * radial_accel + tangent[2] * tangential_accel;
+}
+
 /* Back-to-front transparent ordering. Stable for equal depths and independent
  * of input order when depths differ. */
 static inline int xbox360_sort_transparent_back_to_front(float *depths, int *indices, int count) {
