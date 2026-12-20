@@ -1,6 +1,7 @@
 #ifndef GODOT_XBOX360_RENDERING_FEATURES_H
 #define GODOT_XBOX360_RENDERING_FEATURES_H
 #include <math.h>
+#include <stddef.h>
 #include <stdint.h>
 #include "texture_helpers.h"
 
@@ -1731,6 +1732,74 @@ static inline uint64_t xbox360_canvas_batch_key(const void *texture, int blend_m
     key = key * 131u + (uint64_t)(blend_mode & 0xFF);
     key = key * 131u + (uint64_t)flags;
     return key;
+}
+
+
+/* Automatic CPU/GPU renderer selection. The GPU path is selected only when it
+ * is supported, initialized, produces correct output and is measurably faster
+ * than the CPU path by the requested margin. Hysteresis avoids changing the
+ * active backend every frame. */
+enum Xbox360RendererBackend {
+    XBOX360_RENDERER_CPU = 0,
+    XBOX360_RENDERER_GPU = 1
+};
+
+static inline const char *xbox360_renderer_backend_name(int backend) {
+    return backend == XBOX360_RENDERER_GPU ? "gpu" : "cpu";
+}
+
+static inline float xbox360_gpu_speedup_ratio(float cpu_frame_ms, float gpu_frame_ms) {
+    if (!(cpu_frame_ms > 0.0f) || !(gpu_frame_ms > 0.0f) ||
+            cpu_frame_ms != cpu_frame_ms || gpu_frame_ms != gpu_frame_ms)
+        return 0.0f;
+    return cpu_frame_ms / gpu_frame_ms;
+}
+
+static inline int xbox360_select_renderer_backend(int gpu_supported, int gpu_initialized,
+        int gpu_correct_output, float cpu_frame_ms, float gpu_frame_ms,
+        float required_gpu_speedup, float switching_margin_percent,
+        int current_backend) {
+    if (!gpu_supported || !gpu_initialized || !gpu_correct_output)
+        return XBOX360_RENDERER_CPU;
+    if (!(cpu_frame_ms > 0.0f) || !(gpu_frame_ms > 0.0f) ||
+            cpu_frame_ms != cpu_frame_ms || gpu_frame_ms != gpu_frame_ms)
+        return current_backend == XBOX360_RENDERER_GPU ?
+                XBOX360_RENDERER_GPU : XBOX360_RENDERER_CPU;
+    if (required_gpu_speedup < 1.0f || required_gpu_speedup != required_gpu_speedup)
+        required_gpu_speedup = 1.0f;
+    if (switching_margin_percent < 0.0f || switching_margin_percent != switching_margin_percent)
+        switching_margin_percent = 0.0f;
+    if (current_backend == XBOX360_RENDERER_GPU) {
+        const float stay_limit = cpu_frame_ms * (1.0f + switching_margin_percent / 100.0f);
+        return gpu_frame_ms <= stay_limit ? XBOX360_RENDERER_GPU : XBOX360_RENDERER_CPU;
+    }
+    const float gpu_limit = cpu_frame_ms / required_gpu_speedup;
+    return gpu_frame_ms <= gpu_limit ? XBOX360_RENDERER_GPU : XBOX360_RENDERER_CPU;
+}
+
+/* Xenos buffer/texture resource alignment helpers. */
+static inline size_t xbox360_gpu_align_size(size_t size, size_t alignment) {
+    if (alignment == 0) return size;
+    const size_t remainder = size % alignment;
+    return remainder == 0 ? size : size + alignment - remainder;
+}
+
+static inline size_t xbox360_gpu_texture_bytes(int width, int height, int bytes_per_pixel,
+        int mip_levels) {
+    if (width <= 0 || height <= 0 || bytes_per_pixel <= 0 || mip_levels <= 0)
+        return 0;
+    size_t total = 0;
+    int level_width = width;
+    int level_height = height;
+    for (int level = 0; level < mip_levels; ++level) {
+        const size_t level_bytes = (size_t)level_width * (size_t)level_height *
+                (size_t)bytes_per_pixel;
+        if (total > SIZE_MAX - level_bytes) return 0;
+        total += level_bytes;
+        if (level_width > 1) level_width /= 2;
+        if (level_height > 1) level_height /= 2;
+    }
+    return total;
 }
 
 #endif

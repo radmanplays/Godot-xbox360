@@ -879,5 +879,19 @@ int main() {
             xbox360_linear_to_srgb_channel(0.5f)) < 1.0e-6f);
     assert(fabsf(xbox360_linear_light_scale_channel(0.0f, 2.0f) - 0.0f) < 1.0e-6f);
     assert(fabsf(xbox360_linear_light_scale_channel(0.5f, 0.0f) - 0.0f) < 1.0e-6f);
+    /* Renderer selection keeps CPU unless GPU is correct and faster. */
+    {
+        assert(xbox360_select_renderer_backend(0, 1, 1, 10.0f, 5.0f, 1.1f, 5.0f, 0) == XBOX360_RENDERER_CPU);
+        assert(xbox360_select_renderer_backend(1, 0, 1, 10.0f, 5.0f, 1.1f, 5.0f, 0) == XBOX360_RENDERER_CPU);
+        assert(xbox360_select_renderer_backend(1, 1, 0, 10.0f, 5.0f, 1.1f, 5.0f, 0) == XBOX360_RENDERER_CPU);
+        assert(xbox360_select_renderer_backend(1, 1, 1, 10.0f, 9.0f, 1.1f, 5.0f, 0) == XBOX360_RENDERER_GPU);
+        assert(xbox360_select_renderer_backend(1, 1, 1, 10.0f, 9.5f, 1.1f, 5.0f, 0) == XBOX360_RENDERER_CPU);
+        assert(xbox360_select_renderer_backend(1, 1, 1, 10.0f, 10.4f, 1.1f, 5.0f, 1) == XBOX360_RENDERER_GPU);
+        assert(xbox360_select_renderer_backend(1, 1, 1, 10.0f, 10.6f, 1.1f, 5.0f, 1) == XBOX360_RENDERER_CPU);
+        assert(xbox360_gpu_speedup_ratio(10.0f, 5.0f) > 1.99f);
+        assert(xbox360_gpu_align_size(13, 8) == 16);
+        assert(xbox360_gpu_texture_bytes(4, 4, 4, 2) == 80);
+    }
+
     return 0;
 }
