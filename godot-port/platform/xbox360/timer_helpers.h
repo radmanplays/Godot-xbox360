@@ -2,6 +2,9 @@
 #define GODOT_XBOX360_TIMER_HELPERS_H
 
 #include <stdint.h>
+#ifndef __cplusplus
+#include <stdbool.h>
+#endif
 
 /* xsdk documents its GPU clock at 498.75 ticks per microsecond (1995/4).
  * Split the division to avoid overflowing when converting a long-running
