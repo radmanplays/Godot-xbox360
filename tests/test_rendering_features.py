@@ -41,6 +41,10 @@ class RenderingFeatureTests(unittest.TestCase):
         self.assertIn("return &m->interpolator;", renderer)
         self.assertIn("multimesh_set_as_bulk_array_interpolated(rid,", renderer)
         self.assertIn("_interpolation_data.notify_free_multimesh(p_rid)", renderer)
+        self.assertIn("void RasterizerStorageXbox360::multimesh_set_physics_interpolated", renderer)
+        self.assertIn("p_interpolated && !multimesh->interpolator.interpolated", renderer)
+        self.assertIn("multimesh->interpolator._data_prev = multimesh->data", renderer)
+        self.assertIn("if (tf == VS::MULTIMESH_TRANSFORM_2D) m->interpolator.quality = 0;", renderer)
         self.assertIn("base_alpha_ok && !ci->light_masked", renderer)
 
 
