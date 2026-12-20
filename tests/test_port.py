@@ -1774,6 +1774,24 @@ int main(void) {
             ])
             subprocess.check_call([str(binary)])
 
+            # net_sockets.c includes this header as C, not C++. Keep its public
+            # calendar return type valid in both language modes.
+            c_source = Path(temp_dir) / "timer_helpers_c_test.c"
+            c_source.write_text(
+                '#include "timer_helpers.h"\n'
+                'int main(void) {\n'
+                '    Xbox360CalendarTime value = xbox360_unix_seconds_to_calendar(0);\n'
+                '    return (value.year == 1970 && value.month == 1 && value.day == 1) ? 0 : 1;\n'
+                '}\n',
+                encoding="utf-8",
+            )
+            c_binary = Path(temp_dir) / "timer_helpers_c_test"
+            subprocess.check_call([
+                "cc", "-std=c99", "-Wall", "-Wextra", "-Werror",
+                "-I", str(PORT), str(c_source), "-o", str(c_binary),
+            ])
+            subprocess.check_call([str(c_binary)])
+
 
     def test_poll_timeout_remaining_milliseconds(self):
         with tempfile.TemporaryDirectory() as temp_dir:
