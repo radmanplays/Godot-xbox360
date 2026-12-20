@@ -1406,6 +1406,39 @@ void RasterizerStorageXbox360::texture_set_proxy(RID p_proxy, RID p_base) {
     bump_texture_revision(p_proxy);
 }
 
+RID RasterizerStorageXbox360::sky_create() {
+    SkyData *sky = memnew(SkyData);
+    ERR_FAIL_COND_V(!sky, RID());
+    return sky_owner.make_rid(sky);
+}
+
+void RasterizerStorageXbox360::sky_set_texture(RID p_sky, RID p_panorama, int p_radiance_size) {
+    SkyData *sky = sky_owner.getornull(p_sky);
+    ERR_FAIL_NULL(sky);
+    sky->radiance_size = p_radiance_size > 0 ? p_radiance_size : 0;
+    if (!p_panorama.is_valid()) {
+        sky->panorama = RID();
+        return;
+    }
+    Ref<Image> image = texture_get_data(p_panorama, 0);
+    if (image.is_null() || image->empty()) {
+        sky->panorama = RID();
+        ERR_PRINT("Xbox 360 sky panorama texture has no CPU image data.");
+        return;
+    }
+    sky->panorama = p_panorama;
+}
+
+RID RasterizerStorageXbox360::sky_get_panorama(RID p_sky) const {
+    const SkyData *sky = sky_owner.getornull(p_sky);
+    return sky ? sky->panorama : RID();
+}
+
+int RasterizerStorageXbox360::sky_get_radiance_size(RID p_sky) const {
+    const SkyData *sky = sky_owner.getornull(p_sky);
+    return sky ? sky->radiance_size : 0;
+}
+
 RID RasterizerStorageXbox360::shader_create() {
     ShaderData *shader = memnew(ShaderData);
     ERR_FAIL_COND_V(!shader, RID());
@@ -1804,6 +1837,12 @@ bool RasterizerStorageXbox360::free(RID p_rid) {
         memdelete(light);
         return true;
     }
+    if (sky_owner.owns(p_rid)) {
+        SkyData *sky = sky_owner.get(p_rid);
+        sky_owner.free(p_rid);
+        memdelete(sky);
+        return true;
+    }
     for (int i = texture_revisions.size() - 1; i >= 0; --i) {
         if (texture_revisions[i].texture == p_rid) texture_revisions.remove(i);
     }
@@ -2128,6 +2167,7 @@ RasterizerSceneXbox360::RasterizerSceneXbox360(RasterizerStorageXbox360 *p_stora
     unsupported_tangent_logged = false;
     unsupported_skinning_logged = false;
     unsupported_scene_instances_logged = 0;
+    transparent_target = false;
 }
 
 RID RasterizerSceneXbox360::light_instance_create(RID p_light) {
@@ -2230,6 +2270,61 @@ RasterizerSceneXbox360::TextureCacheEntry *RasterizerSceneXbox360::get_texture_c
     return &texture_cache.write[texture_cache.size() - 1];
 }
 
+bool RasterizerSceneXbox360::render_sky_background(const EnvironmentData *environment, RID p_sky,
+        const Transform &p_cam_transform, const CameraMatrix &p_cam_projection) {
+    if (!environment || !storage || !pixels || width <= 0 || height <= 0) return false;
+    const RID panorama = storage->sky_get_panorama(p_sky);
+    if (!panorama.is_valid()) return false;
+    TextureCacheEntry *entry = get_texture_cache(panorama);
+    if (!entry) return false;
+
+    Xbox360TextureSamplingView<TextureCacheEntry> view(*entry);
+    /* sky_set_texture forces linear, repeat and LOD 0 sampling in GLES3. */
+    view.sampling.repeat = true;
+    view.sampling.mirrored_repeat = false;
+    view.sampling.filter = true;
+    view.sampling.mipmaps = false;
+    view.sampling.trilinear = false;
+    view.sampling.anisotropy = 1;
+    view.sampling.lod_bias = 0.0f;
+
+    CameraMatrix sky_projection = p_cam_projection;
+    if (environment->sky_custom_fov != 0.0f) {
+        sky_projection.set_perspective(environment->sky_custom_fov, p_cam_projection.get_aspect(),
+                p_cam_projection.get_z_near(), p_cam_projection.get_z_far());
+    }
+    const CameraMatrix inverse_projection = sky_projection.inverse();
+    float inverse_matrix[4][4];
+    for (int row = 0; row < 4; ++row)
+        for (int column = 0; column < 4; ++column)
+            inverse_matrix[row][column] = (float)inverse_projection.matrix[row][column];
+    const Basis orientation_inverse = environment->sky_orientation.inverse();
+    float orientation_matrix[3][3];
+    for (int row = 0; row < 3; ++row)
+        for (int column = 0; column < 3; ++column)
+            orientation_matrix[row][column] = orientation_inverse.elements[row][column];
+
+    const float energy = MAX(0.0f, environment->background_energy);
+    for (int y = 0; y < height; ++y) {
+        const float ndc_y = 1.0f - ((float)y + 0.5f) / (float)height * 2.0f;
+        for (int x = 0; x < width; ++x) {
+            const float ndc_x = ((float)x + 0.5f) / (float)width * 2.0f - 1.0f;
+            float camera_dir[3];
+            xbox360_sky_ray_from_inverse_projection(inverse_matrix, ndc_x, ndc_y, camera_dir);
+            Vector3 world_dir = p_cam_transform.basis.xform(
+                    Vector3(camera_dir[0], camera_dir[1], camera_dir[2]));
+            if (world_dir.length_squared() > 1.0e-12f) world_dir.normalize();
+            const float world_dir_values[3] = { world_dir.x, world_dir.y, world_dir.z };
+            float u = 0.0f, v = 0.5f;
+            xbox360_sky_panorama_uv(world_dir_values, orientation_matrix, u, v);
+            const uint32_t sampled = xbox360_sample_texture_rgba8(view.sampling, u, v, 0.0f);
+            pixels[(size_t)y * (size_t)width + (size_t)x] =
+                    xbox360_sky_apply_energy(sampled, energy);
+        }
+    }
+    return true;
+}
+
 void RasterizerSceneXbox360::prune_texture_cache() {
     const uint64_t cache_budget = 16u * 1024u * 1024u;
     for (int i = texture_cache.size() - 1; i >= 0; --i) {
@@ -2267,26 +2362,18 @@ void RasterizerSceneXbox360::report_unsupported_scene_instance(uint32_t p_flag, 
 }
 
 void RasterizerSceneXbox360::environment_set_sky(RID p_env, RID p_sky) {
-    (void)p_env;
-    if (p_sky.is_valid() && !unsupported_sky_logged) {
-        unsupported_sky_logged = true;
-        xsdk_log_write("godot 3D: sky environment rendering is unsupported");
-    }
+    EnvironmentData *environment = environment_owner.getornull(p_env);
+    if (environment) environment->sky = p_sky;
 }
 
 void RasterizerSceneXbox360::environment_set_sky_custom_fov(RID p_env, float p_scale) {
-    (void)p_env;
-    /* Environment::bg_sky_custom_fov defaults to zero in the pinned source. */
-    if (p_scale != 0.0f)
-        report_unsupported_environment_effect(UNSUPPORTED_ENV_SKY_FOV, "custom sky field of view");
+    EnvironmentData *environment = environment_owner.getornull(p_env);
+    if (environment) environment->sky_custom_fov = p_scale;
 }
 
 void RasterizerSceneXbox360::environment_set_sky_orientation(RID p_env, const Basis &p_orientation) {
-    (void)p_env;
-    /* Environment initializes this to Basis() (identity); only non-default
-     * orientation changes require sky rendering, which this CPU renderer lacks. */
-    if (!p_orientation.is_equal_approx(Basis()))
-        report_unsupported_environment_effect(UNSUPPORTED_ENV_SKY_ORIENTATION, "sky orientation");
+    EnvironmentData *environment = environment_owner.getornull(p_env);
+    if (environment) environment->sky_orientation = p_orientation;
 }
 
 void RasterizerSceneXbox360::environment_set_canvas_max_layer(RID p_env, int p_max_layer) {
@@ -2470,7 +2557,7 @@ void RasterizerSceneXbox360::environment_set_ambient_light(RID p_env, const Colo
     ERR_FAIL_NULL(environment);
     environment->ambient_color = p_color;
     environment->ambient_energy = MAX(0.0f, p_energy);
-    (void)p_sky_contribution; /* No sky contribution exists without sky rendering. */
+    (void)p_sky_contribution; /* Sky radiance/irradiance ambient contribution is not generated. */
 }
 
 void RasterizerSceneXbox360::set_debug_draw_mode(VS::ViewportDebugDraw p_debug_draw) {
@@ -3083,17 +3170,25 @@ void RasterizerSceneXbox360::render_scene(const Transform &p_cam_transform,
     EnvironmentData *environment = environment_owner.getornull(p_environment);
     if (environment) {
         ambient = environment->ambient_color * environment->ambient_energy;
-        if ((environment->background == VS::ENV_BG_SKY ||
-                environment->background == VS::ENV_BG_COLOR_SKY) && !unsupported_sky_logged) {
-            unsupported_sky_logged = true;
-            xsdk_log_write("godot 3D: sky environment rendering is unsupported");
-        }
         if (environment->background == VS::ENV_BG_CAMERA_FEED) {
             report_unsupported_environment_effect(UNSUPPORTED_ENV_CAMERA_FEED, "camera-feed backgrounds");
         } else if (environment->background == VS::ENV_BG_KEEP) {
             report_unsupported_environment_effect(UNSUPPORTED_ENV_KEEP_BACKGROUND, "keep-previous-frame backgrounds");
         }
-        if (environment->background == VS::ENV_BG_COLOR ||
+        if (environment->background == VS::ENV_BG_SKY) {
+            /* Pinned GLES3 skips sky rendering for transparent targets. */
+            if (!transparent_target) {
+                if (!render_sky_background(environment, environment->sky,
+                        p_cam_transform, p_cam_projection)) {
+                    if (!unsupported_sky_logged) {
+                        unsupported_sky_logged = true;
+                        xsdk_log_write("godot 3D: sky background has no usable panorama texture; using black");
+                    }
+                    const size_t count = (size_t)width * (size_t)height;
+                    for (size_t i = 0; i < count; ++i) pixels[i] = 0xFF000000u;
+                }
+            }
+        } else if (environment->background == VS::ENV_BG_COLOR ||
                 environment->background == VS::ENV_BG_COLOR_SKY) {
             const Color bg(environment->background_color.r * environment->background_energy,
                     environment->background_color.g * environment->background_energy,
@@ -3640,6 +3735,7 @@ void RasterizerXbox360::configure_current_render_target() {
     }
     canvas_xbox360.set_transparent_target(transparent_target);
     canvas_xbox360.configure(current_framebuffer, (int)current_width, (int)current_height);
+    scene_xbox360.set_transparent_target(transparent_target);
     scene_xbox360.configure(current_framebuffer, current_depthbuffer,
             (int)current_width, (int)current_height);
 }

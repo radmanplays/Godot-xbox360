@@ -37,6 +37,11 @@ class RasterizerStorageXbox360 : public RasterizerStorageDummy {
         }
     };
 
+    struct SkyData : public RID_Data {
+        RID panorama;
+        int radiance_size;
+        SkyData() : radiance_size(256) {}
+    };
     struct ShaderData : public RID_Data {
         String code;
     };
@@ -122,6 +127,7 @@ class RasterizerStorageXbox360 : public RasterizerStorageDummy {
     };
     mutable uint32_t unsupported_render_target_effects_logged = 0;
     mutable RID_Owner<LightData> light_owner;
+    mutable RID_Owner<SkyData> sky_owner;
     mutable RID_Owner<ShaderData> shader_owner;
     mutable RID_Owner<MaterialData> material_owner;
     mutable RID_Owner<RenderTargetData> render_target_owner;
@@ -130,6 +136,11 @@ class RasterizerStorageXbox360 : public RasterizerStorageDummy {
     Vector<MeshCustomAabb> custom_aabbs;
 
 public:
+    virtual RID sky_create();
+    virtual void sky_set_texture(RID p_sky, RID p_panorama, int p_radiance_size);
+    RID sky_get_panorama(RID p_sky) const;
+    int sky_get_radiance_size(RID p_sky) const;
+    bool owns_sky(RID p_sky) const { return sky_owner.owns(p_sky); }
     virtual RID shader_create();
     virtual void shader_set_code(RID p_shader, const String &p_code);
     virtual String shader_get_code(RID p_shader) const;
@@ -256,6 +267,9 @@ public:
 class RasterizerSceneXbox360 : public RasterizerSceneDummy {
     struct EnvironmentData : public RID_Data {
         VS::EnvironmentBG background;
+        RID sky;
+        float sky_custom_fov;
+        Basis sky_orientation;
         Color background_color;
         Color ambient_color;
         float background_energy;
@@ -308,6 +322,7 @@ class RasterizerSceneXbox360 : public RasterizerSceneDummy {
         int ssao_blur;
         float ssao_bilateral_sharpness;
         EnvironmentData() : background(VS::ENV_BG_CLEAR_COLOR),
+                sky_custom_fov(0.0f), sky_orientation(),
                 background_color(0, 0, 0, 1), ambient_color(0.2f, 0.2f, 0.2f, 1),
                 background_energy(1.0f), ambient_energy(1.0f), canvas_max_layer(0),
                 fog_enabled(false), fog_depth_enabled(true), fog_color(0.5f, 0.5f, 0.5f, 1.0f),
@@ -415,6 +430,7 @@ private:
     bool unsupported_tangent_logged;
     bool unsupported_skinning_logged;
     uint32_t unsupported_scene_instances_logged;
+    bool transparent_target;
 
     enum UnsupportedEnvironmentEffect {
         UNSUPPORTED_ENV_FOG = 1u << 0,
@@ -441,6 +457,8 @@ private:
     void prune_texture_cache();
     static uint32_t pack_color(const Color &color);
     TextureCacheEntry *get_texture_cache(RID p_texture);
+    bool render_sky_background(const EnvironmentData *environment, RID p_sky,
+            const Transform &p_cam_transform, const CameraMatrix &p_cam_projection);
     void render_mesh_instance(InstanceBase *instance, RID mesh,
             const Transform &object_transform, const Color &instance_color,
             const Transform &view_transform, const CameraMatrix &projection,
@@ -452,6 +470,7 @@ private:
 public:
     void configure(uint32_t *p_pixels, float *p_depth, int p_width, int p_height);
     void clear_depth();
+    void set_transparent_target(bool p_transparent) { transparent_target = p_transparent; }
 
     virtual RID environment_create();
     virtual RID light_instance_create(RID p_light);

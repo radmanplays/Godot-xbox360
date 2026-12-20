@@ -373,6 +373,78 @@ static inline void xbox360_sky_gradient(float vertical, const float top[3],
     }
 }
 
+/* Unproject an NDC far-plane point through an inverse camera projection.
+ * The matrix follows Godot CameraMatrix layout: inverse[input][output].
+ * The goal is a normalized view-space ray direction (camera looks along -Z). */
+static inline void xbox360_sky_ray_from_inverse_projection(const float inverse[4][4],
+        float ndc_x, float ndc_y, float out[3]) {
+    const float cx = ndc_x;
+    const float cy = ndc_y;
+    const float cz = 1.0f;
+    const float cw = 1.0f;
+    float x = inverse[0][0] * cx + inverse[1][0] * cy + inverse[2][0] * cz + inverse[3][0] * cw;
+    float y = inverse[0][1] * cx + inverse[1][1] * cy + inverse[2][1] * cz + inverse[3][1] * cw;
+    float z = inverse[0][2] * cx + inverse[1][2] * cy + inverse[2][2] * cz + inverse[3][2] * cw;
+    const float w = inverse[0][3] * cx + inverse[1][3] * cy + inverse[2][3] * cz + inverse[3][3] * cw;
+    if (w != 0.0f && w == w) {
+        x /= w;
+        y /= w;
+        z /= w;
+    }
+    double length = sqrt((double)x * x + (double)y * y + (double)z * z);
+    if (!(length > 1.0e-12) || length != length) {
+        out[0] = 0.0f;
+        out[1] = 0.0f;
+        out[2] = -1.0f;
+        return;
+    }
+    out[0] = (float)(x / length);
+    out[1] = (float)(y / length);
+    out[2] = (float)(z / length);
+}
+
+/* Godot 3.5.3 GLES3 panorama mapping. orientation_inverse transforms the
+ * world direction into sky space; the final Z flip and atan2/acos mapping
+ * match copy.glsl's texturePanorama path. */
+static inline void xbox360_sky_panorama_uv(const float world_dir[3],
+        const float orientation_inverse[3][3], float &u, float &v) {
+    float x = orientation_inverse[0][0] * world_dir[0] +
+            orientation_inverse[0][1] * world_dir[1] +
+            orientation_inverse[0][2] * world_dir[2];
+    float y = orientation_inverse[1][0] * world_dir[0] +
+            orientation_inverse[1][1] * world_dir[1] +
+            orientation_inverse[1][2] * world_dir[2];
+    float z = orientation_inverse[2][0] * world_dir[0] +
+            orientation_inverse[2][1] * world_dir[1] +
+            orientation_inverse[2][2] * world_dir[2];
+    const double length = sqrt((double)x * x + (double)y * y + (double)z * z);
+    if (length > 1.0e-12 && length == length) {
+        x = (float)(x / length);
+        y = (float)(y / length);
+        z = (float)(z / length);
+    } else {
+        x = 0.0f;
+        y = 0.0f;
+        z = -1.0f;
+    }
+    /* GLES3 shader flips Z after sky_transform before sampling the panorama. */
+    z = -z;
+    double phi = atan2((double)x, (double)z);
+    if (phi < 0.0) phi += 6.28318530717958647692;
+    u = (float)(phi / 6.28318530717958647692);
+    v = (float)(acos((double)xbox360_clampf(y, -1.0f, 1.0f)) / 3.14159265358979323846);
+}
+
+/* Apply environment background energy to a sampled sky colour. Sky alpha is
+ * kept opaque for the background pass. */
+static inline uint32_t xbox360_sky_apply_energy(uint32_t sampled_argb, float energy) {
+    if (energy != energy || energy < 0.0f) energy = 0.0f;
+    const uint32_t r = xbox360_float_to_u8(((sampled_argb >> 16) & 255u) / 255.0f * energy);
+    const uint32_t g = xbox360_float_to_u8(((sampled_argb >> 8) & 255u) / 255.0f * energy);
+    const uint32_t b = xbox360_float_to_u8((sampled_argb & 255u) / 255.0f * energy);
+    return 0xFF000000u | (r << 16) | (g << 8) | b;
+}
+
 /* Environment depth fog factor matching Godot's linear depth fog range. */
 static inline float xbox360_fog_factor_depth(float depth, float begin, float end, float curve) {
     if (depth <= begin || end <= begin || depth != depth) return 0.0f;

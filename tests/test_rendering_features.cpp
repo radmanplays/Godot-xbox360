@@ -141,6 +141,56 @@ int main() {
     xbox360_apply_fog(scene_color, fog_color, 1.0f, fogged);
     assert(fabsf(fogged[0] - 0.2f) < 1.0e-6f);
 
+    /* Sky panorama unprojection and equirectangular UV mapping mirror the
+     * pinned GLES3 copy shader, including the final Z flip and orientation. */
+    const float identity[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+    float sky_u = -1.0f, sky_v = -1.0f;
+    const float forward[3] = {0, 0, -1};
+    xbox360_sky_panorama_uv(forward, identity, sky_u, sky_v);
+    assert(fabsf(sky_u - 0.0f) < 1.0e-6f);
+    assert(fabsf(sky_v - 0.5f) < 1.0e-6f);
+    const float up[3] = {0, 1, 0};
+    xbox360_sky_panorama_uv(up, identity, sky_u, sky_v);
+    assert(fabsf(sky_v) < 1.0e-6f);
+    const float down[3] = {0, -1, 0};
+    xbox360_sky_panorama_uv(down, identity, sky_u, sky_v);
+    assert(fabsf(sky_v - 1.0f) < 1.0e-6f);
+    const float right[3] = {1, 0, 0};
+    xbox360_sky_panorama_uv(right, identity, sky_u, sky_v);
+    assert(fabsf(sky_u - 0.25f) < 1.0e-6f);
+    const float left[3] = {-1, 0, 0};
+    xbox360_sky_panorama_uv(left, identity, sky_u, sky_v);
+    assert(fabsf(sky_u - 0.75f) < 1.0e-6f);
+    const float yaw90[3][3] = {{0, 0, -1}, {0, 1, 0}, {1, 0, 0}};
+    xbox360_sky_panorama_uv(forward, yaw90, sky_u, sky_v);
+    assert(fabsf(sky_u - 0.25f) < 1.0e-6f);
+    assert(fabsf(sky_v - 0.5f) < 1.0e-6f);
+
+    const float inverse_projection[4][4] = {
+        {1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 0, 0}, {0, 0, -1, 1}
+    };
+    float ray[3];
+    xbox360_sky_ray_from_inverse_projection(inverse_projection, 1.0f, 1.0f, ray);
+    const float inverse_sqrt3 = 0.577350269f;
+    assert(fabsf(ray[0] - inverse_sqrt3) < 1.0e-5f);
+    assert(fabsf(ray[1] - inverse_sqrt3) < 1.0e-5f);
+    assert(fabsf(ray[2] + inverse_sqrt3) < 1.0e-5f);
+    xbox360_sky_ray_from_inverse_projection(inverse_projection, 0.0f, 0.0f, ray);
+    assert(fabsf(ray[0]) < 1.0e-6f);
+    assert(fabsf(ray[1]) < 1.0e-6f);
+    assert(fabsf(ray[2] + 1.0f) < 1.0e-6f);
+    const float inverse_aspect2[4][4] = {
+        {2, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 0, 0}, {0, 0, -1, 1}
+    };
+    xbox360_sky_ray_from_inverse_projection(inverse_aspect2, 1.0f, 0.0f, ray);
+    assert(fabsf(ray[0] / ray[2] + 2.0f) < 1.0e-5f);
+
+    assert(xbox360_sky_apply_energy(0xFFFFFFFFu, 1.0f) == 0xFFFFFFFFu);
+    assert(xbox360_sky_apply_energy(0xFFFFFFFFu, 0.5f) == 0xFF808080u);
+    assert(xbox360_sky_apply_energy(0xFFFFFFFFu, 2.0f) == 0xFFFFFFFFu);
+    assert(xbox360_sky_apply_energy(0xFFFFFFFFu, 0.0f) == 0xFF000000u);
+    assert(xbox360_sky_apply_energy(0x40010203u, 1.0f) == 0xFF010203u);
+
     /* Godot 3.5.3 GLES3 tonemapping: linear leaves the exposed HDR value,
      * while Reinhard, filmic, ACES and ACES-fitted clamp to [0, 1]. */
     assert(fabsf(xbox360_tonemap_channel(0.5f, XBOX360_TONE_LINEAR, 1.0f, 1.0f) - 0.5f) < 1.0e-6f);
