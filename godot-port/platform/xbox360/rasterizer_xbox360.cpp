@@ -2035,6 +2035,10 @@ void RasterizerStorageXbox360::particles_simulate(ParticlesData *particles, floa
     const int emission_shape = get_int("emission_shape", 0);
     const float sphere_radius = MAX(0.0f, get_real("emission_sphere_radius", 1.0f));
     const Vector3 box_extents = get_vector3("emission_box_extents", Vector3(1, 1, 1));
+    const float ring_inner_radius = MAX(0.0f, get_real("emission_ring_inner_radius", 0.0f));
+    const float ring_radius = MAX(0.0f, get_real("emission_ring_radius", 1.0f));
+    const float ring_height = MAX(0.0f, get_real("emission_ring_height", 1.0f));
+    const Vector3 ring_axis = get_vector3("emission_ring_axis", Vector3(0, 1, 0));
 
     const auto spawn_particle = [&](ParticlesData::Particle &p) {
         p.age = 0.0f;
@@ -2055,6 +2059,14 @@ void RasterizerStorageXbox360::particles_simulate(ParticlesData *particles, floa
                     (xbox360_particles_random01(particles->random_state) * 2.0f - 1.0f) * box_extents.x,
                     (xbox360_particles_random01(particles->random_state) * 2.0f - 1.0f) * box_extents.y,
                     (xbox360_particles_random01(particles->random_state) * 2.0f - 1.0f) * box_extents.z);
+        } else if (emission_shape == 5) {
+            const float axis[3] = { ring_axis.x, ring_axis.y, ring_axis.z };
+            float ring_position[3] = { 0.0f, 0.0f, 0.0f };
+            xbox360_particle_ring_position(axis, ring_inner_radius, ring_radius, ring_height,
+                    xbox360_particles_random01(particles->random_state),
+                    xbox360_particles_random01(particles->random_state),
+                    xbox360_particles_random01(particles->random_state), ring_position);
+            emission_position = Vector3(ring_position[0], ring_position[1], ring_position[2]);
         }
         p.position = emission_position;
         Vector3 direction = base_direction.length_squared() > 1.0e-8f ?
