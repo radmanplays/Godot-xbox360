@@ -665,6 +665,29 @@ int main() {
         assert(xbox360_particle_initial_phase(0, 4, 0.0f, 1.0f, 1.0f) == 0.0f);
     }
 
+    /* Ring/cylinder emission keeps the inner/outer radial bounds, axis and
+     * axial height while sampling radius uniformly by area. */
+    {
+        const float axis[3] = { 0.0f, 1.0f, 0.0f };
+        float point[3] = {};
+        xbox360_particle_ring_position(axis, 1.0f, 3.0f, 2.0f,
+                0.0f, 0.0f, 0.5f, point);
+        const float radius = sqrtf(point[0] * point[0] + point[2] * point[2]);
+        assert(fabsf(radius - 1.0f) < 1.0e-6f);
+        assert(fabsf(point[1]) < 1.0e-6f);
+        xbox360_particle_ring_position(axis, 1.0f, 3.0f, 2.0f,
+                1.0f, 0.25f, 1.0f, point);
+        const float outer_radius = sqrtf(point[0] * point[0] + point[2] * point[2]);
+        assert(fabsf(outer_radius - 3.0f) < 1.0e-6f);
+        assert(fabsf(point[1] - 1.0f) < 1.0e-6f);
+        const float zero_axis[3] = { 0.0f, 0.0f, 0.0f };
+        xbox360_particle_ring_position(zero_axis, 3.0f, 1.0f, 0.0f,
+                0.5f, 0.5f, 0.5f, point);
+        const float swapped_radius = sqrtf(point[0] * point[0] +
+                point[1] * point[1] + point[2] * point[2]);
+        assert(swapped_radius >= 1.0f && swapped_radius <= 3.0f);
+    }
+
     /* Particle acceleration combines velocity-aligned, radial and tangential
      * forces with gravity, including safe zero-vector fallbacks. */
     {
