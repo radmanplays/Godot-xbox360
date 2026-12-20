@@ -250,6 +250,37 @@ int main() {
             false, true, false, -1.0f, &bw_sampling));
     assert(sampler3d_pixels[3 * 8 + 2] == 0xFFBCBCBCu);
 
+
+    /* Godot tangent-space normal map frame: neutral maps preserve the
+     * surface normal; red maps point toward the tangent; green follows the
+     * handed bitangent and strength blends back toward the geometric normal. */
+    {
+        const float normal[3] = { 0.0f, 0.0f, 1.0f };
+        const float tangent[3] = { 1.0f, 0.0f, 0.0f };
+        const float neutral[3] = { 0.5f, 0.5f, 1.0f };
+        const float tangent_map[3] = { 1.0f, 0.5f, 1.0f };
+        const float bitangent_map[3] = { 0.5f, 1.0f, 1.0f };
+        float mapped[3];
+        xbox360_apply_tangent_space_normal_map(normal, tangent, 1.0f, neutral, 1.0f, mapped);
+        assert(fabsf(mapped[0]) < 0.0001f && fabsf(mapped[1]) < 0.0001f && mapped[2] > 0.999f);
+        xbox360_apply_tangent_space_normal_map(normal, tangent, 1.0f, tangent_map, 1.0f, mapped);
+        assert(mapped[0] > 0.999f && fabsf(mapped[2]) < 0.0001f);
+        xbox360_apply_tangent_space_normal_map(normal, tangent, 1.0f, bitangent_map, 1.0f, mapped);
+        assert(mapped[1] > 0.999f && fabsf(mapped[2]) < 0.0001f);
+        xbox360_apply_tangent_space_normal_map(normal, tangent, -1.0f, bitangent_map, 1.0f, mapped);
+        assert(mapped[1] < -0.999f && fabsf(mapped[2]) < 0.0001f);
+        xbox360_apply_tangent_space_normal_map(normal, tangent, 1.0f, tangent_map, 0.5f, mapped);
+        assert(mapped[0] > 0.70f && mapped[2] > 0.70f);
+        const float skewed_tangent[3] = { 1.0f, 0.0f, 2.0f };
+        xbox360_apply_tangent_space_normal_map(normal, skewed_tangent, 1.0f,
+                neutral, 1.0f, mapped);
+        assert(fabsf(mapped[0]) < 0.0001f && fabsf(mapped[1]) < 0.0001f && mapped[2] > 0.999f);
+        const float invalid_tangent[3] = { 0.0f, 0.0f, 1.0f };
+        xbox360_apply_tangent_space_normal_map(normal, invalid_tangent, 1.0f,
+                tangent_map, 1.0f, mapped);
+        assert(fabsf(mapped[0]) < 0.0001f && fabsf(mapped[1]) < 0.0001f && mapped[2] > 0.999f);
+    }
+
     /* Deterministic 2D reference image: a colored quad, alpha-scissor-free
      * 3D scene and canvas operations produce stable FNV-1a digests. */
     uint32_t canvas_pixels[8 * 8];
