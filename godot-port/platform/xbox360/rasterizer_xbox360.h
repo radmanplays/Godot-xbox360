@@ -182,6 +182,7 @@ public:
     virtual RID material_create();
     virtual void material_set_shader(RID p_material, RID p_shader);
     virtual RID material_get_shader(RID p_material) const;
+    RID material_get_next_pass(RID p_material) const;
     int material_get_cull_mode(RID p_material) const;
     int material_get_canvas_blend_mode(RID p_material) const;
     int material_get_canvas_light_mode(RID p_material) const;
@@ -273,6 +274,39 @@ class RasterizerSceneXbox360 : public RasterizerSceneDummy {
         float adjustment_brightness;
         float adjustment_contrast;
         float adjustment_saturation;
+        bool glow_enabled;
+        int glow_level_flags;
+        float glow_intensity;
+        float glow_strength;
+        float glow_bloom_threshold;
+        int glow_blend_mode;
+        float glow_hdr_bleed_threshold;
+        float glow_hdr_bleed_scale;
+        float glow_hdr_luminance_cap;
+        bool glow_bicubic_upscale;
+        bool glow_high_quality;
+        bool dof_near_enabled;
+        float dof_near_distance;
+        float dof_near_transition;
+        float dof_near_amount;
+        int dof_near_quality;
+        bool dof_far_enabled;
+        float dof_far_distance;
+        float dof_far_transition;
+        float dof_far_amount;
+        int dof_far_quality;
+        bool ssao_enabled;
+        float ssao_radius;
+        float ssao_intensity;
+        float ssao_radius2;
+        float ssao_intensity2;
+        float ssao_bias;
+        float ssao_light_affect;
+        float ssao_ao_channel_affect;
+        Color ssao_color;
+        int ssao_quality;
+        int ssao_blur;
+        float ssao_bilateral_sharpness;
         EnvironmentData() : background(VS::ENV_BG_CLEAR_COLOR),
                 background_color(0, 0, 0, 1), ambient_color(0.2f, 0.2f, 0.2f, 1),
                 background_energy(1.0f), ambient_energy(1.0f), canvas_max_layer(0),
@@ -280,7 +314,21 @@ class RasterizerSceneXbox360 : public RasterizerSceneDummy {
                 fog_depth_begin(10.0f), fog_depth_end(100.0f), fog_depth_curve(0.0f),
                 tonemap_mode(0), tonemap_exposure(1.0f), tonemap_white(1.0f),
                 adjustment_enabled(false), adjustment_brightness(1.0f),
-                adjustment_contrast(1.0f), adjustment_saturation(1.0f) {}
+                adjustment_contrast(1.0f), adjustment_saturation(1.0f),
+                glow_enabled(false), glow_level_flags(0), glow_intensity(0.8f),
+                glow_strength(1.0f), glow_bloom_threshold(1.0f), glow_blend_mode(0),
+                glow_hdr_bleed_threshold(1.0f), glow_hdr_bleed_scale(2.0f),
+                glow_hdr_luminance_cap(12.0f), glow_bicubic_upscale(false),
+                glow_high_quality(false),
+                dof_near_enabled(false), dof_near_distance(10.0f), dof_near_transition(5.0f),
+                dof_near_amount(0.1f), dof_near_quality(1),
+                dof_far_enabled(false), dof_far_distance(100.0f), dof_far_transition(50.0f),
+                dof_far_amount(0.1f), dof_far_quality(1),
+                ssao_enabled(false), ssao_radius(1.0f), ssao_intensity(2.0f),
+                ssao_radius2(0.5f), ssao_intensity2(2.0f), ssao_bias(0.01f),
+                ssao_light_affect(0.0f), ssao_ao_channel_affect(0.0f),
+                ssao_color(0.0f, 0.0f, 0.0f, 1.0f), ssao_quality(1), ssao_blur(1),
+                ssao_bilateral_sharpness(0.98f) {}
     };
 
     struct LightInstanceData : public RID_Data {
@@ -394,7 +442,8 @@ private:
             const Transform &object_transform, const Color &instance_color,
             const Transform &view_transform, const CameraMatrix &projection,
             bool perspective_correct, const Color &ambient,
-            const Vector<RenderLight> &lights);
+            const Vector<RenderLight> &lights, RID forced_material = RID(),
+            int forced_surface = -1, int material_pass = 0);
 
 public:
     void configure(uint32_t *p_pixels, float *p_depth, int p_width, int p_height);

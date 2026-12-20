@@ -366,6 +366,50 @@ public:
         dest = (out_alpha << 24) | (r << 16) | (g << 8) | b;
     }
 
+    /* Coverage-aware pixel write for antialiased primitives. Partial coverage
+     * scales source alpha for mix/add/sub/premultiplied/light passes, blends
+     * multiply over the destination, and thresholds disabled blending. */
+    void put_pixel_coverage(int x, int y, uint32_t source, float coverage) {
+        if (!(coverage > 0.0f) || coverage != coverage) return;
+        if (coverage >= 1.0f) {
+            put_pixel(x, y, source);
+            return;
+        }
+        if (!valid_clip() || x < clip_left || y < clip_top ||
+                x >= clip_right || y >= clip_bottom) return;
+        if (active_light) {
+            const uint32_t alpha = (uint32_t)((float)(source >> 24) * coverage + 0.5f);
+            put_pixel(x, y, (source & 0x00FFFFFFu) | (alpha << 24));
+            return;
+        }
+        Xbox360CanvasBlendMode active_blend = blend_mode;
+        if (active_blend == XBOX360_CANVAS_BLEND_DISABLED && !transparent_target) {
+            active_blend = XBOX360_CANVAS_BLEND_MIX;
+        }
+        if (active_blend == XBOX360_CANVAS_BLEND_DISABLED) {
+            if (coverage >= 0.5f) put_pixel(x, y, source);
+            return;
+        }
+        if (active_blend == XBOX360_CANVAS_BLEND_MUL) {
+            const uint32_t &destination = pixels[(size_t)y * (size_t)width + (size_t)x];
+            const uint32_t dest_a = destination >> 24;
+            const uint32_t source_a = source >> 24;
+            const uint32_t out_a = transparent_target ?
+                    (source_a * dest_a + 127u) / 255u : dest_a;
+            uint32_t full = out_a << 24;
+            for (int shift = 0; shift <= 16; shift += 8) {
+                const uint32_t sr = (source >> shift) & 255u;
+                const uint32_t dr = (destination >> shift) & 255u;
+                full |= ((sr * dr + 127u) / 255u) << shift;
+            }
+            pixels[(size_t)y * (size_t)width + (size_t)x] =
+                    xbox360_lerp_argb(destination, full, coverage);
+            return;
+        }
+        const uint32_t alpha = (uint32_t)((float)(source >> 24) * coverage + 0.5f);
+        put_pixel(x, y, (source & 0x00FFFFFFu) | (alpha << 24));
+    }
+
     void fill_rect(int x, int y, int w, int h, uint32_t color) {
         if (!valid_clip() || w == 0 || h == 0) return;
         int64_t left = x;
@@ -431,6 +475,53 @@ public:
             for (int yy = y_begin; yy <= y_end; ++yy)
                 for (int xx = x_begin; xx <= x_end; ++xx) put_pixel(xx, yy, color);
         }
+    }
+
+    void draw_antialiased_gradient_line(float x0, float y0, float x1, float y1,
+            float line_width, uint32_t color_start, uint32_t color_end) {
+        if (!valid_clip() || !finite_float(x0) || !finite_float(y0) ||
+                !finite_float(x1) || !finite_float(y1) || !finite_float(line_width) ||
+                !(line_width > 0.0f)) return;
+        const double extent = (double)line_width * 0.5 + 1.0;
+        const double min_x = fmin((double)x0, (double)x1) - extent;
+        const double max_x = fmax((double)x0, (double)x1) + extent;
+        const double min_y = fmin((double)y0, (double)y1) - extent;
+        const double max_y = fmax((double)y0, (double)y1) + extent;
+        if (max_x < (double)clip_left || min_x >= (double)clip_right ||
+                max_y < (double)clip_top || min_y >= (double)clip_bottom) return;
+        const double clipped_min_x = fmax(min_x, (double)clip_left);
+        const double clipped_max_x = fmin(max_x, (double)(clip_right - 1));
+        const double clipped_min_y = fmax(min_y, (double)clip_top);
+        const double clipped_max_y = fmin(max_y, (double)(clip_bottom - 1));
+        if (clipped_max_x < clipped_min_x || clipped_max_y < clipped_min_y) return;
+        const int left = (int)floor(clipped_min_x);
+        const int right = (int)ceil(clipped_max_x);
+        const int top = (int)floor(clipped_min_y);
+        const int bottom = (int)ceil(clipped_max_y);
+        const double dx = (double)x1 - (double)x0;
+        const double dy = (double)y1 - (double)y0;
+        const double length_squared = dx * dx + dy * dy;
+        for (int y = top; y <= bottom; ++y) {
+            for (int x = left; x <= right; ++x) {
+                const float coverage = xbox360_line_coverage((float)x + 0.5f,
+                        (float)y + 0.5f, x0, y0, x1, y1, line_width);
+                if (!(coverage > 0.0f)) continue;
+                double t = 0.0;
+                if (length_squared > 1.0e-12) {
+                    t = (((double)x + 0.5 - x0) * dx + ((double)y + 0.5 - y0) * dy) /
+                            length_squared;
+                    if (t < 0.0) t = 0.0;
+                    if (t > 1.0) t = 1.0;
+                }
+                put_pixel_coverage(x, y, interpolate_line_argb(color_start, color_end, t),
+                        coverage);
+            }
+        }
+    }
+
+    void draw_antialiased_line(float x0, float y0, float x1, float y1,
+            float line_width, uint32_t color) {
+        draw_antialiased_gradient_line(x0, y0, x1, y1, line_width, color, color);
     }
 
     void fill_circle(float center_x, float center_y, float radius, uint32_t color) {

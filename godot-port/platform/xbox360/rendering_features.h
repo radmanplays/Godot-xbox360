@@ -644,6 +644,253 @@ static inline void xbox360_apply_tangent_space_normal_map(const float normal[3],
     out[2] = result_z * inv_result_length;
 }
 
+/* Godot 3.5.3 blend-shape modes: normalized weights remove their sum from the
+ * base mesh, while relative mode keeps the full base mesh. */
+enum Xbox360BlendShapeMode {
+    XBOX360_BLEND_SHAPE_NORMALIZED = 0,
+    XBOX360_BLEND_SHAPE_RELATIVE = 1
+};
+
+static inline float xbox360_blend_shape_base_weight(const float *weights,
+        int count, int mode) {
+    float base = 1.0f;
+    if (mode != XBOX360_BLEND_SHAPE_NORMALIZED || !weights || count <= 0) return base;
+    for (int i = 0; i < count; ++i) {
+        const float weight = weights[i];
+        if (weight == weight) base -= weight;
+    }
+    return base;
+}
+
+/* Antialiased 2D line coverage for a pixel centre. Coverage fades over one
+ * pixel at each side of the line, with round caps at both endpoints. */
+static inline float xbox360_line_coverage(float px, float py, float x0, float y0,
+        float x1, float y1, float width) {
+    if (!(width > 0.0f) || width != width) return 0.0f;
+    if (!(px == px) || !(py == py) || !(x0 == x0) || !(y0 == y0) ||
+            !(x1 == x1) || !(y1 == y1)) return 0.0f;
+    const double dx = (double)x1 - (double)x0;
+    const double dy = (double)y1 - (double)y0;
+    const double length_squared = dx * dx + dy * dy;
+    double t = 0.0;
+    if (length_squared > 1.0e-12) {
+        t = (((double)px - (double)x0) * dx + ((double)py - (double)y0) * dy) /
+                length_squared;
+        if (t < 0.0) t = 0.0;
+        if (t > 1.0) t = 1.0;
+    }
+    const double closest_x = (double)x0 + t * dx;
+    const double closest_y = (double)y0 + t * dy;
+    const double offset_x = (double)px - closest_x;
+    const double offset_y = (double)py - closest_y;
+    const double distance = sqrt(offset_x * offset_x + offset_y * offset_y);
+    const double coverage = (double)width * 0.5 + 0.5 - distance;
+    if (coverage <= 0.0) return 0.0f;
+    if (coverage >= 1.0) return 1.0f;
+    return (float)coverage;
+}
+
+/* SpatialMaterial metallic workflow approximation. Metallic surfaces lose
+ * diffuse response and tint specular light with their albedo; dielectrics use
+ * the scalar specular parameter as a neutral tint. */
+static inline float xbox360_metallic_diffuse_scale(float metallic) {
+    return 1.0f - xbox360_clampf(metallic, 0.0f, 1.0f);
+}
+
+static inline float xbox360_metallic_specular_tint(float albedo, float metallic,
+        float specular) {
+    metallic = xbox360_clampf(metallic, 0.0f, 1.0f);
+    specular = xbox360_clampf(specular, 0.0f, 1.0f);
+    return xbox360_clampf(albedo, 0.0f, 1.0f) * metallic +
+            specular * (1.0f - metallic);
+}
+
+/* Screen-space ambient occlusion sample. A neighbour that is closer to the
+ * camera than the centre point occludes it; the contribution reaches full
+ * strength once the positive depth difference exceeds radius + bias. */
+static inline float xbox360_ssao_occlusion(float center_depth, float sample_depth,
+        float radius, float bias) {
+    if (!(center_depth > 0.0f) || center_depth != center_depth ||
+            center_depth >= 3.0e38f) return 0.0f;
+    if (!(sample_depth > 0.0f) || sample_depth != sample_depth ||
+            sample_depth >= 3.0e38f) return 0.0f;
+    if (!(radius > 0.0f) || radius != radius) return 0.0f;
+    if (!(bias >= 0.0f) || bias != bias) bias = 0.0f;
+    const double difference = (double)center_depth - (double)sample_depth - (double)bias;
+    if (!(difference > 0.0)) return 0.0f;
+    return xbox360_clampf((float)(difference / (double)radius), 0.0f, 1.0f);
+}
+
+static inline uint32_t xbox360_apply_ssao(uint32_t color, float occlusion,
+        float intensity, const float ao_color[3]) {
+    if (!(occlusion > 0.0f) || occlusion != occlusion) return color;
+    if (!(intensity > 0.0f) || intensity != intensity) return color;
+    if (intensity > 4.0f) intensity = 4.0f;
+    float amount = xbox360_clampf(occlusion * intensity, 0.0f, 1.0f);
+    uint32_t result = color & 0xFF000000u;
+    for (int channel = 0; channel < 3; ++channel) {
+        const int shift = 16 - channel * 8;
+        const float source = (float)((color >> shift) & 255u) / 255.0f;
+        const float tint = ao_color && ao_color[channel] == ao_color[channel] ?
+                xbox360_clampf(ao_color[channel], 0.0f, 1.0f) : 0.0f;
+        const float value = source * (1.0f - amount * (1.0f - tint));
+        result |= (uint32_t)xbox360_float_to_u8(value) << shift;
+    }
+    return result;
+}
+
+/* Depth-of-field focus factor. Near focus blurs in front of the focus
+ * distance; far focus blurs behind it. Transition 0 is a hard step. */
+static inline float xbox360_dof_factor(float depth, float distance, float transition,
+        bool near_focus) {
+    if (depth != depth || distance != distance || !(distance >= 0.0f)) return 0.0f;
+    if (transition != transition || transition < 0.0f) transition = 0.0f;
+    if (near_focus) {
+        if (depth >= distance) return 0.0f;
+        if (transition <= 0.0f || depth <= distance - transition) return 1.0f;
+        return xbox360_clampf((distance - depth) / transition, 0.0f, 1.0f);
+    }
+    if (depth <= distance) return 0.0f;
+    if (transition <= 0.0f || depth >= distance + transition) return 1.0f;
+    return xbox360_clampf((depth - distance) / transition, 0.0f, 1.0f);
+}
+
+static inline uint32_t xbox360_lerp_argb(uint32_t from, uint32_t to, float amount) {
+    amount = xbox360_clampf(amount, 0.0f, 1.0f);
+    if (amount <= 0.0f) return from;
+    if (amount >= 1.0f) return to;
+    uint32_t result = 0;
+    for (int shift = 0; shift <= 24; shift += 8) {
+        const float a = (float)((from >> shift) & 255u);
+        const float b = (float)((to >> shift) & 255u);
+        const uint32_t value = (uint32_t)(a + (b - a) * amount + 0.5f);
+        result |= (value > 255u ? 255u : value) << shift;
+    }
+    return result;
+}
+
+/* 8-bit glow extraction. The threshold is clamped below 1 so white pixels
+ * still contribute on the CPU byte framebuffer; strength scales extraction. */
+static inline uint32_t xbox360_glow_extract(uint32_t color, float threshold,
+        float strength) {
+    if ((color >> 24) == 0u) return 0;
+    if (threshold != threshold || threshold < 0.0f) threshold = 0.0f;
+    if (threshold > 0.99f) threshold = 0.99f;
+    if (strength != strength || strength <= 0.0f) return 0;
+    const float r = (float)((color >> 16) & 255u) / 255.0f;
+    const float g = (float)((color >> 8) & 255u) / 255.0f;
+    const float b = (float)(color & 255u) / 255.0f;
+    const float luminance = r * 0.2126f + g * 0.7152f + b * 0.0722f;
+    if (luminance <= threshold) return 0;
+    float factor = (luminance - threshold) / (1.0f - threshold);
+    factor = xbox360_clampf(factor, 0.0f, 1.0f) * strength;
+    if (factor > 8.0f) factor = 8.0f;
+    return 0xFF000000u |
+            ((uint32_t)xbox360_float_to_u8(r * factor) << 16) |
+            ((uint32_t)xbox360_float_to_u8(g * factor) << 8) |
+            (uint32_t)xbox360_float_to_u8(b * factor);
+}
+
+/* Separable box blur for ARGB8 post-process buffers. temp must hold at least
+ * width * height pixels. Radius 0 copies src to dst. */
+static inline void xbox360_box_blur_argb(const uint32_t *src, uint32_t *dst,
+        uint32_t *temp, int width, int height, int radius) {
+    if (!src || !dst || width <= 0 || height <= 0) return;
+    if (radius <= 0 || !temp) {
+        if (dst != src) {
+            const size_t count = (size_t)width * (size_t)height;
+            for (size_t i = 0; i < count; ++i) dst[i] = src[i];
+        }
+        return;
+    }
+    if (radius > 64) radius = 64;
+    const int window = radius * 2 + 1;
+    for (int y = 0; y < height; ++y) {
+        uint32_t sum[4] = { 0, 0, 0, 0 };
+        for (int i = -radius; i <= radius; ++i) {
+            int x = i < 0 ? 0 : (i >= width ? width - 1 : i);
+            const uint32_t pixel = src[(size_t)y * (size_t)width + (size_t)x];
+            for (int c = 0; c < 4; ++c) sum[c] += (pixel >> (c * 8)) & 255u;
+        }
+        for (int x = 0; x < width; ++x) {
+            uint32_t packed = 0;
+            for (int c = 0; c < 4; ++c)
+                packed |= ((sum[c] + (uint32_t)(window / 2)) / (uint32_t)window) << (c * 8);
+            temp[(size_t)y * (size_t)width + (size_t)x] = packed;
+            const int remove_x = x - radius;
+            const int add_x = x + radius + 1;
+            const int rx = remove_x < 0 ? 0 : (remove_x >= width ? width - 1 : remove_x);
+            const int ax = add_x < 0 ? 0 : (add_x >= width ? width - 1 : add_x);
+            const uint32_t remove_pixel = src[(size_t)y * (size_t)width + (size_t)rx];
+            const uint32_t add_pixel = src[(size_t)y * (size_t)width + (size_t)ax];
+            for (int c = 0; c < 4; ++c) {
+                sum[c] -= (remove_pixel >> (c * 8)) & 255u;
+                sum[c] += (add_pixel >> (c * 8)) & 255u;
+            }
+        }
+    }
+    const uint32_t *horizontal = temp;
+    for (int x = 0; x < width; ++x) {
+        uint32_t sum[4] = { 0, 0, 0, 0 };
+        for (int i = -radius; i <= radius; ++i) {
+            int y = i < 0 ? 0 : (i >= height ? height - 1 : i);
+            const uint32_t pixel = horizontal[(size_t)y * (size_t)width + (size_t)x];
+            for (int c = 0; c < 4; ++c) sum[c] += (pixel >> (c * 8)) & 255u;
+        }
+        for (int y = 0; y < height; ++y) {
+            uint32_t packed = 0;
+            for (int c = 0; c < 4; ++c)
+                packed |= ((sum[c] + (uint32_t)(window / 2)) / (uint32_t)window) << (c * 8);
+            dst[(size_t)y * (size_t)width + (size_t)x] = packed;
+            const int remove_y = y - radius;
+            const int add_y = y + radius + 1;
+            const int ry = remove_y < 0 ? 0 : (remove_y >= height ? height - 1 : remove_y);
+            const int ay = add_y < 0 ? 0 : (add_y >= height ? height - 1 : add_y);
+            const uint32_t remove_pixel = horizontal[(size_t)ry * (size_t)width + (size_t)x];
+            const uint32_t add_pixel = horizontal[(size_t)ay * (size_t)width + (size_t)x];
+            for (int c = 0; c < 4; ++c) {
+                sum[c] -= (remove_pixel >> (c * 8)) & 255u;
+                sum[c] += (add_pixel >> (c * 8)) & 255u;
+            }
+        }
+    }
+}
+
+/* Glow blend modes match Godot EnvironmentGlowBlendMode order: additive,
+ * screen, softlight and replace. */
+static inline uint32_t xbox360_glow_blend(uint32_t base, uint32_t glow, int mode,
+        float intensity) {
+    if (intensity != intensity || intensity <= 0.0f) return base;
+    if ((glow & 0x00FFFFFFu) == 0u) return base;
+    if (intensity > 8.0f) intensity = 8.0f;
+    const uint32_t alpha = base >> 24;
+    if (alpha == 0u) return base;
+    uint32_t result = 0;
+    for (int shift = 0; shift <= 16; shift += 8) {
+        const float b = (float)((base >> shift) & 255u) / 255.0f;
+        const float g = xbox360_clampf((float)((glow >> shift) & 255u) / 255.0f * intensity,
+                0.0f, 8.0f);
+        float value;
+        if (mode == 3) {
+            value = g;
+        } else if (mode == 1) {
+            value = 1.0f - (1.0f - b) * (1.0f - g);
+        } else if (mode == 2) {
+            if (g <= 0.5f) {
+                value = b - (1.0f - 2.0f * g) * b * (1.0f - b);
+            } else {
+                const float d = b <= 0.25f ?
+                        ((16.0f * b - 12.0f) * b + 4.0f) * b : sqrtf(b);
+                value = b + (2.0f * g - 1.0f) * (d - b);
+            }
+        } else {
+            value = b + g;
+        }
+        result |= (uint32_t)xbox360_float_to_u8(value) << shift;
+    }
+    return (alpha << 24) | result;
+}
+
 /* Back-to-front transparent ordering. Stable for equal depths and independent
  * of input order when depths differ. */
 static inline int xbox360_sort_transparent_back_to_front(float *depths, int *indices, int count) {

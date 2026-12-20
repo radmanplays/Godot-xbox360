@@ -281,6 +281,85 @@ int main() {
         assert(fabsf(mapped[0]) < 0.0001f && fabsf(mapped[1]) < 0.0001f && mapped[2] > 0.999f);
     }
 
+    /* Antialiased line coverage, blend-shape weights and metallic helpers. */
+    {
+        assert(fabsf(xbox360_line_coverage(3.5f, 2.5f, 0.0f, 2.25f, 7.0f, 2.25f, 1.0f) - 0.75f) < 1.0e-5f);
+        assert(fabsf(xbox360_line_coverage(3.5f, 1.5f, 0.0f, 2.25f, 7.0f, 2.25f, 1.0f) - 0.25f) < 1.0e-5f);
+        assert(xbox360_line_coverage(3.5f, 3.5f, 0.0f, 2.25f, 7.0f, 2.25f, 1.0f) == 0.0f);
+        assert(xbox360_line_coverage(3.5f, 2.25f, 0.0f, 2.25f, 7.0f, 2.25f, 1.0f) == 1.0f);
+        const float blend_weights[2] = { 0.25f, 0.5f };
+        assert(fabsf(xbox360_blend_shape_base_weight(blend_weights, 2,
+                XBOX360_BLEND_SHAPE_NORMALIZED) - 0.25f) < 1.0e-6f);
+        assert(xbox360_blend_shape_base_weight(blend_weights, 2,
+                XBOX360_BLEND_SHAPE_RELATIVE) == 1.0f);
+        assert(xbox360_blend_shape_base_weight(nullptr, 2,
+                XBOX360_BLEND_SHAPE_NORMALIZED) == 1.0f);
+        assert(xbox360_metallic_diffuse_scale(0.0f) == 1.0f);
+        assert(xbox360_metallic_diffuse_scale(1.0f) == 0.0f);
+        assert(fabsf(xbox360_metallic_specular_tint(0.8f, 1.0f, 0.5f) - 0.8f) < 1.0e-6f);
+        assert(fabsf(xbox360_metallic_specular_tint(0.8f, 0.0f, 0.5f) - 0.5f) < 1.0e-6f);
+        assert(fabsf(xbox360_metallic_specular_tint(0.8f, 0.5f, 0.5f) - 0.65f) < 1.0e-6f);
+
+        uint32_t aa_pixels[8 * 8];
+        Xbox360SoftwareCanvas aa_canvas;
+        aa_canvas.configure(aa_pixels, 8, 8);
+        aa_canvas.clear(0xFF000000u);
+        aa_canvas.draw_antialiased_line(0.0f, 2.25f, 7.0f, 2.25f, 1.0f, 0xFFFFFFFFu);
+        assert(aa_pixels[2 * 8 + 3] == 0xFFBFBFBFu);
+        assert(aa_pixels[1 * 8 + 3] == 0xFF404040u);
+        assert(aa_pixels[3 * 8 + 3] == 0xFF000000u);
+        aa_canvas.clear(0xFF808080u);
+        aa_canvas.set_blend_mode(XBOX360_CANVAS_BLEND_MUL);
+        aa_canvas.put_pixel_coverage(4, 4, 0xFF000000u, 0.5f);
+        assert(aa_pixels[4 * 8 + 4] == 0xFF404040u);
+    }
+
+    /* SSAO, depth of field, glow extraction/blur/blend and ARGB lerp. */
+    {
+        assert(fabsf(xbox360_ssao_occlusion(5.0f, 4.0f, 2.0f, 0.1f) - 0.45f) < 1.0e-5f);
+        assert(xbox360_ssao_occlusion(5.0f, 5.0f, 2.0f, 0.1f) == 0.0f);
+        assert(xbox360_ssao_occlusion(5.0f, 10.0f, 2.0f, 0.1f) == 0.0f);
+        assert(xbox360_ssao_occlusion(5.0f, 4.0f, 2.0f, 0.1f) > 0.0f);
+        assert(xbox360_ssao_occlusion(3.402823466e+38F, 4.0f, 2.0f, 0.1f) == 0.0f);
+        const float black_ao[3] = { 0.0f, 0.0f, 0.0f };
+        const float gray_ao[3] = { 0.5f, 0.5f, 0.5f };
+        assert(xbox360_apply_ssao(0xFFFFFFFFu, 0.5f, 1.0f, black_ao) == 0xFF808080u);
+        assert(xbox360_apply_ssao(0xFFFFFFFFu, 0.5f, 1.0f, gray_ao) == 0xFFBFBFBFu);
+
+        assert(xbox360_dof_factor(5.0f, 10.0f, 5.0f, true) == 1.0f);
+        assert(xbox360_dof_factor(10.0f, 10.0f, 5.0f, true) == 0.0f);
+        assert(fabsf(xbox360_dof_factor(7.5f, 10.0f, 5.0f, true) - 0.5f) < 1.0e-5f);
+        assert(xbox360_dof_factor(20.0f, 10.0f, 10.0f, false) == 1.0f);
+        assert(fabsf(xbox360_dof_factor(15.0f, 10.0f, 10.0f, false) - 0.5f) < 1.0e-5f);
+        assert(xbox360_dof_factor(10.0f, 10.0f, 10.0f, false) == 0.0f);
+        assert(xbox360_lerp_argb(0xFF000000u, 0xFFFFFFFFu, 0.5f) == 0xFF808080u);
+
+        assert(xbox360_glow_extract(0xFFFFFFFFu, 0.5f, 1.0f) == 0xFFFFFFFFu);
+        assert(xbox360_glow_extract(0xFF000000u, 0.5f, 1.0f) == 0u);
+        assert(xbox360_glow_extract(0x00000000u, 0.0f, 1.0f) == 0u);
+        assert(xbox360_glow_extract(0xFF808080u, 0.4f, 1.0f) != 0u);
+        assert(xbox360_glow_blend(0xFF202020u, 0xFF404040u, 0, 1.0f) == 0xFF606060u);
+        assert(xbox360_glow_blend(0xFF202020u, 0xFF404040u, 1, 1.0f) == 0xFF585858u);
+        assert(xbox360_glow_blend(0xFF202020u, 0xFF404040u, 3, 1.0f) == 0xFF404040u);
+        assert(xbox360_glow_blend(0xFF202020u, 0x00000000u, 3, 1.0f) == 0xFF202020u);
+        const uint32_t glow_soft = xbox360_glow_blend(0xFF202020u, 0xFFC0C0C0u, 2, 1.0f);
+        assert(((glow_soft >> 16) & 255u) > 0x20u && ((glow_soft >> 16) & 255u) < 0x40u);
+
+        const uint32_t blur_source[5] = {
+            0xFF000000u, 0xFF000000u, 0xFFFFFFFFu, 0xFF000000u, 0xFF000000u
+        };
+        uint32_t blur_dst[5];
+        uint32_t blur_temp[5];
+        xbox360_box_blur_argb(blur_source, blur_dst, blur_temp, 5, 1, 1);
+        assert(blur_dst[0] == 0xFF000000u);
+        assert(blur_dst[1] == 0xFF555555u);
+        assert(blur_dst[2] == 0xFF555555u);
+        assert(blur_dst[3] == 0xFF555555u);
+        assert(blur_dst[4] == 0xFF000000u);
+        xbox360_box_blur_argb(blur_source, blur_dst, nullptr, 5, 1, 2);
+        assert(blur_dst[0] == blur_source[0] && blur_dst[2] == blur_source[2]);
+    }
+
     /* Deterministic 2D reference image: a colored quad, alpha-scissor-free
      * 3D scene and canvas operations produce stable FNV-1a digests. */
     uint32_t canvas_pixels[8 * 8];
