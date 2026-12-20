@@ -43,7 +43,7 @@ Persistent execution ledger for docs/ROADMAP.md. Update it when implementation o
 | Independent software Viewport color/depth targets | IMPLEMENTED | Viewport helpers and rasterizer; golden-scene fixtures remain |
 | BitmapFont/DynamicFont glyph atlas path | IMPLEMENTED | Pinned DynamicFont/BitmapFont emit textured-rect regions; Xbox TYPE_RECT texture cache converts source images to RGBA8; alpha/modulation pixel fixture added |
 | Full Control/UI theme, control and interaction semantics | IN PROGRESS | Basic geometry, texture, glyph and clipping paths exist; broader UI scene fixtures and unsupported effect coverage remain |
-| Golden-image fixtures, complete target flags and Xenos acceleration | IN PROGRESS | Fixed FNV-1a reference digests for small 2D/3D scenes and rendering helper tests added; FXAA publication filter is implemented, while MSAA, depth export, external XR flags and the Xenos backend remain open |
+| Golden-image fixtures, complete target flags and Xenos acceleration | IN PROGRESS | Fixed FNV-1a reference digests for small 2D/3D scenes and rendering helper tests added; software depth export and FXAA publication are implemented. The bootstrap now submits a real xsdk/Xenos triangle draw in source, but no Godot GPU backend exists; PowerPC compile, console execution, Godot integration and CPU-vs-GPU performance proof remain open. MSAA storage and external XR remain unsupported. |
 
 ## Stage 3 — 3D rendering
 
@@ -60,7 +60,7 @@ Persistent execution ledger for docs/ROADMAP.md. Update it when implementation o
 | Approximate SSAO, depth of field and glow | IMPLEMENTED IN SOURCE | Two-ring 8-sample depth SSAO, near/far box-blur DOF mixed by depth and thresholded box-blur glow with additive/screen/softlight/replace modes; two scratch buffers are reused across frames and glow blurs in place; host helper/source checks pass; documented screen-space approximations, target rendering unverified. |
 | PBR, shadows, reflection/GI, sky, SSR, auto-exposure, remaining fog modes | IN PROGRESS | Panorama/ProceduralSky equirectangular background, sky storage, custom FOV/orientation, linear RGBE9995-to-sRGB conversion, linear-light energy, constant-average ambient sky contribution, RGBA8/60 Hz-approximate auto exposure, depth/height fog with display-space transmission, fog sun scattering, CPU screen-space reflections (depth-gradient normal, projected ray march, fade/fresnel/roughness weighting) and render-target FXAA are implemented in source with host helper/source tests. Sky radiance/irradiance/reflection maps, fog ramps/gradient textures, shadow/reflection/GI probes, full PBR parity, MSAA and a linear-light 3D pipeline remain open; unsupported requests are diagnosed; target rendering unverified. |
 | Reference-image comparisons and transparency stress scenes | IN PROGRESS | Deterministic 3D reference digest, stable tie-order helper and stable scene sorting are tested; intersecting/cyclic transparency golden scenes remain |
-| Xenos GPU resources/shaders/backend | NOT STARTED | Prove GPU API lifetime and shader-subset support first |
+| Xenos GPU resources/shaders/backend | IN PROGRESS | The standalone bootstrap exercises xsdk shader loading, vertex-layout patching, a triangle draw, resolve and a fence in source. It is not connected to Godot. Target build/run, GPU resource lifetime, shader translation, CanvasItem/3D integration, parity and performance measurements remain open; keep CPU rendering as the active Godot backend. |
 
 ## Stage 4 — exporter and templates
 

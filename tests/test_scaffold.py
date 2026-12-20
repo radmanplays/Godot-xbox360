@@ -29,6 +29,13 @@ class ScaffoldTests(unittest.TestCase):
         source = (ROOT / "bootstrap/src/main.c").read_text(encoding="utf-8")
         for token in (
             "xsdk_gpu_open",
+            "xsdk_shader_load",
+            "xsdk_gpu_set_target",
+            "xsdk_gpu_draw",
+            "xsdk_gpu_resolve",
+            "xsdk_gpu_wait",
+            "xsdk_shader_free",
+            "xsdk_gpu_free",
             "xsdk_present_open",
             "XamInputGetState",
             "xsdk_present_begin",
@@ -37,6 +44,20 @@ class ScaffoldTests(unittest.TestCase):
             "xsdk_gpu_close",
         ):
             self.assertIn(token, source)
+
+
+    def test_bootstrap_submits_a_real_xenos_triangle(self):
+        source = (ROOT / "bootstrap/src/main.c").read_text(encoding="utf-8")
+        shaders = (ROOT / "bootstrap/src/xenos_triangle_shaders.h").read_text(encoding="utf-8")
+        self.assertIn("xsdk_shader_set_vertex_layout", source)
+        self.assertIn("xsdk_gpu_set_shaders", source)
+        self.assertIn("xsdk_gpu_set_vertices", source)
+        self.assertIn("xsdk_gpu_draw(XSDK_PRIMITIVE_TRIANGLE_LIST, TRIANGLE_VERTEX_COUNT)", source)
+        self.assertIn("xsdk_gpu_resolve(address, width, height, DISPLAY_CLEAR_ARGB)", source)
+        self.assertIn("triangle_vertex_shader_container", shaders)
+        self.assertIn("triangle_pixel_shader_container", shaders)
+        self.assertIn("xsdk_gpu_invalidate", source)
+        self.assertIn("xsdk_gpu_wait(xsdk_gpu_fence()", source)
 
     def test_bootstrap_polls_controller_once_per_frame_and_checks_display_size(self):
         source = (ROOT / "bootstrap/src/main.c").read_text(encoding="utf-8")

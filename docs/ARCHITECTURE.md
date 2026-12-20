@@ -30,6 +30,8 @@ Godot project scripts / scenes / resources
            PowerPC GCC / xsdk -> XEX
 ```
 
+The separate `bootstrap/` title now performs an actual Xenos triangle draw through xsdk (shader load, vertex fetch, draw, eDRAM resolve and fence). It is only a hardware bring-up probe; it does not share the Godot rasterizer or enable GPU rendering in the game runtime.
+
 The custom rasterizer is derived from Godot's dummy rasterizer to reuse retained CPU image data and the broad Godot API surface. It replaces the no-op CanvasItem renderer and 3D scene renderer with restricted CPU implementations. The 2D path handles selected CanvasItem commands; the 3D path consumes Godot mesh surface arrays, transforms and cull lists, then rasterizes triangles into the same 1280×720 framebuffer with a floating-point depth buffer. Mesh transforms/normals/lighting are cached per used vertex within a surface. Converted texture caches (16 MiB per renderer, with LRU pruning) hold optional mip chains and feed a shared CPU sampler with triangle-footprint LOD, anisotropic LOD approximation, trilinear filtering and sRGB-aware filtering. Transparent triangles are queued after opaque geometry and stably sorted by mean camera depth. The scene pass then applies CPU post-process approximations (SSR, SSAO, near/far DOF blur) with reusable scratch buffers, depth/height fog with transparent transmission and sun scattering, an HDR-linear tonemap/color-adjust post-process (exact Godot 3.5.3 GLES3 linear/Reinhard/filmic/ACES/ACES-fitted paths, approximate 60 Hz RGBA8 auto exposure) and in-place thresholded box-blur glow before presentation; render-target textures pass through a compact FXAA publication filter. These effects are screen-space approximations, not GLES3 multi-pass kernels. Basic CPU particle simulation and immediate-geometry synthetic meshes feed the same scene path. The completed framebuffer is converted into the tiled display surface using xsdk's texture-upload helper.
 
 ## Rendering boundary
@@ -46,7 +48,7 @@ The CPU renderer remains the fallback/reference path. `docs/XENOS_BACKEND_DESIGN
 
 ## Why a CPU renderer first?
 
-xsdk provides low-level Xenos GPU command submission, render targets, texture/shader helpers and display presentation. Godot 3.5 expects a broad Rasterizer/VisualServer API. CPU rendering isolates platform runtime and display bring-up, lets host tests verify geometry and pixel behaviour, and makes simple 2D/3D scenes possible before a full Xenos command/shader backend is attempted.
+xsdk provides low-level Xenos GPU command submission, render targets, texture/shader helpers and display presentation. The bootstrap's triangle path confirms the intended low-level API sequence in source, but target execution remains unverified. Godot 3.5 expects a broad Rasterizer/VisualServer API. CPU rendering isolates platform runtime and display bring-up, lets host tests verify geometry and pixel behaviour, and makes simple 2D/3D scenes possible before a full Xenos command/shader backend is attempted. A future backend must be benchmarked end-to-end and selected only when it beats the CPU implementation for the workload; a GPU copy of an already CPU-rendered framebuffer is not acceleration.
 
 
 ## Engine tick source

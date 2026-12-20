@@ -1,8 +1,15 @@
-# Xenos GPU backend design (staged, not implemented)
+# Xenos GPU backend design (staged, not integrated into Godot)
 
-This document records the design boundary for a future Xbox 360 Xenos-accelerated
-backend. No GPU backend code exists in this repository yet. The CPU software
-renderer stays as the reference and fallback path.
+The xsdk-only bootstrap now contains a minimal Xenos triangle draw: it loads the
+pinned SDK's precompiled vertex/pixel shader containers, patches a vertex layout,
+submits three vertices, resolves the eDRAM target to the present buffer and waits
+on a fence. This is a GPU smoke path, not a Godot rendering backend; the Godot
+runtime remains CPU-rendered.
+
+The CPU software renderer stays as the reference and fallback path. No GPU
+performance advantage has been established on physical hardware. Godot must not
+select the GPU path until target benchmarks show a repeatable end-to-end win
+after vertex/texture uploads, synchronization, tiling and resolve costs.
 
 ## Goals and non-goals
 
@@ -46,8 +53,11 @@ renderer stays as the reference and fallback path.
 
 ## Staging plan
 
-1. **Probe**: compile/link a minimal xsdk GPU draw in CI for `powerpc-xsdk-elf`
-   and verify header ABI assumptions; run only on a compatible target.
+1. **Probe**: the bootstrap source now compiles a minimal xsdk GPU draw path
+   using the pinned xsdk triangle shader containers. Host source tests assert the
+   shader load, vertex-layout patch, draw, resolve and fence calls. A
+   `powerpc-xsdk-elf` build and compatible-target run are still required to
+   verify ABI assumptions and actual hardware output.
 2. **CanvasItem**: submit solid/textured quads and triangles with the existing
    blend equations, using the same geometry preparation as `software_canvas.h`.
 3. **Basic mesh**: upload indexed/unindexed vertex/index buffers, reuse the
@@ -61,9 +71,12 @@ renderer stays as the reference and fallback path.
 
 ## Verification gates
 
-- Host: helper/reference tests (present), deterministic scene digests (present
-  for the CPU subset), shader parser fixtures.
-- CI: PowerPC compile/link of the GPU path, no target execution claimed.
-- Hardware/emulator: boot, present, resource lifetime under frame pressure,
-  fallback behavior and frame timing. These remain open and are tracked in
-  `docs/ROADMAP.md` and `docs/IMPLEMENTATION_CHECKLIST.md`.
+- Host: CPU helper/reference tests and deterministic scene digests; source-level
+  checks cover the bootstrap's shader-load/layout/draw/resolve/fence sequence.
+- PowerPC: compile/link the bootstrap and Godot overlay against the pinned xsdk.
+  No current-host result is inferred from source inspection.
+- Hardware: run the triangle smoke title on a physical Xbox 360, verify visible
+  output and clean teardown, then stress resource lifetime under frame pressure.
+- Godot backend: compare identical CPU/GPU reference scenes and measure CPU time,
+  GPU time, frame latency and memory traffic on target. GPU mode remains disabled
+  until it is both correct for the supported subset and faster end-to-end.
