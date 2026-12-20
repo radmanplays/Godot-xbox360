@@ -42,6 +42,14 @@ class RasterizerStorageXbox360 : public RasterizerStorageDummy {
         int radiance_size;
         SkyData() : radiance_size(256) {}
     };
+    struct SkeletonData : public RID_Data {
+        bool use_2d;
+        Transform2D base_transform_2d;
+        Vector<Transform> bones;
+        Vector<Transform2D> bones_2d;
+        uint32_t revision;
+        SkeletonData() : use_2d(false), revision(1) {}
+    };
     struct ShaderData : public RID_Data {
         String code;
     };
@@ -128,6 +136,7 @@ class RasterizerStorageXbox360 : public RasterizerStorageDummy {
     mutable uint32_t unsupported_render_target_effects_logged = 0;
     mutable RID_Owner<LightData> light_owner;
     mutable RID_Owner<SkyData> sky_owner;
+    mutable RID_Owner<SkeletonData> skeleton_owner;
     mutable RID_Owner<ShaderData> shader_owner;
     mutable RID_Owner<MaterialData> material_owner;
     mutable RID_Owner<RenderTargetData> render_target_owner;
@@ -141,6 +150,18 @@ public:
     RID sky_get_panorama(RID p_sky) const;
     int sky_get_radiance_size(RID p_sky) const;
     bool owns_sky(RID p_sky) const { return sky_owner.owns(p_sky); }
+    virtual RID skeleton_create();
+    virtual void skeleton_allocate(RID p_skeleton, int p_bones, bool p_2d_skeleton = false);
+    virtual void skeleton_set_base_transform_2d(RID p_skeleton, const Transform2D &p_base_transform);
+    virtual void skeleton_set_world_transform(RID p_skeleton, bool p_enable, const Transform &p_world_transform);
+    virtual int skeleton_get_bone_count(RID p_skeleton) const;
+    virtual void skeleton_bone_set_transform(RID p_skeleton, int p_bone, const Transform &p_transform);
+    virtual Transform skeleton_bone_get_transform(RID p_skeleton, int p_bone) const;
+    virtual void skeleton_bone_set_transform_2d(RID p_skeleton, int p_bone, const Transform2D &p_transform);
+    virtual Transform2D skeleton_bone_get_transform_2d(RID p_skeleton, int p_bone) const;
+    virtual uint32_t skeleton_get_revision(RID p_skeleton) const;
+    bool skeleton_is_2d(RID p_skeleton) const;
+    Transform2D skeleton_get_base_transform_2d(RID p_skeleton) const;
     virtual RID shader_create();
     virtual void shader_set_code(RID p_shader, const String &p_code);
     virtual String shader_get_code(RID p_shader) const;
@@ -282,9 +303,22 @@ class RasterizerSceneXbox360 : public RasterizerSceneDummy {
         float fog_depth_begin;
         float fog_depth_end;
         float fog_depth_curve;
+        bool fog_transmit_enabled;
+        float fog_transmit_curve;
+        bool fog_height_enabled;
+        float fog_height_min;
+        float fog_height_max;
+        float fog_height_curve;
         int tonemap_mode;
         float tonemap_exposure;
         float tonemap_white;
+        bool tonemap_auto_exposure;
+        float tonemap_auto_exposure_min;
+        float tonemap_auto_exposure_max;
+        float tonemap_auto_exposure_speed;
+        float tonemap_auto_exposure_grey;
+        float tonemap_auto_exposure_current;
+        bool tonemap_auto_exposure_initialized;
         bool adjustment_enabled;
         float adjustment_brightness;
         float adjustment_contrast;
@@ -329,7 +363,14 @@ class RasterizerSceneXbox360 : public RasterizerSceneDummy {
                 ambient_sky_contribution(0.0f), canvas_max_layer(0),
                 fog_enabled(false), fog_depth_enabled(true), fog_color(0.5f, 0.5f, 0.5f, 1.0f),
                 fog_depth_begin(10.0f), fog_depth_end(100.0f), fog_depth_curve(0.0f),
+                fog_transmit_enabled(false), fog_transmit_curve(1.0f),
+                fog_height_enabled(false), fog_height_min(0.0f), fog_height_max(100.0f),
+                fog_height_curve(1.0f),
                 tonemap_mode(0), tonemap_exposure(1.0f), tonemap_white(1.0f),
+                tonemap_auto_exposure(false), tonemap_auto_exposure_min(0.05f),
+                tonemap_auto_exposure_max(8.0f), tonemap_auto_exposure_speed(0.5f),
+                tonemap_auto_exposure_grey(0.4f), tonemap_auto_exposure_current(0.0f),
+                tonemap_auto_exposure_initialized(false),
                 adjustment_enabled(false), adjustment_brightness(1.0f),
                 adjustment_contrast(1.0f), adjustment_saturation(1.0f),
                 glow_enabled(false), glow_level_flags(0), glow_intensity(0.8f),
@@ -552,7 +593,6 @@ class RasterizerCanvasXbox360 : public RasterizerCanvasDummy {
     bool unsupported_canvas_material_logged;
     bool unsupported_canvas_normal_map_logged;
     bool unsupported_canvas_antialias_logged;
-    bool unsupported_canvas_antialias_textured_logged;
     bool unsupported_canvas_skinning_logged;
     void prune_texture_cache();
     TextureCacheEntry *get_texture_cache(RID texture);
@@ -568,7 +608,6 @@ public:
             unsupported_unknown_logged(false),
             unsupported_canvas_material_logged(false), unsupported_canvas_normal_map_logged(false),
             unsupported_canvas_antialias_logged(false),
-            unsupported_canvas_antialias_textured_logged(false),
             unsupported_canvas_skinning_logged(false) {}
     virtual void canvas_render_items(Item *p_item_list, int p_z, const Color &p_modulate, Light *p_light,
             const Transform2D &p_transform);

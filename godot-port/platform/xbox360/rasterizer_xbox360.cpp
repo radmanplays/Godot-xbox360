@@ -598,6 +598,34 @@ void RasterizerCanvasXbox360::canvas_render_items(Item *item, int p_z, const Col
             log_canvas_unsupported_once(unsupported_canvas_material_logged,
                     "CanvasItem shader pixel execution and custom parameters");
         }
+        Vector<float> canvas_skeleton_matrices;
+        float canvas_skeleton_base[6] = { 1.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f };
+        bool canvas_skeleton_ready = false;
+        if (storage && ci->skeleton.is_valid() && storage->skeleton_is_2d(ci->skeleton)) {
+            const int bone_count = storage->skeleton_get_bone_count(ci->skeleton);
+            if (bone_count > 0) {
+                canvas_skeleton_matrices.resize(bone_count * 6);
+                float *matrices = canvas_skeleton_matrices.ptrw();
+                for (int bone = 0; bone < bone_count; ++bone) {
+                    const Transform2D transform = storage->skeleton_bone_get_transform_2d(
+                            ci->skeleton, bone);
+                    matrices[bone * 6 + 0] = transform.elements[0][0];
+                    matrices[bone * 6 + 1] = transform.elements[0][1];
+                    matrices[bone * 6 + 2] = transform.elements[1][0];
+                    matrices[bone * 6 + 3] = transform.elements[1][1];
+                    matrices[bone * 6 + 4] = transform.elements[2][0];
+                    matrices[bone * 6 + 5] = transform.elements[2][1];
+                }
+                const Transform2D base = storage->skeleton_get_base_transform_2d(ci->skeleton);
+                canvas_skeleton_base[0] = base.elements[0][0];
+                canvas_skeleton_base[1] = base.elements[0][1];
+                canvas_skeleton_base[2] = base.elements[1][0];
+                canvas_skeleton_base[3] = base.elements[1][1];
+                canvas_skeleton_base[4] = base.elements[2][0];
+                canvas_skeleton_base[5] = base.elements[2][1];
+                canvas_skeleton_ready = true;
+            }
+        }
         const Color base_item_modulate = ci->final_modulate * p_modulate;
         const bool base_alpha_ok = !(base_item_modulate.a <= 0.001f &&
                 item_blend_mode != XBOX360_CANVAS_BLEND_MUL &&
@@ -768,9 +796,10 @@ void RasterizerCanvasXbox360::canvas_render_items(Item *item, int p_z, const Col
                 case Command::TYPE_POLYLINE: {
                     Item::CommandPolyLine *polyline = static_cast<Item::CommandPolyLine *>(base);
                     if (polyline->triangles.size() >= 3) {
-                        if (polyline->antialiased) log_canvas_unsupported_once(unsupported_canvas_antialias_logged, "antialiased triangle-strip polylines");
                         /* CommandPolyLine::triangles is a triangle strip, not
-                         * a triangle list. fill_triangle normalizes winding. */
+                         * a triangle list. fill_triangle normalizes winding.
+                         * Pinned GLES3 also submits this strip as-is; extra
+                         * line smoothing is GLES-over-GL only. */
                         for (int i = 0; i + 2 < polyline->triangles.size(); ++i) {
                             const Xbox360Point a = transform_point(item_transform, polyline->triangles[i]);
                             const Xbox360Point b = transform_point(item_transform, polyline->triangles[i + 1]);
@@ -870,12 +899,44 @@ void RasterizerCanvasXbox360::canvas_render_items(Item *item, int p_z, const Col
                 case Command::TYPE_POLYGON: {
                     Item::CommandPolygon *polygon = static_cast<Item::CommandPolygon *>(base);
                     if (polygon->normal_map.is_valid()) log_canvas_unsupported_once(unsupported_canvas_normal_map_logged, "2D canvas normal maps");
-                    if (polygon->bones.size() || polygon->weights.size()) log_canvas_unsupported_once(unsupported_canvas_skinning_logged, "2D canvas polygon skinning");
                     if (polygon->points.size() < 3) break;
                     TextureCacheEntry *texture = polygon->texture.is_valid() ? get_texture_cache(polygon->texture) : NULL;
                     Xbox360TextureSamplingView<TextureCacheEntry> texture_sampling;
                     const bool textured = texture && polygon->uvs.size() >= polygon->points.size();
                     if (textured) texture_sampling.reset(*texture);
+
+                    const bool skinning_requested = polygon->bones.size() > 0 ||
+                            polygon->weights.size() > 0;
+                    const bool skinning_arrays_valid = polygon->bones.size() == polygon->points.size() * 4 &&
+                            polygon->weights.size() == polygon->bones.size();
+                    const bool use_canvas_skinning = skinning_requested && skinning_arrays_valid &&
+                            canvas_skeleton_ready && !canvas_skeleton_matrices.empty();
+                    if (skinning_requested && !use_canvas_skinning) {
+                        log_canvas_unsupported_once(unsupported_canvas_skinning_logged,
+                                "2D canvas polygon skinning skipped because the attached 2D skeleton or bone/weight arrays are incomplete");
+                    }
+                    Vector<Vector2> skinned_points;
+                    if (use_canvas_skinning) {
+                        skinned_points.resize(polygon->points.size());
+                        const int bone_count = canvas_skeleton_matrices.size() / 6;
+                        const float (*bone_matrices)[6] =
+                                reinterpret_cast<const float (*)[6]>(canvas_skeleton_matrices.ptr());
+                        for (int i = 0; i < polygon->points.size(); ++i) {
+                            int bone_indices[4];
+                            float bone_weights[4];
+                            for (int k = 0; k < 4; ++k) {
+                                bone_indices[k] = polygon->bones[i * 4 + k];
+                                bone_weights[k] = polygon->weights[i * 4 + k];
+                            }
+                            const float point[2] = { polygon->points[i].x, polygon->points[i].y };
+                            float skinned[2];
+                            xbox360_skin_canvas_point(point, bone_indices, bone_weights,
+                                    bone_count, bone_matrices, canvas_skeleton_base, skinned);
+                            skinned_points.write[i] = Vector2(skinned[0], skinned[1]);
+                        }
+                    }
+                    const Vector2 *draw_points = skinned_points.size() == polygon->points.size() ?
+                            skinned_points.ptr() : polygon->points.ptr();
 
                     /* CommandPolygon is also used for triangle arrays. If its
                      * index vector is empty, vertices are sequential triples;
@@ -893,9 +954,9 @@ void RasterizerCanvasXbox360::canvas_render_items(Item *item, int p_z, const Col
                         const uint32_t color_a = color_to_argb(item_modulate * vertex_color(polygon->colors, a));
                         const uint32_t color_b = color_to_argb(item_modulate * vertex_color(polygon->colors, b));
                         const uint32_t color_c = color_to_argb(item_modulate * vertex_color(polygon->colors, c));
-                        const Xbox360Point pa = transform_point(item_transform, polygon->points[a]);
-                        const Xbox360Point pb = transform_point(item_transform, polygon->points[b]);
-                        const Xbox360Point pc = transform_point(item_transform, polygon->points[c]);
+                        const Xbox360Point pa = transform_point(item_transform, draw_points[a]);
+                        const Xbox360Point pb = transform_point(item_transform, draw_points[b]);
+                        const Xbox360Point pc = transform_point(item_transform, draw_points[c]);
                         if (textured) {
                             canvas.fill_textured_triangle(pa, pb, pc,
                                     Xbox360Point(polygon->uvs[a].x, polygon->uvs[a].y),
@@ -909,45 +970,38 @@ void RasterizerCanvasXbox360::canvas_render_items(Item *item, int p_z, const Col
                         }
                     }
                     /* Godot's desktop polygon antialiasing draws a smoothed
-                     * outline after the fill. Follow the same order for untextured
-                     * polygons; textured outlines and skinned outlines remain open. */
+                     * outline after the fill. Draw the same coverage outline for
+                     * textured and skinned polygons using the final points. */
                     if (polygon->antialiased) {
-                        if (textured) {
-                            if (!unsupported_canvas_antialias_textured_logged) {
-                                unsupported_canvas_antialias_textured_logged = true;
-                                xsdk_log_write("godot canvas: antialiased textured polygons are unsupported");
+                        Vector<Xbox360Point> outline_points;
+                        Vector<uint32_t> outline_colors;
+                        if (polygon->antialiasing_use_indices) {
+                            const int outline_count = polygon->indices.size() > 0 ?
+                                    MIN(MAX(polygon->count, 0), polygon->indices.size()) : 0;
+                            for (int i = 0; i < outline_count; ++i) {
+                                const int index = polygon->indices[i];
+                                if (index < 0 || index >= polygon->points.size()) continue;
+                                outline_points.push_back(transform_point(item_transform,
+                                        draw_points[index]));
+                                outline_colors.push_back(color_to_argb(item_modulate *
+                                        vertex_color(polygon->colors, index)));
                             }
-                        } else if (!polygon->bones.size() && !polygon->weights.size()) {
-                            Vector<Xbox360Point> outline_points;
-                            Vector<uint32_t> outline_colors;
-                            if (polygon->antialiasing_use_indices) {
-                                const int outline_count = polygon->indices.size() > 0 ?
-                                        MIN(MAX(polygon->count, 0), polygon->indices.size()) : 0;
-                                for (int i = 0; i < outline_count; ++i) {
-                                    const int index = polygon->indices[i];
-                                    if (index < 0 || index >= polygon->points.size()) continue;
-                                    outline_points.push_back(transform_point(item_transform,
-                                            polygon->points[index]));
-                                    outline_colors.push_back(color_to_argb(item_modulate *
-                                            vertex_color(polygon->colors, index)));
-                                }
-                            } else {
-                                for (int i = 0; i < polygon->points.size(); ++i) {
-                                    outline_points.push_back(transform_point(item_transform,
-                                            polygon->points[i]));
-                                    outline_colors.push_back(color_to_argb(item_modulate *
-                                            vertex_color(polygon->colors, i)));
-                                }
-                                if (outline_points.size() >= 2) {
-                                    outline_points.push_back(outline_points[0]);
-                                    outline_colors.push_back(outline_colors[0]);
-                                }
+                        } else {
+                            for (int i = 0; i < polygon->points.size(); ++i) {
+                                outline_points.push_back(transform_point(item_transform,
+                                        draw_points[i]));
+                                outline_colors.push_back(color_to_argb(item_modulate *
+                                        vertex_color(polygon->colors, i)));
                             }
                             if (outline_points.size() >= 2) {
-                                canvas.draw_antialiased_gradient_polyline(outline_points.ptr(),
-                                        outline_colors.ptr(), outline_points.size(), 1.0f,
-                                        !polygon->antialiasing_use_indices);
+                                outline_points.push_back(outline_points[0]);
+                                outline_colors.push_back(outline_colors[0]);
                             }
+                        }
+                        if (outline_points.size() >= 2) {
+                            canvas.draw_antialiased_gradient_polyline(outline_points.ptr(),
+                                    outline_colors.ptr(), outline_points.size(), 1.0f,
+                                    !polygon->antialiasing_use_indices);
                         }
                     }
                 } break;
@@ -1439,6 +1493,90 @@ int RasterizerStorageXbox360::sky_get_radiance_size(RID p_sky) const {
     return sky ? sky->radiance_size : 0;
 }
 
+RID RasterizerStorageXbox360::skeleton_create() {
+    SkeletonData *skeleton = memnew(SkeletonData);
+    ERR_FAIL_COND_V(!skeleton, RID());
+    return skeleton_owner.make_rid(skeleton);
+}
+
+void RasterizerStorageXbox360::skeleton_allocate(RID p_skeleton, int p_bones, bool p_2d_skeleton) {
+    SkeletonData *skeleton = skeleton_owner.getornull(p_skeleton);
+    ERR_FAIL_NULL(skeleton);
+    const int bone_count = MAX(p_bones, 0);
+    skeleton->use_2d = p_2d_skeleton;
+    skeleton->bones.resize(bone_count);
+    skeleton->bones_2d.resize(bone_count);
+    for (int i = 0; i < bone_count; ++i) {
+        skeleton->bones.write[i] = Transform();
+        skeleton->bones_2d.write[i] = Transform2D();
+    }
+    skeleton->revision++;
+}
+
+void RasterizerStorageXbox360::skeleton_set_base_transform_2d(RID p_skeleton,
+        const Transform2D &p_base_transform) {
+    SkeletonData *skeleton = skeleton_owner.getornull(p_skeleton);
+    if (!skeleton) return;
+    skeleton->base_transform_2d = p_base_transform;
+    skeleton->revision++;
+}
+
+void RasterizerStorageXbox360::skeleton_set_world_transform(RID p_skeleton, bool p_enable,
+        const Transform &p_world_transform) {
+    (void)p_skeleton; (void)p_enable; (void)p_world_transform;
+}
+
+int RasterizerStorageXbox360::skeleton_get_bone_count(RID p_skeleton) const {
+    const SkeletonData *skeleton = skeleton_owner.getornull(p_skeleton);
+    return skeleton ? skeleton->bones.size() : 0;
+}
+
+void RasterizerStorageXbox360::skeleton_bone_set_transform(RID p_skeleton, int p_bone,
+        const Transform &p_transform) {
+    SkeletonData *skeleton = skeleton_owner.getornull(p_skeleton);
+    if (!skeleton || skeleton->use_2d || p_bone < 0 || p_bone >= skeleton->bones.size()) return;
+    skeleton->bones.write[p_bone] = p_transform;
+    skeleton->revision++;
+}
+
+Transform RasterizerStorageXbox360::skeleton_bone_get_transform(RID p_skeleton, int p_bone) const {
+    const SkeletonData *skeleton = skeleton_owner.getornull(p_skeleton);
+    if (!skeleton || skeleton->use_2d || p_bone < 0 || p_bone >= skeleton->bones.size())
+        return Transform();
+    return skeleton->bones[p_bone];
+}
+
+void RasterizerStorageXbox360::skeleton_bone_set_transform_2d(RID p_skeleton, int p_bone,
+        const Transform2D &p_transform) {
+    SkeletonData *skeleton = skeleton_owner.getornull(p_skeleton);
+    if (!skeleton || !skeleton->use_2d || p_bone < 0 || p_bone >= skeleton->bones_2d.size()) return;
+    skeleton->bones_2d.write[p_bone] = p_transform;
+    skeleton->revision++;
+}
+
+Transform2D RasterizerStorageXbox360::skeleton_bone_get_transform_2d(RID p_skeleton,
+        int p_bone) const {
+    const SkeletonData *skeleton = skeleton_owner.getornull(p_skeleton);
+    if (!skeleton || !skeleton->use_2d || p_bone < 0 || p_bone >= skeleton->bones_2d.size())
+        return Transform2D();
+    return skeleton->bones_2d[p_bone];
+}
+
+uint32_t RasterizerStorageXbox360::skeleton_get_revision(RID p_skeleton) const {
+    const SkeletonData *skeleton = skeleton_owner.getornull(p_skeleton);
+    return skeleton ? skeleton->revision : 0;
+}
+
+bool RasterizerStorageXbox360::skeleton_is_2d(RID p_skeleton) const {
+    const SkeletonData *skeleton = skeleton_owner.getornull(p_skeleton);
+    return skeleton && skeleton->use_2d;
+}
+
+Transform2D RasterizerStorageXbox360::skeleton_get_base_transform_2d(RID p_skeleton) const {
+    const SkeletonData *skeleton = skeleton_owner.getornull(p_skeleton);
+    return skeleton ? skeleton->base_transform_2d : Transform2D();
+}
+
 RID RasterizerStorageXbox360::shader_create() {
     ShaderData *shader = memnew(ShaderData);
     ERR_FAIL_COND_V(!shader, RID());
@@ -1841,6 +1979,12 @@ bool RasterizerStorageXbox360::free(RID p_rid) {
         SkyData *sky = sky_owner.get(p_rid);
         sky_owner.free(p_rid);
         memdelete(sky);
+        return true;
+    }
+    if (skeleton_owner.owns(p_rid)) {
+        SkeletonData *skeleton = skeleton_owner.get(p_rid);
+        skeleton_owner.free(p_rid);
+        memdelete(skeleton);
         return true;
     }
     for (int i = texture_revisions.size() - 1; i >= 0; --i) {
@@ -2553,9 +2697,13 @@ void RasterizerSceneXbox360::environment_set_tonemap(RID p_env, VS::EnvironmentT
         environment->tonemap_exposure = p_exposure > 0.0f ? p_exposure : 1.0f;
         environment->tonemap_white = p_white > 0.0f ? p_white : 1.0f;
     }
-    (void)p_min_luminance; (void)p_max_luminance; (void)p_auto_exp_speed; (void)p_auto_exp_scale;
-    if (p_auto_exposure) {
-        report_unsupported_environment_effect(UNSUPPORTED_ENV_TONEMAP, "auto exposure");
+    if (environment) {
+        environment->tonemap_auto_exposure = p_auto_exposure;
+        environment->tonemap_auto_exposure_min = p_min_luminance;
+        environment->tonemap_auto_exposure_max = p_max_luminance;
+        environment->tonemap_auto_exposure_speed = p_auto_exp_speed;
+        environment->tonemap_auto_exposure_grey = p_auto_exp_scale;
+        if (!p_auto_exposure) environment->tonemap_auto_exposure_initialized = false;
     }
 }
 
@@ -2594,16 +2742,20 @@ void RasterizerSceneXbox360::environment_set_fog_depth(RID p_env, bool p_enable,
         environment->fog_depth_begin = p_depth_begin;
         environment->fog_depth_end = p_depth_end;
         environment->fog_depth_curve = p_depth_curve;
+        environment->fog_transmit_enabled = p_transmit;
+        environment->fog_transmit_curve = p_transmit_curve;
     }
-    (void)p_transmit_curve;
-    if (p_transmit)
-        report_unsupported_environment_effect(UNSUPPORTED_ENV_FOG, "transparent fog transmission");
 }
 
 void RasterizerSceneXbox360::environment_set_fog_height(RID p_env, bool p_enable, float p_min_height,
         float p_max_height, float p_height_curve) {
-    (void)p_env; (void)p_min_height; (void)p_max_height; (void)p_height_curve;
-    if (p_enable) report_unsupported_environment_effect(UNSUPPORTED_ENV_FOG, "fog and fog gradients");
+    EnvironmentData *environment = environment_owner.getornull(p_env);
+    if (environment) {
+        environment->fog_height_enabled = p_enable;
+        environment->fog_height_min = p_min_height;
+        environment->fog_height_max = p_max_height;
+        environment->fog_height_curve = p_height_curve;
+    }
 }
 
 void RasterizerSceneXbox360::environment_set_background(RID p_env, VS::EnvironmentBG p_bg) {
@@ -3501,16 +3653,43 @@ void RasterizerSceneXbox360::render_scene(const Transform &p_cam_transform,
         }
     }
 
-    if (environment && environment->fog_enabled && environment->fog_depth_enabled) {
-        const float fog_color[3] = {
+    if (environment && environment->fog_enabled &&
+            (environment->fog_depth_enabled || environment->fog_height_enabled)) {
+        const float base_fog_color[3] = {
             environment->fog_color.r, environment->fog_color.g, environment->fog_color.b
         };
+        const bool height_fog_enabled = environment->fog_height_enabled;
+        CameraMatrix fog_inverse_projection;
+        if (height_fog_enabled) fog_inverse_projection = p_cam_projection.inverse();
         const size_t pixel_count = (size_t)width * (size_t)height;
         for (size_t i = 0; i < pixel_count; ++i) {
             if (!depth_buffer || !(depth_buffer[i] < 3.402823466e+38F)) continue;
-            const float factor = xbox360_fog_factor_depth(depth_buffer[i],
-                    environment->fog_depth_begin, environment->fog_depth_end,
-                    environment->fog_depth_curve);
+            const float depth_value = depth_buffer[i];
+            const float depth_factor = environment->fog_depth_enabled ?
+                    xbox360_fog_factor_depth(depth_value,
+                            environment->fog_depth_begin, environment->fog_depth_end,
+                            environment->fog_depth_curve) : 0.0f;
+            float height_factor = 0.0f;
+            if (height_fog_enabled) {
+                const int px = (int)(i % (size_t)width);
+                const int py = (int)(i / (size_t)width);
+                const float ndc_x = ((float)px + 0.5f) / (float)width * 2.0f - 1.0f;
+                const float ndc_y = 1.0f - ((float)py + 0.5f) / (float)height * 2.0f;
+                const Vector3 ray = fog_inverse_projection.xform(Vector3(ndc_x, ndc_y, 0.0f));
+                Vector3 view_position;
+                if (p_cam_ortogonal) {
+                    view_position = Vector3(ray.x, ray.y, -depth_value);
+                } else if (fabsf(ray.z) > 1.0e-8f) {
+                    view_position = ray * (-depth_value / ray.z);
+                } else {
+                    view_position = Vector3(0.0f, 0.0f, -depth_value);
+                }
+                const float world_y = p_cam_transform.xform(view_position).y;
+                height_factor = xbox360_fog_factor_height(world_y,
+                        environment->fog_height_min, environment->fog_height_max,
+                        environment->fog_height_curve);
+            }
+            const float factor = MAX(depth_factor, height_factor);
             if (factor <= 0.0f) continue;
             const uint32_t pixel = pixels[i];
             const float color[3] = {
@@ -3518,6 +3697,13 @@ void RasterizerSceneXbox360::render_scene(const Transform &p_cam_transform,
                 ((pixel >> 8) & 255u) / 255.0f,
                 (pixel & 255u) / 255.0f
             };
+            float fog_color[3] = { base_fog_color[0], base_fog_color[1], base_fog_color[2] };
+            if (environment->fog_depth_enabled && environment->fog_transmit_enabled) {
+                const float fog_z = xbox360_fog_depth_z(depth_value,
+                        environment->fog_depth_begin, environment->fog_depth_end);
+                xbox360_fog_color_transmit(color, base_fog_color, fog_z,
+                        environment->fog_transmit_curve, fog_color);
+            }
             float fogged[3];
             xbox360_apply_fog(color, fog_color, factor, fogged);
             pixels[i] = (pixel & 0xFF000000u) |
@@ -3528,8 +3714,25 @@ void RasterizerSceneXbox360::render_scene(const Transform &p_cam_transform,
     }
 
     if (environment) {
-        const bool apply_tonemap = environment->tonemap_mode != XBOX360_TONE_LINEAR ||
-                fabsf(environment->tonemap_exposure - 1.0f) > 0.0001f ||
+        float effective_exposure = environment->tonemap_exposure;
+        if (environment->tonemap_auto_exposure) {
+            const size_t pixel_count = (size_t)width * (size_t)height;
+            const float target = xbox360_auto_exposure_scene_average(pixels, pixel_count);
+            const float adapted = xbox360_auto_exposure_adapt(target,
+                    environment->tonemap_auto_exposure_current,
+                    environment->tonemap_auto_exposure_initialized,
+                    environment->tonemap_auto_exposure_min,
+                    environment->tonemap_auto_exposure_max,
+                    environment->tonemap_auto_exposure_speed, 1.0f / 60.0f);
+            environment->tonemap_auto_exposure_current = adapted;
+            environment->tonemap_auto_exposure_initialized = true;
+            effective_exposure = xbox360_auto_exposure_multiplier(
+                    environment->tonemap_exposure, adapted,
+                    environment->tonemap_auto_exposure_grey);
+        }
+        const bool apply_tonemap = environment->tonemap_auto_exposure ||
+                environment->tonemap_mode != XBOX360_TONE_LINEAR ||
+                fabsf(effective_exposure - 1.0f) > 0.0001f ||
                 fabsf(environment->tonemap_white - 1.0f) > 0.0001f;
         const bool apply_adjustment = environment->adjustment_enabled;
         if (apply_tonemap || apply_adjustment) {
@@ -3546,7 +3749,7 @@ void RasterizerSceneXbox360::render_scene(const Transform &p_cam_transform,
                 float tonemapped[3];
                 if (apply_tonemap) {
                     xbox360_tonemap_color(linear, environment->tonemap_mode,
-                            environment->tonemap_exposure, environment->tonemap_white, tonemapped);
+                            effective_exposure, environment->tonemap_white, tonemapped);
                 } else {
                     tonemapped[0] = linear[0];
                     tonemapped[1] = linear[1];

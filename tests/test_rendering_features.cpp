@@ -141,6 +141,62 @@ int main() {
     xbox360_apply_fog(scene_color, fog_color, 1.0f, fogged);
     assert(fabsf(fogged[0] - 0.2f) < 1.0e-6f);
 
+    /* Height fog follows pow(smoothstep(min, max, y), curve). */
+    assert(xbox360_fog_factor_height(-1.0f, 0.0f, 10.0f, 1.0f) == 0.0f);
+    assert(xbox360_fog_factor_height(11.0f, 0.0f, 10.0f, 1.0f) == 1.0f);
+    assert(fabsf(xbox360_fog_factor_height(5.0f, 0.0f, 10.0f, 1.0f) - 0.5f) < 1.0e-6f);
+    assert(fabsf(xbox360_fog_factor_height(5.0f, 0.0f, 10.0f, 2.0f) - 0.25f) < 1.0e-6f);
+    assert(fabsf(xbox360_fog_depth_z(55.0f, 10.0f, 100.0f) - 0.5f) < 1.0e-6f);
+    float transmitted_fog[3];
+    const float bright_scene[3] = {0.8f, 0.2f, 0.2f};
+    xbox360_fog_color_transmit(bright_scene, fog_color, 0.5f, 1.0f, transmitted_fog);
+    assert(fabsf(transmitted_fog[0] - 0.5f) < 1.0e-6f);
+    assert(fabsf(transmitted_fog[1] - 0.3f) < 1.0e-6f);
+    xbox360_fog_color_transmit(bright_scene, fog_color, 1.0f, 1.0f, transmitted_fog);
+    assert(fabsf(transmitted_fog[0] - 0.2f) < 1.0e-6f);
+
+    /* 2D skeleton skinning applies S * sum(weight * bone) * S^-1. */
+    const float skin_point[2] = {2.0f, 3.0f};
+    const float identity_2d[6] = {1, 0, 0, 1, 0, 0};
+    const float translate_bone[6] = {1, 0, 0, 1, 10, 20};
+    const float bone_list[1][6] = {{1, 0, 0, 1, 10, 20}};
+    const int one_bone[4] = {0, 0, 0, 0};
+    const float one_weight[4] = {1, 0, 0, 0};
+    float skinned_point[2];
+    xbox360_skin_canvas_point(skin_point, one_bone, one_weight, 1,
+            bone_list, identity_2d, skinned_point);
+    assert(fabsf(skinned_point[0] - 12.0f) < 1.0e-5f);
+    assert(fabsf(skinned_point[1] - 23.0f) < 1.0e-5f);
+    const float two_bones[2][6] = {
+        {2, 0, 0, 1, 0, 0}, {1, 0, 0, 1, 5, 0}
+    };
+    const int two_indices[4] = {0, 1, 0, 0};
+    const float two_weights[4] = {0.5f, 0.5f, 0.0f, 0.0f};
+    xbox360_skin_canvas_point(skin_point, two_indices, two_weights, 2,
+            two_bones, identity_2d, skinned_point);
+    assert(fabsf(skinned_point[0] - 5.5f) < 1.0e-5f);
+    assert(fabsf(skinned_point[1] - 3.0f) < 1.0e-5f);
+    const float scaled_base[6] = {2, 0, 0, 2, 0, 0};
+    xbox360_skin_canvas_point(skin_point, one_bone, one_weight, 1,
+            &translate_bone, scaled_base, skinned_point);
+    assert(fabsf(skinned_point[0] - 22.0f) < 1.0e-5f);
+    assert(fabsf(skinned_point[1] - 43.0f) < 1.0e-5f);
+    const float zero_weights[4] = {0, 0, 0, 0};
+    xbox360_skin_canvas_point(skin_point, one_bone, zero_weights, 1,
+            bone_list, identity_2d, skinned_point);
+    assert(skinned_point[0] == 2.0f && skinned_point[1] == 3.0f);
+
+    /* Auto exposure averages max linear RGB and adapts/clamps temporal value. */
+    const uint32_t exposure_pixels[4] = { 0xFF808080u, 0xFF808080u, 0x00000000u, 0xFF808080u };
+    const float exposure_average = xbox360_auto_exposure_scene_average(exposure_pixels, 3);
+    assert(fabsf(exposure_average - 0.2158605f) < 1.0e-4f);
+    assert(xbox360_auto_exposure_scene_average(nullptr, 4) == 0.0f);
+    assert(fabsf(xbox360_auto_exposure_adapt(0.5f, 0.0f, false, 0.05f, 0.2f, 0.5f, 1.0f) - 0.2f) < 1.0e-6f);
+    assert(fabsf(xbox360_auto_exposure_adapt(0.2f, 0.1f, true, 0.0f, 8.0f, 1.0f, 0.5f) - 0.15f) < 1.0e-6f);
+    assert(fabsf(xbox360_auto_exposure_adapt(0.2f, 0.1f, true, 0.0f, 8.0f, 0.5f, 0.0f) - 0.1f) < 1.0e-6f);
+    assert(fabsf(xbox360_auto_exposure_multiplier(2.0f, 0.5f, 0.4f) - 1.6f) < 1.0e-6f);
+    assert(xbox360_auto_exposure_multiplier(1.0f, 0.0f, 0.4f) == 40000.0f);
+
     /* Sky panorama unprojection and equirectangular UV mapping mirror the
      * pinned GLES3 copy shader, including the final Z flip and orientation. */
     const float identity[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};

@@ -511,6 +511,63 @@ static inline void xbox360_sky_mix_ambient_srgb(const float ambient_srgb[3],
     }
 }
 
+/* Apply one Godot Transform2D stored as {xx, xy, yx, yy, ox, oy}. */
+static inline void xbox360_canvas_transform_point(const float transform[6],
+        float x, float y, float &r_x, float &r_y) {
+    r_x = transform[0] * x + transform[2] * y + transform[4];
+    r_y = transform[1] * x + transform[3] * y + transform[5];
+}
+
+/* Skin one 2D CanvasItem vertex with four weighted bone transforms using the
+ * pinned GLES3 formula S * sum(weight * bone) * S^-1, where S is the skeleton
+ * base transform. Bone transforms are stored like Transform2D. */
+static inline void xbox360_skin_canvas_point(const float point[2],
+        const int bone_indices[4], const float weights[4], int bone_count,
+        const float (*bone_transforms)[6], const float base_transform[6],
+        float out[2]) {
+    if (!point || !out) return;
+    if (!bone_indices || !weights || !bone_transforms || bone_count <= 0 || !base_transform) {
+        out[0] = point[0];
+        out[1] = point[1];
+        return;
+    }
+    float source_x = point[0];
+    float source_y = point[1];
+    const float det = base_transform[0] * base_transform[3] -
+            base_transform[1] * base_transform[2];
+    if (fabsf(det) > 1.0e-8f) {
+        float inverse[6];
+        inverse[0] = base_transform[3] / det;
+        inverse[1] = -base_transform[1] / det;
+        inverse[2] = -base_transform[2] / det;
+        inverse[3] = base_transform[0] / det;
+        inverse[4] = -(inverse[0] * base_transform[4] + inverse[2] * base_transform[5]);
+        inverse[5] = -(inverse[1] * base_transform[4] + inverse[3] * base_transform[5]);
+        xbox360_canvas_transform_point(inverse, point[0], point[1], source_x, source_y);
+    }
+    float sum_x = 0.0f;
+    float sum_y = 0.0f;
+    float total_weight = 0.0f;
+    for (int i = 0; i < 4; ++i) {
+        const float weight = weights[i];
+        const int bone = bone_indices[i];
+        if (!(weight > 0.0f) || weight != weight || bone < 0 || bone >= bone_count) continue;
+        float bone_x = 0.0f;
+        float bone_y = 0.0f;
+        xbox360_canvas_transform_point(bone_transforms[bone], source_x, source_y,
+                bone_x, bone_y);
+        sum_x += bone_x * weight;
+        sum_y += bone_y * weight;
+        total_weight += weight;
+    }
+    if (!(total_weight > 0.0f)) {
+        out[0] = point[0];
+        out[1] = point[1];
+        return;
+    }
+    xbox360_canvas_transform_point(base_transform, sum_x, sum_y, out[0], out[1]);
+}
+
 /* Environment depth fog factor matching Godot's linear depth fog range. */
 static inline float xbox360_fog_factor_depth(float depth, float begin, float end, float curve) {
     if (depth <= begin || end <= begin || depth != depth) return 0.0f;
@@ -519,6 +576,86 @@ static inline float xbox360_fog_factor_depth(float depth, float begin, float end
     curve = xbox360_clampf(curve, 0.0f, 1.0f);
     if (curve > 0.0f) factor = powf(factor, 1.0f + curve * 3.0f);
     return factor;
+}
+
+/* Height fog term from the pinned scene shader:
+ * pow(smoothstep(height_min, height_max, y), height_curve). */
+static inline float xbox360_fog_factor_height(float y, float min_height, float max_height,
+        float curve) {
+    if (y != y || !(max_height > min_height)) return 0.0f;
+    if (y <= min_height) return 0.0f;
+    if (y >= max_height) return 1.0f;
+    float t = (y - min_height) / (max_height - min_height);
+    t = xbox360_clampf(t, 0.0f, 1.0f);
+    float factor = t * t * (3.0f - 2.0f * t);
+    if (curve > 0.0f) factor = powf(factor, curve);
+    return xbox360_clampf(factor, 0.0f, 1.0f);
+}
+
+/* Smoothstep depth term used by GLES3 fog transmission. */
+static inline float xbox360_fog_depth_z(float depth, float begin, float end) {
+    if (depth <= begin || end <= begin || depth != depth) return 0.0f;
+    if (depth >= end) return 1.0f;
+    const float t = (depth - begin) / (end - begin);
+    return t * t * (3.0f - 2.0f * t);
+}
+
+/* Transparent fog transmission changes the fog colour toward the scene colour
+ * when transmission is low: mix(max(total_light, fog_color), fog_color,
+ * pow(fog_z, curve)). The CPU path applies this in display colour space. */
+static inline void xbox360_fog_color_transmit(const float color[3],
+        const float fog_color[3], float fog_z, float transmit_curve, float out[3]) {
+    fog_z = xbox360_clampf(fog_z, 0.0f, 1.0f);
+    float transmit = 1.0f;
+    if (fog_z > 0.0f) transmit = powf(fog_z, transmit_curve > 0.0f ? transmit_curve : 1.0f);
+    else transmit = transmit_curve > 0.0f ? 0.0f : 1.0f;
+    transmit = xbox360_clampf(transmit, 0.0f, 1.0f);
+    for (int i = 0; i < 3; ++i) {
+        const float base = color[i] > fog_color[i] ? color[i] : fog_color[i];
+        out[i] = base + (fog_color[i] - base) * transmit;
+    }
+}
+
+/* Auto exposure helpers matching Godot 3.5.3 exposure/tonemap shaders. The
+ * scene value is the average maximum linear RGB channel; the temporal value
+ * adapts by speed * delta_seconds and is clamped to min/max luminance. */
+static inline float xbox360_auto_exposure_scene_average(const uint32_t *pixels,
+        size_t count) {
+    if (!pixels || count == 0) return 0.0f;
+    double sum = 0.0;
+    size_t used = 0;
+    for (size_t i = 0; i < count; ++i) {
+        const uint32_t pixel = pixels[i];
+        if ((pixel >> 24) == 0u) continue;
+        const float r = xbox360_srgb_to_linear_channel(((pixel >> 16) & 255u) / 255.0f);
+        const float g = xbox360_srgb_to_linear_channel(((pixel >> 8) & 255u) / 255.0f);
+        const float b = xbox360_srgb_to_linear_channel((pixel & 255u) / 255.0f);
+        float maximum = r > g ? r : g;
+        if (b > maximum) maximum = b;
+        sum += (double)maximum;
+        ++used;
+    }
+    return used > 0 ? (float)(sum / (double)used) : 0.0f;
+}
+
+static inline float xbox360_auto_exposure_adapt(float target, float previous,
+        bool has_previous, float min_luminance, float max_luminance, float speed,
+        float delta_seconds) {
+    if (!(min_luminance >= 0.0f)) min_luminance = 0.0f;
+    if (!(max_luminance >= min_luminance)) max_luminance = min_luminance;
+    target = xbox360_clampf(target, min_luminance, max_luminance);
+    if (!has_previous) return target;
+    float adjust = speed * delta_seconds;
+    if (!(adjust >= 0.0f)) adjust = 0.0f;
+    if (adjust > 1.0f) adjust = 1.0f;
+    return xbox360_clampf(previous + (target - previous) * adjust,
+            min_luminance, max_luminance);
+}
+
+static inline float xbox360_auto_exposure_multiplier(float base_exposure,
+        float auto_exposure_value, float grey) {
+    const float denominator = auto_exposure_value > 1.0e-5f ? auto_exposure_value : 1.0e-5f;
+    return base_exposure * (grey > 0.0f ? grey : 0.0f) / denominator;
 }
 
 static inline void xbox360_apply_fog(const float color[3], const float fog_color[3],
