@@ -1300,7 +1300,10 @@ int main(void) {
         self.assertIn("multimesh_instance_get_transform_2d", renderer)
         self.assertIn("multimesh_get_visible_instances", renderer)
         self.assertIn("virtual void _multimesh_set_as_bulk_array", header)
-        self.assertIn("return NULL;", renderer.split("::_multimesh_get_interpolator", 1)[1].split("}", 1)[0])
+        interpolator = renderer.split("::_multimesh_get_interpolator", 1)[1].split("}", 1)[0]
+        self.assertIn("return &m->interpolator;", interpolator)
+        self.assertNotIn("(void)rid;", interpolator)
+        self.assertIn("RasterizerStorage::MMInterpolator interpolator;", header)
         self.assertIn("xbox360_multimesh_compute_layout", helper)
 
     def test_tiled_rect_uvs_scale_with_destination_extent(self):
