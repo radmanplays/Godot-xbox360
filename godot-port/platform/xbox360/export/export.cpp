@@ -89,7 +89,7 @@ Error EditorExportPlatformXbox360::modify_template(const Ref<EditorExportPreset>
 	std::vector<uint8_t> xex;
 
 	{
-		FileAccessRef file = FileAccess::open(p_path, FileAccess::READ);
+		Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::READ);
 		if (!file) {
 			add_message(EXPORT_MESSAGE_ERROR, TTR("Xbox 360 metadata"),
 					vformat(TTR("Cannot read the copied XEX template: \"%s\"."), p_path));
@@ -113,7 +113,7 @@ Error EditorExportPlatformXbox360::modify_template(const Ref<EditorExportPreset>
 	}
 
 	{
-		FileAccessRef file = FileAccess::open(p_path, FileAccess::WRITE);
+		Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::WRITE);
 		if (!file) {
 			add_message(EXPORT_MESSAGE_ERROR, TTR("Xbox 360 metadata"),
 					vformat(TTR("Cannot write the patched XEX: \"%s\"."), p_path));
