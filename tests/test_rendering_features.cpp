@@ -351,6 +351,26 @@ int main() {
                 assert(aa_pixels[y * 8 + x] == expected);
             }
         }
+
+        /* Antialiased polygon composition: filled quad plus closed AA outline.
+         * Interior stays opaque white; outside edge pixels get partial coverage. */
+        aa_canvas.clear(0xFF000000u);
+        aa_canvas.set_blend_mode(XBOX360_CANVAS_BLEND_MIX);
+        const Xbox360Point q0(2.0f, 2.0f), q1(6.0f, 2.0f);
+        const Xbox360Point q2(6.0f, 6.0f), q3(2.0f, 6.0f);
+        aa_canvas.fill_triangle(q0, q1, q2, 0xFFFFFFFFu);
+        aa_canvas.fill_triangle(q0, q2, q3, 0xFFFFFFFFu);
+        const Xbox360Point outline_points[5] = { q0, q1, q2, q3, q0 };
+        const uint32_t outline_colors[5] = {
+            0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu
+        };
+        aa_canvas.draw_antialiased_gradient_polyline(outline_points, outline_colors, 5, 1.0f, true);
+        assert(aa_pixels[3 * 8 + 3] == 0xFFFFFFFFu);
+        assert(aa_pixels[1 * 8 + 2] == 0xFF808080u);
+        assert(aa_pixels[2 * 8 + 1] == 0xFF808080u);
+        const float corner_coverage = xbox360_line_coverage(1.5f, 1.5f, 2.0f, 2.0f, 6.0f, 2.0f, 1.0f);
+        const uint32_t corner_gray = (uint32_t)(255.0f * corner_coverage + 0.5f);
+        assert(aa_pixels[1 * 8 + 1] == (0xFF000000u | (corner_gray << 16) | (corner_gray << 8) | corner_gray));
     }
 
     /* SSAO, depth of field, glow extraction/blur/blend and ARGB lerp. */

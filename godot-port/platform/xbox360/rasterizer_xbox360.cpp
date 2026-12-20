@@ -870,7 +870,6 @@ void RasterizerCanvasXbox360::canvas_render_items(Item *item, int p_z, const Col
                 case Command::TYPE_POLYGON: {
                     Item::CommandPolygon *polygon = static_cast<Item::CommandPolygon *>(base);
                     if (polygon->normal_map.is_valid()) log_canvas_unsupported_once(unsupported_canvas_normal_map_logged, "2D canvas normal maps");
-                    if (polygon->antialiased) log_canvas_unsupported_once(unsupported_canvas_antialias_logged, "antialiased canvas polygons");
                     if (polygon->bones.size() || polygon->weights.size()) log_canvas_unsupported_once(unsupported_canvas_skinning_logged, "2D canvas polygon skinning");
                     if (polygon->points.size() < 3) break;
                     TextureCacheEntry *texture = polygon->texture.is_valid() ? get_texture_cache(polygon->texture) : NULL;
@@ -907,6 +906,48 @@ void RasterizerCanvasXbox360::canvas_render_items(Item *item, int p_z, const Col
                                     false, 0.0f, 1.0f, 0.0f, 1.0f, &texture_sampling.sampling);
                         } else {
                             canvas.fill_colored_triangle(pa, pb, pc, color_a, color_b, color_c);
+                        }
+                    }
+                    /* Godot's desktop polygon antialiasing draws a smoothed
+                     * outline after the fill. Follow the same order for untextured
+                     * polygons; textured outlines and skinned outlines remain open. */
+                    if (polygon->antialiased) {
+                        if (textured) {
+                            if (!unsupported_canvas_antialias_textured_logged) {
+                                unsupported_canvas_antialias_textured_logged = true;
+                                xsdk_log_write("godot canvas: antialiased textured polygons are unsupported");
+                            }
+                        } else if (!polygon->bones.size() && !polygon->weights.size()) {
+                            Vector<Xbox360Point> outline_points;
+                            Vector<uint32_t> outline_colors;
+                            if (polygon->antialiasing_use_indices) {
+                                const int outline_count = polygon->indices.size() > 0 ?
+                                        MIN(MAX(polygon->count, 0), polygon->indices.size()) : 0;
+                                for (int i = 0; i < outline_count; ++i) {
+                                    const int index = polygon->indices[i];
+                                    if (index < 0 || index >= polygon->points.size()) continue;
+                                    outline_points.push_back(transform_point(item_transform,
+                                            polygon->points[index]));
+                                    outline_colors.push_back(color_to_argb(item_modulate *
+                                            vertex_color(polygon->colors, index)));
+                                }
+                            } else {
+                                for (int i = 0; i < polygon->points.size(); ++i) {
+                                    outline_points.push_back(transform_point(item_transform,
+                                            polygon->points[i]));
+                                    outline_colors.push_back(color_to_argb(item_modulate *
+                                            vertex_color(polygon->colors, i)));
+                                }
+                                if (outline_points.size() >= 2) {
+                                    outline_points.push_back(outline_points[0]);
+                                    outline_colors.push_back(outline_colors[0]);
+                                }
+                            }
+                            if (outline_points.size() >= 2) {
+                                canvas.draw_antialiased_gradient_polyline(outline_points.ptr(),
+                                        outline_colors.ptr(), outline_points.size(), 1.0f,
+                                        !polygon->antialiasing_use_indices);
+                            }
                         }
                     }
                 } break;

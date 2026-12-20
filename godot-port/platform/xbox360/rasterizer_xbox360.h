@@ -525,6 +525,7 @@ class RasterizerCanvasXbox360 : public RasterizerCanvasDummy {
     bool unsupported_canvas_material_logged;
     bool unsupported_canvas_normal_map_logged;
     bool unsupported_canvas_antialias_logged;
+    bool unsupported_canvas_antialias_textured_logged;
     bool unsupported_canvas_skinning_logged;
     void prune_texture_cache();
     TextureCacheEntry *get_texture_cache(RID texture);
@@ -539,7 +540,9 @@ public:
             storage(p_storage), cache_frame(0), unsupported_command_mask(0),
             unsupported_unknown_logged(false),
             unsupported_canvas_material_logged(false), unsupported_canvas_normal_map_logged(false),
-            unsupported_canvas_antialias_logged(false), unsupported_canvas_skinning_logged(false) {}
+            unsupported_canvas_antialias_logged(false),
+            unsupported_canvas_antialias_textured_logged(false),
+            unsupported_canvas_skinning_logged(false) {}
     virtual void canvas_render_items(Item *p_item_list, int p_z, const Color &p_modulate, Light *p_light,
             const Transform2D &p_transform);
 };

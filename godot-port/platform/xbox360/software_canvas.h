@@ -228,7 +228,7 @@ class Xbox360SoftwareCanvas {
      * owned by the nearest segment, so joins have a single union coverage
      * value and translucent polylines do not blend shared vertices twice. */
     void draw_antialiased_segment(const Xbox360Point *points, const uint32_t *colors,
-            int count, int segment, float line_width) {
+            int count, int segment, float line_width, bool closed = false) {
         const Xbox360Point &p0 = points[segment];
         const Xbox360Point &p1 = points[segment + 1];
         if (!finite_float(p0.x) || !finite_float(p0.y) ||
@@ -250,8 +250,17 @@ class Xbox360SoftwareCanvas {
                     p0.x, p0.y, p1.x, p1.y, line_width);
             if (!(coverage > 0.0f)) return;
             const double distance_squared = line_distance_squared(px, py, x0, y0, x1, y1);
-            for (int neighbor = segment - 1; neighbor <= segment + 1; neighbor += 2) {
-                if (neighbor < 0 || neighbor >= count - 1) continue;
+            const int segment_count = count - 1;
+            for (int offset = -1; offset <= 1; offset += 2) {
+                int neighbor = segment + offset;
+                if (closed) {
+                    if (segment_count <= 1) continue;
+                    if (neighbor < 0) neighbor = segment_count - 1;
+                    if (neighbor >= segment_count) neighbor = 0;
+                } else if (neighbor < 0 || neighbor >= segment_count) {
+                    continue;
+                }
+                if (neighbor == segment) continue;
                 const Xbox360Point &n0 = points[neighbor];
                 const Xbox360Point &n1 = points[neighbor + 1];
                 const double neighbor_distance_squared = line_distance_squared(
@@ -586,11 +595,11 @@ public:
     }
 
     void draw_antialiased_gradient_polyline(const Xbox360Point *points,
-            const uint32_t *colors, int count, float line_width) {
+            const uint32_t *colors, int count, float line_width, bool closed = false) {
         if (!points || !colors || count < 2 || !valid_clip() ||
                 !finite_float(line_width) || !(line_width > 0.0f)) return;
         for (int segment = 0; segment + 1 < count; ++segment) {
-            draw_antialiased_segment(points, colors, count, segment, line_width);
+            draw_antialiased_segment(points, colors, count, segment, line_width, closed);
         }
     }
 

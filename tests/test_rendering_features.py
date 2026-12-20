@@ -75,6 +75,13 @@ class RenderingFeatureTests(unittest.TestCase):
         self.assertIn("draw_antialiased_gradient_line", canvas)
         self.assertIn("draw_antialiased_gradient_polyline", canvas)
         self.assertIn("draw_antialiased_gradient_polyline(points.ptr(), colors.ptr()", renderer)
+        polygon_case = renderer.split("case Command::TYPE_POLYGON:", 1)[1].split(
+            "case Command::TYPE_TRANSFORM:", 1)[0]
+        self.assertIn("polygon->antialiasing_use_indices", polygon_case)
+        self.assertIn("draw_antialiased_gradient_polyline(outline_points.ptr()", polygon_case)
+        self.assertIn("!polygon->antialiasing_use_indices", polygon_case)
+        self.assertIn("antialiased textured polygons are unsupported", polygon_case)
+        self.assertNotIn("antialiased canvas polygons", polygon_case)
         self.assertIn("put_pixel_coverage", canvas)
         self.assertIn("xbox360_line_coverage", features)
         self.assertIn("line_distance_squared", canvas)
