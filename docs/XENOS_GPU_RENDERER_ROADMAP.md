@@ -1,7 +1,7 @@
 # Xenos GPU renderer roadmap
 
-**Status:** active implementation plan  
-**Backend choice:** direct xsdk Xenos command API; Vulkan4xenon is not a dependency  
+**Status:** active implementation plan
+**Backend choice:** direct xsdk Xenos command API; Vulkan4xenon is not a dependency
 **Compatibility policy:** retain the CPU renderer as the reference and fallback until a complete frame can be accepted by the GPU backend.
 
 This roadmap supersedes the renderer portion of the general implementation checklist. It is intentionally incremental: every milestone has a concrete code deliverable, host tests, a pinned PowerPC build gate and, where visual behavior is involved, a physical-console verification gate.
