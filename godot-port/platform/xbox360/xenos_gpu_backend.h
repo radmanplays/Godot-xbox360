@@ -4,6 +4,7 @@
 #include <stdint.h>
 
 #include "software_3d.h"
+#include "xenos_frame_plan.h"
 #include "xsdk/gpu.h"
 #include "xsdk/shader.h"
 
@@ -34,13 +35,11 @@ private:
     volatile uint32_t *vertex_buffer;
     uint32_t width;
     uint32_t height;
-    uint32_t vertex_count;
     uint32_t clear_color;
     bool initialized;
     bool vertex_shader_loaded;
     bool pixel_shader_loaded;
-    bool frame_supported;
-    bool scene_started;
+    Xbox360XenosFramePlan frame_plan;
     bool pending_gpu_work;
     uint32_t pending_fence;
 
@@ -73,7 +72,8 @@ public:
     void finalize();
 
     bool is_initialized() const { return initialized; }
-    bool is_frame_supported() const { return frame_supported; }
+    bool is_frame_supported() const { return frame_plan.is_supported(); }
+    uint32_t get_frame_rejection_mask() const { return frame_plan.rejection_mask_value(); }
 };
 
 #endif
