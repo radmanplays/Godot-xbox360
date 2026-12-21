@@ -26,7 +26,22 @@ This matrix separates what the pinned Vulkan layer documents from what the Godot
 
 “Candidate” means the low-level primitive exists at the pinned revision. It does not mean Godot's semantics are already mapped or validated.
 
-## 2. Explicit exclusions for the first slice
+## 2. Godot 3.5 integration points
+
+The Xbox 360 rasterizer currently splits the engine-facing work across these local classes. These are the boundaries the adapter must integrate with; they are not yet Vulkan-backed:
+
+| Engine boundary | Current Xbox 360 implementation | GPU adapter responsibility |
+|---|---|---|
+| Frame lifecycle | `RasterizerXbox360::initialize`, `begin_frame`, `end_frame`, private `present_frame` | Own instance/device/queue/swapchain lifetime and submit/present only after frame acceptance |
+| Target lifecycle | `set_current_render_target`, `restore_render_target`, `clear_render_target`, `blit_render_target_to_screen`, `output_lens_distorted_to_screen` | Track target identity, clear/load/store operations, transitions and screen composition; reject unsupported targets/effects |
+| 3D scene | `RasterizerSceneXbox360::render_scene`; mesh preparation in `render_mesh_instance` | Record mesh draws and state without retaining transient Godot pointers; eventually move transforms and vertex processing to shaders |
+| 2D scene | `RasterizerCanvasXbox360::canvas_render_items` | Preserve painter order, clip state, blend state, texture changes and mixed 2D/3D composition; first slice should reject the entire GPU frame when CanvasItems are present |
+| Resource storage | `RasterizerStorageXbox360` texture, material, mesh, multimesh and render-target methods | Convert Godot RIDs into revisioned backend resources; defer updates/frees until the last referencing fence completes |
+| Unsupported effects | Existing environment, material, render-target and CanvasItem rejection paths | Feed one frame-level rejection state; never silently omit an operation or submit only the accepted subset |
+
+The first GPU slice should enter through the frame/scene boundaries and use only a known opaque mesh fixture. It must not bypass the existing render-target or CanvasItem paths: until those operations are recorded or explicitly rejected, the CPU framebuffer remains the complete fallback. The current direct-Xenos hook inside `render_mesh_instance` is a diagnostic/bring-up path, not the final resource model.
+
+## 3. Explicit exclusions for the first slice
 
 | Feature | Constraint at the Vulkan4xenon pin | Port behavior |
 |---|---|---|
@@ -45,7 +60,7 @@ This matrix separates what the pinned Vulkan layer documents from what the Godot
 
 The upstream limits and deviations are revision-specific. Re-check the pinned SUPPORT.md before widening this table or updating the dependency pin.
 
-## 3. Shader and asset pipeline gate
+## 4. Shader and asset pipeline gate
 
 The dependency's documented path is:
 
@@ -57,7 +72,7 @@ The dependency's documented path is:
 
 Godot's shader language is not GLSL by default. This port must not assume Godot-generated GLES shader source can be passed directly to this pipeline. The first implementation should use a small set of hand-authored, fixed-function-equivalent shaders for the initial opaque mesh slice. A later shader translator or material compiler is a separate project.
 
-## 4. Resource and lifetime rules
+## 5. Resource and lifetime rules
 
 - Keep Vulkan4xenon types out of the public, API-neutral renderer interface.
 - Give every GPU resource an owner, size, format, revision and last-use fence.
@@ -66,7 +81,7 @@ Godot's shader language is not GLSL by default. This port must not assume Godot-
 - Keep upload staging and GPU-readable memory distinct. The documented cached CPU memory type is not GPU-readable for ordinary vertex/index/uniform use.
 - Make all allocation, descriptor, command-list and vertex/index capacity failures reject the complete GPU frame.
 
-## 5. Whole-frame fallback contract
+## 6. Whole-frame fallback contract
 
 The current direct-Xenos path still CPU-rasterizes its eligible triangles. That is intentional: if a later CanvasItem, transparent draw, viewport operation or unsupported material rejects the GPU frame, the CPU framebuffer remains complete.
 
@@ -78,7 +93,7 @@ The Vulkan-backed renderer must preserve that property:
 4. Only skip CPU raster work after the full-frame acceptance and fallback tests pass.
 5. Reject malformed commands, missing resources, shader/pipeline failures and budget overflow deterministically.
 
-## 6. Required test gates
+## 7. Required test gates
 
 ### Host tests
 - Capability whitelist tests for image formats, shader variants, descriptor counts and device limits.
