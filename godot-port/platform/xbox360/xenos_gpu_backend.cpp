@@ -148,8 +148,9 @@ void Xbox360XenosGpuBackend::begin_frame() {
 }
 
 void Xbox360XenosGpuBackend::set_clear_color(uint32_t p_argb) {
-    if (frame_plan.scene_started() || frame_plan.vertex_count() > 0)
-        frame_plan.reject(XBOX360_XENOS_REJECT_INVALID_ORDER);
+    /* Only accelerate frames for which Godot explicitly requested a clear.
+     * This preserves Viewport clear_mode=NEVER and keep-previous semantics. */
+    (void)frame_plan.record_clear();
     clear_color = p_argb;
 }
 
