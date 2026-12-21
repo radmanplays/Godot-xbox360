@@ -1,0 +1,103 @@
+# GPU renderer backend decision
+
+**Decision:** prototype a Vulkan4xenon-backed renderer behind an API-neutral Xbox 360 GPU interface. Keep the existing CPU renderer as the reference/fallback and retain the direct-Xenos path as a low-level bring-up reference. Do not extend the direct-Xenos renderer as the primary feature path until the Vulkan4xenon integration spike is evaluated.
+
+**Pinned evaluation source:** [xenosworks/vulkan4xenon](https://github.com/xenosworks/vulkan4xenon) at `077b5e2a6e1d2944922e1402c712b5e50bcc3740` (2026-12-05). This is an evaluation pin, not yet a runtime dependency of Godot.
+
+## Why this is the preferred experiment
+
+Godot 3.5's built-in 3D backends are GLES2 and GLES3, both OpenGL-based. Godot 3.5 does not have the Godot 4 RenderingDevice/Vulkan renderer to select for this platform. Therefore, the task is not to enable an existing Godot Vulkan renderer; it is to implement a new Xbox 360 renderer against Godot 3.5's rendering interface.
+
+Vulkan4xenon has already implemented much of the low-level GPU machinery that the current direct-Xenos experiment would otherwise need to grow: graphics pipelines, vertex/index buffers, sampled images, samplers, descriptor sets, render passes, command buffers, fences, swapchains and presentation. It is built on xsdk's Xenos GPU layer, not a separate hardware driver. Its README reports that its console test title passed 523/523 checks and its benchmark passed 17/17 checks on 2026-10-21; it also reports a game built on it running on console hardware.
+
+It is nevertheless a deliberately limited Vulkan 1.0 subset and does not claim Vulkan conformance. Its support document records deviations and unsupported cases, including no compute stage, one graphics queue, no sparse binding, restricted descriptor types and constrained shader/format support. It also documents Xenos-specific memory behavior and shader lowering through xost. We must treat `docs/SUPPORT.md` as a capability contract, not infer support from the presence of a Vulkan function.
+
+## Options weighed
+
+| Option | Benefits | Costs and risks | Decision |
+|---|---|---|---|
+| Vulkan4xenon | Reuses a substantial, console-tested resource/pipeline/command/synchronization layer; Vulkan-shaped API is a useful boundary between Godot and Xenos. | Not full Vulkan; shader language, formats, limits, render-pass behavior and memory types have restrictions. Godot 3.5 still needs a new renderer implementation and shader translation/asset pipeline. | **Primary prototype.** |
+| Direct xsdk/Xenos | Small dependency surface and direct control of Xenos/eDRAM; useful for debugging the hardware and validating display/fence behavior. | The current Godot path only submits a narrow opaque/untextured triangle list. Growing it means independently implementing resource lifetime, pipelines, textures, render targets, shader tooling, command recording and synchronization. | Keep as bring-up/reference; do not make it the main expansion path yet. |
+| OpenGL/GLES | Godot 3.5 already contains GLES2/GLES3 renderer implementations for other platforms. | Xbox 360 has no OpenGL driver in this port. A GL-to-Vulkan shim would add another large compatibility layer and still would not make Vulkan4xenon a full GL driver. | Do not target as the native Xbox 360 backend. |
+| CPU software renderer | Works without a GPU API and gives a deterministic reference/fallback for unsupported frames. | CPU-bound and not the desired final performance path. | Keep throughout development. |
+
+## Proposed architecture
+
+Keep Godot-facing resource and draw semantics separate from either graphics API:
+
+1. **Godot 3.5 renderer front-end:** implements the engine's rasterizer/visual-server contract and owns Godot RIDs, state changes and feature compatibility.
+2. **API-neutral Xbox 360 GPU layer:** owns resource handles/revisions, pipeline descriptions, frame command recording, render-target tracking, memory budgets and fence-aware lifetime. Do not expose `Vk*` or xsdk types in this layer's public interface.
+3. **Backend adapters:** implement the neutral operations using Vulkan4xenon first. Keep a direct-xsdk adapter only for low-level bring-up or for a feature Vulkan4xenon cannot express.
+4. **CPU executor/presenter:** remains an independent complete fallback. Reject a GPU frame as a whole if any present-affecting operation is unsupported.
+
+Do not try to call Godot 3.5's GLES renderer through a pretend GL implementation. Translate Godot render operations into the neutral layer, then into Vulkan4xenon commands. Likewise, do not assume that compiling Vulkan4xenon means Godot's shaders are compatible: Godot shader-language output needs a controlled conversion or a small supported shader set compiled to SPIR-V and lowered by xost. Generated Xenos shader containers must be bundled and versioned with the exported game.
+
+## Staged roadmap and gates
+
+### Step 0 — prove the dependency builds with the pinned xsdk
+
+- Pin the Vulkan4xenon revision above.
+- Compile its static library and standalone test/benchmark XEX files with the same xsdk PowerPC toolchain used by this port.
+- Archive the resulting XEX files and build log as CI artifacts.
+- Do not link the library into Godot yet.
+
+**Exit gate:** clean CI compilation/linking of the library, test title and benchmark against the exact xsdk pin used by this port.
+
+### Step 1 — create the capability/compatibility matrix
+
+- Map Godot 3.5's minimum useful 2D and 3D renderer operations to `vulkan4xenon/docs/SUPPORT.md`.
+- Start with clears, viewport/scissor, opaque indexed triangles, depth test/write, vertex buffers, uniform buffers, RGBA8/BC textures, samplers, blend modes and fences.
+- Mark unsupported compute, advanced image types, descriptor arrays, unavailable formats, shader constructs and Xenos-specific deviations explicitly.
+- Identify which Godot shaders can be translated to the xost/SPIR-V path and build representative shader fixtures.
+
+**Exit gate:** every operation in the initial renderer scope has a known Vulkan4xenon support path and a CPU fallback behavior.
+
+### Step 2 — implement a minimum Vulkan4xenon device adapter
+
+- Initialize and tear down Vulkan instance/device/queue/surface/swapchain cleanly.
+- Add a small command recorder with explicit render-pass, pipeline, buffer and fence ownership.
+- Draw a known clear + coloured triangle into the console display.
+- Compare the result against the existing direct-Xenos bootstrap output and CPU reference.
+- Keep this path behind an experimental renderer setting.
+
+**Exit gate:** the same smoke scene renders correctly on physical hardware with clean repeated startup/shutdown and no fence/resource reuse errors.
+
+### Step 3 — implement GPU resources and basic 3D
+
+- Add revisioned vertex/index buffers and defer updates/frees until the last referencing fence completes.
+- Move model/view/projection transforms to vertex shaders for the supported mesh subset.
+- Add RGBA8/BC texture upload, filtering/wrap, basic materials, depth and blend state.
+- Keep unsupported resources on the CPU path.
+
+**Exit gate:** a documented set of meshes/materials renders with CPU/GPU image parity within a stated tolerance.
+
+### Step 4 — whole-frame preflight and fallback
+
+- Record all draws, clears, target changes, CanvasItems, blits and viewport composition before selecting the renderer.
+- Reject the whole GPU frame if any operation is unsupported, malformed or over budget.
+- Preserve the CPU path until preflight has completed; only skip CPU raster work for a fully accepted frame.
+- Test late unsupported operations, nested Viewports, transparent ordering, clears, and command/resource overflow.
+
+**Exit gate:** no partially rendered GPU frame can replace a complete CPU frame.
+
+### Step 5 — expand 2D, Viewports and engine features
+
+- Add CanvasItem ordering and supported blend modes.
+- Add off-screen render targets and eDRAM-aware pass transitions.
+- Add skinning, particles, lighting and post effects one feature at a time, subject to shader and format limits.
+- Keep a feature matrix synchronized with code and tests.
+
+**Exit gate:** each feature has automated host coverage, a pinned PowerPC build and physical-console visual validation.
+
+### Step 6 — parity, profiling and backend decision
+
+- Compare representative 2D/3D scenes against CPU reference images.
+- Measure CPU time, GPU time, frame latency, upload/readback traffic, resolve costs and peak memory on console.
+- Enable GPU rendering by default only when correctness, stability and end-to-end performance are demonstrated.
+- Retain direct xsdk only where it materially improves a feature or diagnostic path; otherwise remove duplicated renderer logic.
+
+## Current state and honesty boundary
+
+The existing in-engine direct-Xenos backend is still only a narrow opaque/untextured 3D bring-up path. Godot still prepares and CPU-rasterizes those triangles, so it has not yet demonstrated a CPU-time reduction or a speedup. The current successful PowerPC build validates the Godot Xbox 360 runtime/templates, not Vulkan4xenon integration. The current editor build validates exporter compilation, not a completed export workflow until the editor smoke workflow passes.
+
+No Vulkan4xenon code is linked into Godot at this decision point. No Xbox 360 hardware is available in this environment, so visual correctness, boot behavior and performance must be confirmed by a physical-console test.
