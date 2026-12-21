@@ -70,6 +70,7 @@ public:
     // possibly in-flight GPU resolve with a CPU upload.
     bool present(uint32_t p_front_buffer_address);
     void finalize();
+    void device_closed();
 
     bool is_initialized() const { return initialized; }
     bool is_frame_supported() const { return frame_plan.is_supported(); }
