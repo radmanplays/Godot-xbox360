@@ -41,6 +41,7 @@ private:
     bool pixel_shader_loaded;
     bool frame_supported;
     bool scene_started;
+    bool pending_gpu_work;
 
     XsdkDepthStencilState background_depth_state;
     XsdkDepthStencilState scene_depth_state;
