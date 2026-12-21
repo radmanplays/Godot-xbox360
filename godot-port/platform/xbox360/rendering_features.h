@@ -2092,4 +2092,116 @@ static inline bool xbox360_decode_bc5_image(const uint8_t *source, int width, in
 }
 
 
+/* ETC1 RGB block decoder. An 8-byte block decodes to a 4x4 RGB tile; alpha is
+ * kept opaque because ETC1 stores colour only. */
+static inline void xbox360_decode_etc1_block(const uint8_t *block, uint8_t *rgba,
+        int stride_bytes) {
+    if (!block || !rgba || stride_bytes < 12) return;
+    static const int modifier_table[8][4] = {
+        { 2, 8, -2, -8 }, { 5, 17, -5, -17 }, { 9, 29, -9, -29 },
+        { 13, 42, -13, -42 }, { 18, 60, -18, -60 }, { 24, 80, -24, -80 },
+        { 33, 106, -33, -106 }, { 47, 183, -47, -183 }
+    };
+    static const int lookup[8] = { 0, 1, 2, 3, -4, -3, -2, -1 };
+    const uint32_t base = ((uint32_t)block[0] << 24) | ((uint32_t)block[1] << 16) |
+            ((uint32_t)block[2] << 8) | (uint32_t)block[3];
+    const uint32_t pixels = ((uint32_t)block[4] << 24) | ((uint32_t)block[5] << 16) |
+            ((uint32_t)block[6] << 8) | (uint32_t)block[7];
+    const int diff = (base & 2u) ? 1 : 0;
+    const int flip = (base & 1u) ? 1 : 0;
+    const int cw1 = (base >> 5) & 7;
+    const int cw2 = (base >> 2) & 7;
+    int r1 = 0, r2 = 0, g1 = 0, g2 = 0, b1 = 0, b2 = 0;
+    if (diff) {
+        const int r1_5 = (base >> 27) & 31;
+        const int dr2 = (base >> 24) & 7;
+        const int g1_5 = (base >> 19) & 31;
+        const int dg2 = (base >> 16) & 7;
+        const int b1_5 = (base >> 11) & 31;
+        const int db2 = (base >> 8) & 7;
+        r1 = (r1_5 << 3) | (r1_5 >> 2);
+        int r2_5 = (r1_5 + lookup[dr2]) & 31;
+        r2 = (r2_5 << 3) | (r2_5 >> 2);
+        g1 = (g1_5 << 3) | (g1_5 >> 2);
+        int g2_5 = (g1_5 + lookup[dg2]) & 31;
+        g2 = (g2_5 << 3) | (g2_5 >> 2);
+        b1 = (b1_5 << 3) | (b1_5 >> 2);
+        int b2_5 = (b1_5 + lookup[db2]) & 31;
+        b2 = (b2_5 << 3) | (b2_5 >> 2);
+    } else {
+        r1 = (((base >> 28) & 15) << 4) | ((base >> 28) & 15);
+        r2 = (((base >> 24) & 15) << 4) | ((base >> 24) & 15);
+        g1 = (((base >> 20) & 15) << 4) | ((base >> 20) & 15);
+        g2 = (((base >> 16) & 15) << 4) | ((base >> 16) & 15);
+        b1 = (((base >> 12) & 15) << 4) | ((base >> 12) & 15);
+        b2 = (((base >> 8) & 15) << 4) | ((base >> 8) & 15);
+    }
+    for (int index = 0; index < 8; ++index) {
+        int x = flip ? (index >> 1) : (index >> 2);
+        int y = flip ? (index & 1) : (index & 3);
+        int k = y + x * 4;
+        int delta = modifier_table[cw1][( (pixels >> k) & 1u) | (((pixels >> (k + 15)) & 2u))];
+        int rr = r1 + delta;
+        int gg = g1 + delta;
+        int bb = b1 + delta;
+        if (rr < 0) rr = 0;
+        if (rr > 255) rr = 255;
+        if (gg < 0) gg = 0;
+        if (gg > 255) gg = 255;
+        if (bb < 0) bb = 0;
+        if (bb > 255) bb = 255;
+        uint8_t *out = rgba + (size_t)y * (size_t)stride_bytes + (size_t)x * 4;
+        out[0] = (uint8_t)rr;
+        out[1] = (uint8_t)gg;
+        out[2] = (uint8_t)bb;
+        out[3] = 255;
+    }
+    for (int index = 0; index < 8; ++index) {
+        int x = flip ? (index >> 1) : (index >> 2) + 2;
+        int y = flip ? (index & 1) + 2 : (index & 3);
+        int k = y + x * 4;
+        int delta = modifier_table[cw2][( (pixels >> k) & 1u) | (((pixels >> (k + 15)) & 2u))];
+        int rr = r2 + delta;
+        int gg = g2 + delta;
+        int bb = b2 + delta;
+        if (rr < 0) rr = 0;
+        if (rr > 255) rr = 255;
+        if (gg < 0) gg = 0;
+        if (gg > 255) gg = 255;
+        if (bb < 0) bb = 0;
+        if (bb > 255) bb = 255;
+        uint8_t *out = rgba + (size_t)y * (size_t)stride_bytes + (size_t)x * 4;
+        out[0] = (uint8_t)rr;
+        out[1] = (uint8_t)gg;
+        out[2] = (uint8_t)bb;
+        out[3] = 255;
+    }
+}
+
+static inline bool xbox360_decode_etc1_image(const uint8_t *source, int width, int height,
+        uint8_t *destination) {
+    if (!source || !destination || width <= 0 || height <= 0) return false;
+    const int blocks_x = (width + 3) / 4;
+    const int blocks_y = (height + 3) / 4;
+    for (int by = 0; by < blocks_y; ++by) {
+        for (int bx = 0; bx < blocks_x; ++bx) {
+            uint8_t block_pixels[4 * 4 * 4];
+            xbox360_decode_etc1_block(source + ((size_t)by * (size_t)blocks_x + (size_t)bx) * 8,
+                    block_pixels, 16);
+            for (int y = 0; y < 4; ++y) {
+                const int image_y = by * 4 + y;
+                if (image_y >= height) break;
+                for (int x = 0; x < 4; ++x) {
+                    const int image_x = bx * 4 + x;
+                    if (image_x >= width) break;
+                    for (int channel = 0; channel < 4; ++channel)
+                        destination[((size_t)image_y * (size_t)width + (size_t)image_x) * 4 + channel] =
+                                block_pixels[((size_t)y * 4 + (size_t)x) * 4 + channel];
+                }
+            }
+        }
+    }
+    return true;
+}
+
 #endif

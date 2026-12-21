@@ -12,6 +12,7 @@
 #include "multimesh_helpers.h"
 #include "viewport_helpers.h"
 #include "material_helpers.h"
+#include "rendering_features.h"
 
 #include "core/print_string.h"
 #include "core/project_settings.h"
@@ -405,6 +406,51 @@ static void draw_nine_patch(Xbox360SoftwareCanvas &canvas, const Transform2D &tr
 }
 }
 
+static bool xbox360_decode_compressed_image_to_rgba8(Image *image) {
+    if (!image || !image->is_compressed()) return false;
+    const int width = image->get_width();
+    const int height = image->get_height();
+    if (width <= 0 || height <= 0) return false;
+    PoolVector<uint8_t> source = image->get_data();
+    const Image::Format format = image->get_format();
+    int block_bytes = 0;
+    if (format == Image::FORMAT_DXT1) block_bytes = 8;
+    else if (format == Image::FORMAT_DXT3) block_bytes = 16;
+    else if (format == Image::FORMAT_DXT5) block_bytes = 16;
+    else if (format == Image::FORMAT_RGTC_R) block_bytes = 8;
+    else if (format == Image::FORMAT_RGTC_RG) block_bytes = 16;
+    else if (format == Image::FORMAT_ETC) block_bytes = 8;
+    else return false;
+
+    const int blocks_x = (width + 3) / 4;
+    const int blocks_y = (height + 3) / 4;
+    if (blocks_x <= 0 || blocks_y <= 0) return false;
+    if ((size_t)source.size() < (size_t)blocks_x * (size_t)blocks_y * (size_t)block_bytes) return false;
+
+    PoolVector<uint8_t> decoded;
+    decoded.resize(width * height * 4);
+    {
+        PoolVector<uint8_t>::Write writer = decoded.write();
+        bool ok = false;
+        if (format == Image::FORMAT_DXT1)
+            ok = xbox360_decode_bc1_image(source.ptr(), width, height, writer.ptr());
+        else if (format == Image::FORMAT_DXT3)
+            ok = xbox360_decode_bc2_image(source.ptr(), width, height, writer.ptr());
+        else if (format == Image::FORMAT_DXT5)
+            ok = xbox360_decode_bc3_image(source.ptr(), width, height, writer.ptr());
+        else if (format == Image::FORMAT_RGTC_R)
+            ok = xbox360_decode_bc4_image(source.ptr(), width, height, writer.ptr());
+        else if (format == Image::FORMAT_RGTC_RG)
+            ok = xbox360_decode_bc5_image(source.ptr(), width, height, writer.ptr());
+        else if (format == Image::FORMAT_ETC)
+            ok = xbox360_decode_etc1_image(source.ptr(), width, height, writer.ptr());
+        writer.release();
+        if (!ok) return false;
+    }
+    image->create(width, height, false, Image::FORMAT_RGBA8, decoded);
+    return true;
+}
+
 RasterizerCanvasXbox360::TextureCacheEntry *RasterizerCanvasXbox360::get_texture_cache(RID texture) {
     if (!RasterizerStorage::base_singleton || !texture.is_valid()) return NULL;
     RasterizerStorageXbox360 *platform_storage =
@@ -428,10 +474,13 @@ RasterizerCanvasXbox360::TextureCacheEntry *RasterizerCanvasXbox360::get_texture
     Ref<Image> image = Ref<Image>(memnew(Image));
     if (image.is_null()) return NULL;
     image->copy_internals_from(source_image);
-    if (image->is_compressed() && image->decompress() != OK) {
-        xsdk_log_write("godot texture cache: compressed image decompression failed (format %d)",
-                (int)image->get_format());
-        return NULL;
+    if (image->is_compressed()) {
+        if (!xbox360_decode_compressed_image_to_rgba8(image.ptr()) &&
+                image->decompress() != OK) {
+            xsdk_log_write("godot texture cache: compressed image decompression failed (format %d)",
+                    (int)image->get_format());
+            return NULL;
+        }
     }
     if (image->get_format() != Image::FORMAT_RGBA8) image->convert(Image::FORMAT_RGBA8);
 
@@ -2111,10 +2160,13 @@ void RasterizerStorageXbox360::particles_simulate(ParticlesData *particles, floa
         Ref<Image> image = Ref<Image>(memnew(Image));
         if (image.is_null()) return false;
         image->copy_internals_from(source_image);
-        if (image->is_compressed() && image->decompress() != OK) {
-            xsdk_log_write("godot particle texture cache: compressed image decompression failed (format %d)",
-                    (int)image->get_format());
-            return false;
+        if (image->is_compressed()) {
+            if (!xbox360_decode_compressed_image_to_rgba8(image.ptr()) &&
+                    image->decompress() != OK) {
+                xsdk_log_write("godot particle texture cache: compressed image decompression failed (format %d)",
+                        (int)image->get_format());
+                return false;
+            }
         }
         if (image->get_format() != Image::FORMAT_RGBA8) image->convert(Image::FORMAT_RGBA8);
         cache.width = image->get_width();
@@ -3400,10 +3452,13 @@ RasterizerSceneXbox360::TextureCacheEntry *RasterizerSceneXbox360::get_texture_c
         image->create(source_width, source_height, false, Image::FORMAT_RGBA8, converted);
     } else {
         image->copy_internals_from(source_image);
-        if (image->is_compressed() && image->decompress() != OK) {
-            xsdk_log_write("godot texture cache: compressed image decompression failed (format %d)",
-                    (int)image->get_format());
-            return NULL;
+        if (image->is_compressed()) {
+            if (!xbox360_decode_compressed_image_to_rgba8(image.ptr()) &&
+                    image->decompress() != OK) {
+                xsdk_log_write("godot texture cache: compressed image decompression failed (format %d)",
+                        (int)image->get_format());
+                return NULL;
+            }
         }
         image->convert(Image::FORMAT_RGBA8);
     }

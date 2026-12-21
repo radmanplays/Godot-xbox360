@@ -981,5 +981,29 @@ int main() {
         assert(destination[1] == 100);
     }
 
+
+    /* ETC1 block decoding keeps alpha opaque. */
+    {
+        const uint8_t block[8] = { 0xFF, 0xFF, 0xFF, 0x00, 0, 0, 0, 0 };
+        uint8_t pixels[4 * 4 * 4];
+        xbox360_decode_etc1_block(block, pixels, 16);
+        assert(pixels[0] == 255);
+        assert(pixels[1] == 255);
+        assert(pixels[2] == 255);
+        assert(pixels[3] == 255);
+    }
+
+
+    /* ETC1 block decoding keeps alpha opaque. */
+    {
+        const uint8_t block[8] = { 0xFF, 0xFF, 0xFF, 0x00, 0, 0, 0, 0 };
+        uint8_t pixels[4 * 4 * 4];
+        xbox360_decode_etc1_block(block, pixels, 16);
+        assert(pixels[0] == 255);
+        assert(pixels[1] == 255);
+        assert(pixels[2] == 255);
+        assert(pixels[3] == 255);
+    }
+
     return 0;
 }
