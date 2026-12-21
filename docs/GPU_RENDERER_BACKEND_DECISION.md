@@ -55,13 +55,14 @@ Do not try to call Godot 3.5's GLES renderer through a pretend GL implementation
 
 ### Step 2 — implement a minimum Vulkan4xenon device adapter
 
-- Initialize and tear down Vulkan instance/device/queue/surface/swapchain cleanly.
-- Add a small command recorder with explicit render-pass, pipeline, buffer and fence ownership.
-- Draw a known clear + coloured triangle into the console display.
-- Compare the result against the existing direct-Xenos bootstrap output and CPU reference.
-- Keep this path behind an experimental renderer setting.
+- [x] Add `xbox360_gpu_device.h`, an API-neutral lifecycle/frame interface with no Vulkan or xsdk types in its public contract.
+- [x] Add a host fake-device test for capability reporting, clear + triangle recording, capacity rejection, whole-frame non-submission and shutdown state.
+- [ ] Implement the Vulkan4xenon adapter against the pinned headers/library; own instance, device, queue, display surface, swapchain, command pool and fences.
+- [ ] Route clear + coloured triangle through the adapter using a pinned SPIR-V/xost shader bundle.
+- [ ] Build and link the adapter in the PowerPC workflow; run the smoke XEX on physical hardware and compare with CPU/direct-Xenos output.
+- [ ] Wire adapter selection behind an experimental setting without changing the default CPU fallback.
 
-**Exit gate:** the same smoke scene renders correctly on physical hardware with clean repeated startup/shutdown and no fence/resource reuse errors.
+**Exit gate:** the same smoke scene renders correctly on physical hardware with clean repeated startup/shutdown and no fence/resource reuse errors. Host fake-device tests are contract tests only; they do not prove Vulkan4xenon device operation.
 
 ### Step 3 — implement GPU resources and basic 3D
 
