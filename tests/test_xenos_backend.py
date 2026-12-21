@@ -11,6 +11,24 @@ PORT = ROOT / "godot-port/platform/xbox360"
 
 
 class XenosBackendTests(unittest.TestCase):
+    def test_api_neutral_gpu_device_frame_transaction(self):
+        with tempfile.TemporaryDirectory() as temp:
+            executable = Path(temp) / "xbox360_gpu_device"
+            subprocess.check_call([
+                "c++", "-std=c++11", "-Wall", "-Wextra", "-Werror",
+                "-I", str(PORT),
+                str(ROOT / "tests/test_xbox360_gpu_device.cpp"),
+                "-o", str(executable),
+            ])
+            subprocess.check_call([str(executable)])
+
+        header = (PORT / "xbox360_gpu_device.h").read_text(encoding="utf-8")
+        for forbidden in ("VkInstance", "VkDevice", "VkQueue", "XsdkGpu", "xsdk_gpu_"):
+            self.assertNotIn(forbidden, header)
+        self.assertIn("submit_and_present()", header)
+        self.assertIn("abort_frame()", header)
+        self.assertIn("FEATURE_OPAQUE_TRIANGLES", header)
+
     def test_frame_plan_capacity_and_rejection_contract(self):
         with tempfile.TemporaryDirectory() as temp:
             executable = Path(temp) / "xenos_frame_plan"
