@@ -159,18 +159,30 @@ void Xbox360XenosGpuBackend::mark_unsupported() {
     frame_supported = false;
 }
 
-bool Xbox360XenosGpuBackend::append_vertex(float p_x, float p_y, float p_z, uint32_t p_argb) {
-    if (!frame_supported || !vertex_buffer || vertex_count >= GPU_VERTEX_CAPACITY) {
+bool Xbox360XenosGpuBackend::append_vertex(
+        float p_x, float p_y, float p_z, float p_w, uint32_t p_argb) {
+    if (!frame_supported || !vertex_buffer || vertex_count >= GPU_VERTEX_CAPACITY ||
+            !xenos_float_is_finite(p_x) || !xenos_float_is_finite(p_y) ||
+            !xenos_float_is_finite(p_z) || !xenos_float_is_finite(p_w) || p_w <= 0.0f) {
+        frame_supported = false;
+        return false;
+    }
+
+    const float clip_x = p_x * p_w;
+    const float clip_y = p_y * p_w;
+    const float clip_z = p_z * p_w;
+    if (!xenos_float_is_finite(clip_x) || !xenos_float_is_finite(clip_y) ||
+            !xenos_float_is_finite(clip_z)) {
         frame_supported = false;
         return false;
     }
 
     volatile GpuVertex *vertices = (volatile GpuVertex *)vertex_buffer;
     volatile GpuVertex &vertex = vertices[vertex_count++];
-    vertex.position[0] = p_x;
-    vertex.position[1] = p_y;
-    vertex.position[2] = p_z;
-    vertex.position[3] = 1.0f;
+    vertex.position[0] = clip_x;
+    vertex.position[1] = clip_y;
+    vertex.position[2] = clip_z;
+    vertex.position[3] = p_w;
     vertex.color[0] = xenos_color_channel(p_argb, 16);
     vertex.color[1] = xenos_color_channel(p_argb, 8);
     vertex.color[2] = xenos_color_channel(p_argb, 0);
@@ -181,12 +193,12 @@ bool Xbox360XenosGpuBackend::append_vertex(float p_x, float p_y, float p_z, uint
 bool Xbox360XenosGpuBackend::append_background(uint32_t p_argb) {
     /* The first two triangles clear colour and depth without depending on the
      * contents left in eDRAM by XAM or an earlier application frame. */
-    return append_vertex(-1.0f,  1.0f, 1.0f, p_argb) &&
-            append_vertex( 1.0f,  1.0f, 1.0f, p_argb) &&
-            append_vertex( 1.0f, -1.0f, 1.0f, p_argb) &&
-            append_vertex(-1.0f,  1.0f, 1.0f, p_argb) &&
-            append_vertex( 1.0f, -1.0f, 1.0f, p_argb) &&
-            append_vertex(-1.0f, -1.0f, 1.0f, p_argb);
+    return append_vertex(-1.0f,  1.0f, 1.0f, 1.0f, p_argb) &&
+            append_vertex( 1.0f,  1.0f, 1.0f, 1.0f, p_argb) &&
+            append_vertex( 1.0f, -1.0f, 1.0f, 1.0f, p_argb) &&
+            append_vertex(-1.0f,  1.0f, 1.0f, 1.0f, p_argb) &&
+            append_vertex( 1.0f, -1.0f, 1.0f, 1.0f, p_argb) &&
+            append_vertex(-1.0f, -1.0f, 1.0f, 1.0f, p_argb);
 }
 
 bool Xbox360XenosGpuBackend::begin_scene(uint32_t p_background_argb, bool p_supported) {
@@ -234,7 +246,10 @@ bool Xbox360XenosGpuBackend::append_screen_vertex(
         mark_unsupported();
         return false;
     }
-    return append_vertex(x, y, z, p_vertex.color);
+    /* Keep view-space depth as clip W. The hardware then perspective-
+     * corrects interpolated vertex colours exactly as the software path does. */
+    const float clip_w = p_perspective ? p_vertex.depth : 1.0f;
+    return append_vertex(x, y, z, clip_w, p_vertex.color);
 }
 
 void Xbox360XenosGpuBackend::submit_triangle(const Xbox360Software3DVertex &a,
