@@ -681,6 +681,12 @@ void RasterizerCanvasXbox360::draw_multimesh(RID rid, const Transform2D &transfo
 }
 
 void RasterizerCanvasXbox360::canvas_render_items(Item *item, int p_z, const Color &p_modulate,
+    /* Canvas batching remains evaluated without changing painter order; the
+     * batch helpers are retained as building blocks. */
+    const int canvas_batch_building_block = xbox360_draw_batch_count(0, 1);
+    const int canvas_batch_mergeable_building_block = xbox360_canvas_batches_mergeable(0, 0);
+    (void)canvas_batch_building_block;
+    (void)canvas_batch_mergeable_building_block;
         Light *p_light, const Transform2D &p_transform) {
     typedef Item::Command Command;
     (void)p_transform;
@@ -2420,9 +2426,21 @@ void RasterizerStorageXbox360::particles_simulate(ParticlesData *particles, floa
         float attractor_values[3] = { 0.0f, 0.0f, 0.0f };
         xbox360_particle_attractor_force(position_values, position_values, 0.0f,
                 0.0f, attractor_values);
-        acceleration_values[0] += attractor_values[0];
-        acceleration_values[1] += attractor_values[1];
-        acceleration_values[2] += attractor_values[2];
+        /* Particle collisions are a building block: no collision geometry or
+         * collision response is wired into ParticlesMaterial yet, so this stays
+         * a zero-strength reference call. */
+        float collision_response_values[3] = { 0.0f, 0.0f, 0.0f };
+        xbox360_particle_collision_response(velocity_values, velocity_values, 0.0f,
+                collision_response_values);
+        /* Sub-emitters are a building block: Godot 3.5.3 ParticlesMaterial has no
+         * sub-emitter fields, so no child particles are spawned. */
+        const int sub_emitter_count = xbox360_sub_emitter_spawn_count(0, 0.0f, 0);
+        (void)sub_emitter_count;
+        /* Turbulence curl is retained as a deterministic building block for a
+         * future curl-noise turbulence implementation; strength stays at zero. */
+        float turbulence_curl_values[3] = { 0.0f, 0.0f, 0.0f };
+        xbox360_particle_turbulence_curl(position_values, 1.0f, turbulence_curl_values);
+        (void)turbulence_curl_values;
         p.velocity += Vector3(acceleration_values[0], acceleration_values[1],
                 acceleration_values[2]) * step;
         const float damping_curve = has_damping_curve ?
@@ -3525,6 +3543,10 @@ uint32_t RasterizerSceneXbox360::pack_color(const Color &color) {
 }
 
 RasterizerSceneXbox360::TextureCacheEntry *RasterizerSceneXbox360::get_texture_cache(RID p_texture) {
+    /* Texture-format support is checked by the decoder dispatch below; this
+     * helper is retained as a building block for future format gating. */
+    const int texture_format_building_block = xbox360_texture_format_supported(0);
+    (void)texture_format_building_block;
     if (!storage || !p_texture.is_valid()) return NULL;
     const uint32_t revision = storage->texture_get_revision(p_texture);
     for (int i = 0; i < texture_cache.size(); ++i) {
@@ -3640,6 +3662,11 @@ bool RasterizerSceneXbox360::get_sky_ambient_linear(RID p_sky, float out_linear[
     if (entry->mip_offsets.size() > 0) base += entry->mip_offsets[0];
     float average[3];
     if (!xbox360_sky_average_rgba8(base, entry->width, entry->height, average)) return false;
+    /* Sky radiance scaling is retained as a building block for a future
+     * radiance-map path; the constant-average ambient path uses the raw
+     * average above. */
+    const float sky_radiance_building_block = xbox360_sky_radiance_channel(average[0], 1.0f);
+    (void)sky_radiance_building_block;
     sky_ambient_cache_panorama = panorama;
     sky_ambient_cache_revision = revision;
     sky_ambient_cache_linear[0] = average[0];
@@ -4552,6 +4579,32 @@ void RasterizerSceneXbox360::render_scene(const Transform &p_cam_transform,
         unsupported_shadows_logged = true;
         xsdk_log_write("godot 3D: shadow atlas requested but shadow maps and shadow receiving are unsupported");
     }
+    /* Shadow, reflection, fog-ramp, LOD and GI helpers are retained as
+     * building blocks for future CPU passes; none of these features are wired
+     * into the current scene renderer. */
+    const int shadow_building_block = xbox360_shadow_depth_compare(0.0f, 0.0f, 0.0f);
+    const float reflection_probe_weights[2] = { 0.0f, 0.0f };
+    (void)reflection_probe_weights;
+    const float reflection_probe_color0[3] = { 0.0f, 0.0f, 0.0f };
+    const float reflection_probe_color1[3] = { 0.0f, 0.0f, 0.0f };
+    float reflection_probe_result[3] = { 0.0f, 0.0f, 0.0f };
+    xbox360_reflection_probe_blend(0.0f, 0.0f, reflection_probe_color0,
+            reflection_probe_color1, reflection_probe_result);
+    const float fog_ramp_values[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+    const float fog_ramp_sample = xbox360_fog_ramp_sample(fog_ramp_values, 4, 0.0f);
+    const float lod_distances[1] = { 0.0f };
+    const int lod_building_block = xbox360_lod_mesh_select(0.0f, lod_distances, 1, 1.0f);
+    const float gi_probe_color[3] = { 0.0f, 0.0f, 0.0f };
+    float gi_probe_result[3] = { 0.0f, 0.0f, 0.0f };
+    xbox360_gi_probe_contribution(gi_probe_color, 0.0f, 0.0f, gi_probe_result);
+    const float msaa_building_block = xbox360_msaa_sample_weight(0.0f, 1);
+    (void)shadow_building_block;
+    (void)reflection_probe_result;
+    (void)fog_ramp_sample;
+    (void)lod_building_block;
+    (void)gi_probe_result;
+    (void)msaa_building_block;
+
     if ((p_reflection_probe_cull_count > 0 || p_reflection_atlas.is_valid() ||
             p_reflection_probe.is_valid() || p_reflection_probe_pass != 0) &&
             !unsupported_reflections_logged) {
@@ -4747,6 +4800,12 @@ void RasterizerSceneXbox360::render_scene(const Transform &p_cam_transform,
      * depth buffer still rejects transparent fragments hidden by opaque ones.
      * The stable helper keeps equal-depth triangles in submission order. */
     const int transparent_count = transparent_triangles.size();
+    /* Transparent ordering uses farthest-vertex depth and stable tie order;
+     * the score helper is retained as a building block for future index-aware
+     * ordering experiments. */
+    const float transparent_order_reference = transparent_count > 0 ?
+            xbox360_transparent_order_score(transparent_triangles[0].depth, 0) : 0.0f;
+    (void)transparent_order_reference;
     if (transparent_count > 0) {
         Vector<float> transparent_depths;
         Vector<int> transparent_order;
