@@ -364,9 +364,12 @@ void Xbox360XenosGpuBackend::finalize() {
     vertex_buffer = NULL;
     pixel_shader_loaded = false;
     vertex_shader_loaded = false;
-    fence_guard.reset_after_device_close();
     initialized = false;
     frame_plan.begin_frame(false, 0);
     width = 0;
     height = 0;
+}
+
+void Xbox360XenosGpuBackend::device_closed() {
+    fence_guard.reset_after_device_close();
 }
