@@ -47,7 +47,7 @@ Do not try to call Godot 3.5's GLES renderer through a pretend GL implementation
 
 - [x] Record the pinned Vulkan4xenon's documented device, command, format, shader, synchronization and presentation limits in [GPU_RENDERER_COMPATIBILITY.md](GPU_RENDERER_COMPATIBILITY.md).
 - [x] Separate low-level Vulkan capabilities from features that are not yet implemented in Godot's renderer; explicitly list first-slice candidates and exclusions.
-- [ ] Map each first-slice candidate to the exact Godot 3.5 Rasterizer/VisualServer callbacks and resource lifetime points.
+- [x] Map the first-slice candidates to the Xbox 360 rasterizer's frame, scene, canvas, storage and render-target callback boundaries in `GPU_RENDERER_COMPATIBILITY.md`.
 - [ ] Build representative GLSL/SPIR-V/xost shader fixtures and verify them with the pinned toolchain.
 - [ ] Add host-testable capability and resource-limit checks before writing the device adapter.
 
