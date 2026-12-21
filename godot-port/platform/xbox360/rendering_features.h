@@ -2205,8 +2205,8 @@ static inline bool xbox360_decode_etc1_image(const uint8_t *source, int width, i
 }
 
 
-static inline void xbox360_decode_etc2_rgb8_block(const uint8_t *block, uint8_t *rgba,
-        int stride_bytes) {
+static inline void xbox360_decode_etc2_rgb8_block_ex(const uint8_t *block, uint8_t *rgba,
+        int stride_bytes, int punchthrough) {
     if (!block || !rgba || stride_bytes < 16) return;
 
     unsigned long long bits = 0;
@@ -2263,7 +2263,7 @@ static inline void xbox360_decode_etc2_rgb8_block(const uint8_t *block, uint8_t 
                 rgba[m + 0] = (uint8_t)clamp255(r0 + opaque_mods[cw0][idx]);
                 rgba[m + 1] = (uint8_t)clamp255(g0 + opaque_mods[cw0][idx]);
                 rgba[m + 2] = (uint8_t)clamp255(b0 + opaque_mods[cw0][idx]);
-                rgba[m + 3] = 255;
+                rgba[m + 3] = (uint8_t)((punchthrough && idx == 2) ? 0 : 255);
 
                 m = x1 + y1 * 4;
                 idx = (int)((((bits >> (m + 16)) & 1) << 1) | ((bits >> m) & 1));
@@ -2271,7 +2271,7 @@ static inline void xbox360_decode_etc2_rgb8_block(const uint8_t *block, uint8_t 
                 rgba[m + 0] = (uint8_t)clamp255(r1 + opaque_mods[cw1][idx]);
                 rgba[m + 1] = (uint8_t)clamp255(g1 + opaque_mods[cw1][idx]);
                 rgba[m + 2] = (uint8_t)clamp255(b1 + opaque_mods[cw1][idx]);
-                rgba[m + 3] = 255;
+                rgba[m + 3] = (uint8_t)((punchthrough && idx == 2) ? 0 : 255);
             }
         }
     } else if (new_mode < 3) {
@@ -2324,7 +2324,7 @@ static inline void xbox360_decode_etc2_rgb8_block(const uint8_t *block, uint8_t 
                 p[0] = (uint8_t)pr[idx];
                 p[1] = (uint8_t)pg[idx];
                 p[2] = (uint8_t)pb[idx];
-                p[3] = 255;
+                p[3] = (uint8_t)((punchthrough && idx == 2) ? 0 : 255);
             }
         }
     } else {
@@ -2360,6 +2360,16 @@ static inline void xbox360_decode_etc2_rgb8_block(const uint8_t *block, uint8_t 
     }
 }
 
+static inline void xbox360_decode_etc2_rgb8_block(const uint8_t *block, uint8_t *rgba,
+        int stride_bytes) {
+    xbox360_decode_etc2_rgb8_block_ex(block, rgba, stride_bytes, 0);
+}
+
+static inline void xbox360_decode_etc2_rgb8a1_block(const uint8_t *block, uint8_t *rgba,
+        int stride_bytes) {
+    xbox360_decode_etc2_rgb8_block_ex(block, rgba, stride_bytes, 1);
+}
+
 static inline bool xbox360_decode_etc2_rgb8_image(const uint8_t *source, int width, int height,
         uint8_t *destination) {
     if (!source || !destination || width <= 0 || height <= 0) return false;
@@ -2369,6 +2379,211 @@ static inline bool xbox360_decode_etc2_rgb8_image(const uint8_t *source, int wid
         for (int bx = 0; bx < blocks_x; ++bx) {
             uint8_t block_pixels[4 * 4 * 4];
             xbox360_decode_etc2_rgb8_block(source + ((size_t)by * (size_t)blocks_x + (size_t)bx) * 8,
+                    block_pixels, 16);
+            for (int y = 0; y < 4; ++y) {
+                const int image_y = by * 4 + y;
+                if (image_y >= height) break;
+                for (int x = 0; x < 4; ++x) {
+                    const int image_x = bx * 4 + x;
+                    if (image_x >= width) break;
+                    for (int channel = 0; channel < 4; ++channel)
+                        destination[((size_t)image_y * (size_t)width + (size_t)image_x) * 4 + channel] =
+                                block_pixels[((size_t)y * 4 + (size_t)x) * 4 + channel];
+                }
+            }
+        }
+    }
+    return true;
+}
+
+static inline bool xbox360_decode_etc2_rgb8a1_image(const uint8_t *source, int width, int height,
+        uint8_t *destination) {
+    if (!source || !destination || width <= 0 || height <= 0) return false;
+    const int blocks_x = (width + 3) / 4;
+    const int blocks_y = (height + 3) / 4;
+    for (int by = 0; by < blocks_y; ++by) {
+        for (int bx = 0; bx < blocks_x; ++bx) {
+            uint8_t block_pixels[4 * 4 * 4];
+            xbox360_decode_etc2_rgb8a1_block(source + ((size_t)by * (size_t)blocks_x + (size_t)bx) * 8,
+                    block_pixels, 16);
+            for (int y = 0; y < 4; ++y) {
+                const int image_y = by * 4 + y;
+                if (image_y >= height) break;
+                for (int x = 0; x < 4; ++x) {
+                    const int image_x = bx * 4 + x;
+                    if (image_x >= width) break;
+                    for (int channel = 0; channel < 4; ++channel)
+                        destination[((size_t)image_y * (size_t)width + (size_t)image_x) * 4 + channel] =
+                                block_pixels[((size_t)y * 4 + (size_t)x) * 4 + channel];
+                }
+            }
+        }
+    }
+    return true;
+}
+
+
+static inline void xbox360_decode_eac_alpha8_block(const uint8_t *block, uint8_t *alpha,
+        int stride_bytes) {
+    if (!block || !alpha || stride_bytes < 4) return;
+    unsigned long long bits = 0;
+    for (int i = 0; i < 8; ++i) bits = (bits << 8) | block[i];
+    static const signed char modifier_table[16][8] = {
+        { -3, -6,  -9, -15, 2, 5, 8, 14 }, { -3, -7, -10, -13, 2, 6, 9, 12 },
+        { -2, -5,  -8, -13, 1, 4, 7, 12 }, { -2, -4,  -6, -13, 1, 3, 5, 12 },
+        { -3, -6,  -8, -12, 2, 5, 7, 11 }, { -3, -7,  -9, -11, 2, 6, 8, 10 },
+        { -4, -7,  -8, -11, 3, 6, 7, 10 }, { -3, -5,  -8, -11, 2, 4, 7, 10 },
+        { -2, -6,  -8, -10, 1, 5, 7,  9 }, { -2, -5,  -8, -10, 1, 4, 7,  9 },
+        { -2, -4,  -8, -10, 1, 3, 7,  9 }, { -2, -5,  -7, -10, 1, 4, 6,  9 },
+        { -3, -4,  -7, -10, 2, 3, 6,  9 }, { -1, -2,  -3, -10, 0, 1, 2,  9 },
+        { -4, -6,  -8,  -9, 3, 5, 7,  8 }, { -3, -5,  -7,  -9, 2, 4, 6,  8 }
+    };
+    const int base = (int)((bits >> 56) & 0xFF);
+    const int mult = (int)((bits >> 52) & 0xF);
+    const int table_index = (int)((bits >> 48) & 0xF);
+    for (int i = 0; i < 4; ++i) {
+        for (int j = 0; j < 4; ++j) {
+            const int idx = (int)((bits >> ((15 - (j * 4 + i)) * 3)) & 0x7);
+            const int modifier = modifier_table[table_index][idx];
+            int value = base + (modifier * mult);
+            if (value < 0) value = 0;
+            if (value > 255) value = 255;
+            alpha[i * stride_bytes + j] = (uint8_t)value;
+        }
+    }
+}
+
+static inline void xbox360_decode_etc2_rgba8_block(const uint8_t *block, uint8_t *rgba,
+        int stride_bytes) {
+    if (!block || !rgba || stride_bytes < 16) return;
+    uint8_t alpha[4 * 4];
+    xbox360_decode_eac_alpha8_block(block, alpha, 4);
+    uint8_t color[4 * 4 * 4];
+    xbox360_decode_etc2_rgb8_block(block + 8, color, 16);
+    for (int y = 0; y < 4; ++y) {
+        for (int x = 0; x < 4; ++x) {
+            uint8_t *p = rgba + (size_t)y * (size_t)stride_bytes + (size_t)x * 4;
+            const uint8_t *c = color + ((size_t)y * 4 + (size_t)x) * 4;
+            p[0] = c[0]; p[1] = c[1]; p[2] = c[2]; p[3] = alpha[y * 4 + x];
+        }
+    }
+}
+
+static inline void xbox360_decode_eac_r11_block(const uint8_t *block, uint8_t *rgba,
+        int stride_bytes) {
+    if (!block || !rgba || stride_bytes < 16) return;
+    unsigned long long bits = 0;
+    for (int i = 0; i < 8; ++i) bits = (bits << 8) | block[i];
+    static const signed char modifier_table[16][8] = {
+        { -3, -6,  -9, -15, 2, 5, 8, 14 }, { -3, -7, -10, -13, 2, 6, 9, 12 },
+        { -2, -5,  -8, -13, 1, 4, 7, 12 }, { -2, -4,  -6, -13, 1, 3, 5, 12 },
+        { -3, -6,  -8, -12, 2, 5, 7, 11 }, { -3, -7,  -9, -11, 2, 6, 8, 10 },
+        { -4, -7,  -8, -11, 3, 6, 7, 10 }, { -3, -5,  -8, -11, 2, 4, 7, 10 },
+        { -2, -6,  -8, -10, 1, 5, 7,  9 }, { -2, -5,  -8, -10, 1, 4, 7,  9 },
+        { -2, -4,  -8, -10, 1, 3, 7,  9 }, { -2, -5,  -7, -10, 1, 4, 6,  9 },
+        { -3, -4,  -7, -10, 2, 3, 6,  9 }, { -1, -2,  -3, -10, 0, 1, 2,  9 },
+        { -4, -6,  -8,  -9, 3, 5, 7,  8 }, { -3, -5,  -7,  -9, 2, 4, 6,  8 }
+    };
+    const int base = (int)((bits >> 56) & 0xFF);
+    const int mult = (int)((bits >> 52) & 0xF);
+    const int table_index = (int)((bits >> 48) & 0xF);
+    for (int i = 0; i < 4; ++i) {
+        for (int j = 0; j < 4; ++j) {
+            const int idx = (int)((bits >> ((15 - (j * 4 + i)) * 3)) & 0x7);
+            const int modifier = modifier_table[table_index][idx];
+            int k = (base * 8 + 4) + (modifier * (mult ? mult * 8 : 1));
+            if (k < 0) k = 0;
+            if (k > 2047) k = 2047;
+            const int value8 = k >> 3;
+            uint8_t *p = rgba + (size_t)i * (size_t)stride_bytes + (size_t)j * 4;
+            p[0] = (uint8_t)value8; p[1] = 0; p[2] = 0; p[3] = 255;
+        }
+    }
+}
+
+static inline void xbox360_decode_eac_rg11_block(const uint8_t *block, uint8_t *rgba,
+        int stride_bytes) {
+    if (!block || !rgba || stride_bytes < 16) return;
+    // First half R, second half G.
+    uint8_t rtmp[4 * 4 * 4];
+    uint8_t gtmp[4 * 4 * 4];
+    // Decode each 8-byte EAC block into a temporary RGBA buffer, then combine.
+    // Reuse r11 decoder by copying into temp buffers.
+    xbox360_decode_eac_r11_block(block, rtmp, 16);
+    xbox360_decode_eac_r11_block(block + 8, gtmp, 16);
+    for (int y = 0; y < 4; ++y) {
+        for (int x = 0; x < 4; ++x) {
+            uint8_t *p = rgba + (size_t)y * (size_t)stride_bytes + (size_t)x * 4;
+            p[0] = rtmp[((size_t)y * 4 + (size_t)x) * 4 + 0];
+            p[1] = gtmp[((size_t)y * 4 + (size_t)x) * 4 + 0];
+            p[2] = 0;
+            p[3] = 255;
+        }
+    }
+}
+
+static inline bool xbox360_decode_etc2_rgba8_image(const uint8_t *source, int width, int height,
+        uint8_t *destination) {
+    if (!source || !destination || width <= 0 || height <= 0) return false;
+    const int blocks_x = (width + 3) / 4;
+    const int blocks_y = (height + 3) / 4;
+    for (int by = 0; by < blocks_y; ++by) {
+        for (int bx = 0; bx < blocks_x; ++bx) {
+            uint8_t block_pixels[4 * 4 * 4];
+            xbox360_decode_etc2_rgba8_block(source + ((size_t)by * (size_t)blocks_x + (size_t)bx) * 16,
+                    block_pixels, 16);
+            for (int y = 0; y < 4; ++y) {
+                const int image_y = by * 4 + y;
+                if (image_y >= height) break;
+                for (int x = 0; x < 4; ++x) {
+                    const int image_x = bx * 4 + x;
+                    if (image_x >= width) break;
+                    for (int channel = 0; channel < 4; ++channel)
+                        destination[((size_t)image_y * (size_t)width + (size_t)image_x) * 4 + channel] =
+                                block_pixels[((size_t)y * 4 + (size_t)x) * 4 + channel];
+                }
+            }
+        }
+    }
+    return true;
+}
+
+
+static inline bool xbox360_decode_eac_r11_image(const uint8_t *source, int width, int height,
+        uint8_t *destination) {
+    if (!source || !destination || width <= 0 || height <= 0) return false;
+    const int blocks_x = (width + 3) / 4;
+    const int blocks_y = (height + 3) / 4;
+    for (int by = 0; by < blocks_y; ++by) {
+        for (int bx = 0; bx < blocks_x; ++bx) {
+            uint8_t block_pixels[4 * 4 * 4];
+            xbox360_decode_eac_r11_block(source + ((size_t)by * (size_t)blocks_x + (size_t)bx) * 8,
+                    block_pixels, 16);
+            for (int y = 0; y < 4; ++y) {
+                const int image_y = by * 4 + y;
+                if (image_y >= height) break;
+                for (int x = 0; x < 4; ++x) {
+                    const int image_x = bx * 4 + x;
+                    if (image_x >= width) break;
+                    for (int channel = 0; channel < 4; ++channel)
+                        destination[((size_t)image_y * (size_t)width + (size_t)image_x) * 4 + channel] =
+                                block_pixels[((size_t)y * 4 + (size_t)x) * 4 + channel];
+                }
+            }
+        }
+    }
+    return true;
+}
+
+static inline bool xbox360_decode_eac_rg11_image(const uint8_t *source, int width, int height,
+        uint8_t *destination) {
+    if (!source || !destination || width <= 0 || height <= 0) return false;
+    const int blocks_x = (width + 3) / 4;
+    const int blocks_y = (height + 3) / 4;
+    for (int by = 0; by < blocks_y; ++by) {
+        for (int bx = 0; bx < blocks_x; ++bx) {
+            uint8_t block_pixels[4 * 4 * 4];
+            xbox360_decode_eac_rg11_block(source + ((size_t)by * (size_t)blocks_x + (size_t)bx) * 16,
                     block_pixels, 16);
             for (int y = 0; y < 4; ++y) {
                 const int image_y = by * 4 + y;
