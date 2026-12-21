@@ -1,15 +1,24 @@
-# Xenos GPU backend design (staged, not integrated into Godot)
+# Xenos GPU backend design (partially integrated; staged work remains)
 
-The xsdk-only bootstrap now contains a minimal Xenos triangle draw: it loads the
-pinned SDK's precompiled vertex/pixel shader containers, patches a vertex layout,
-submits three vertices, resolves the eDRAM target to the present buffer and waits
-on a fence. This is a GPU smoke path, not a Godot rendering backend; the Godot
-runtime remains CPU-rendered.
+The separate xsdk-only bootstrap contains a minimal Xenos triangle draw. The Godot
+runtime now also has an experimental in-engine path in `xenos_gpu_backend.cpp`:
+it loads the same pinned vertex/pixel shader containers, patches the vertex layout,
+submits CPU-prepared float4 position/colour vertices, draws an opaque triangle list
+with depth testing, resolves the eDRAM target to the present buffer and waits on a
+fence. The Godot path currently accepts only opaque, untextured 3D triangles with a
+simple clear/colour background and no unsupported environment effects. It does not
+replace the software renderer; CPU transforms, clipping, vertex lighting and the
+reference raster draw still run. Textures, alpha, custom shaders, non-mesh instances,
+CanvasItems, post-processing, render targets and advanced environment features use
+the software presenter. This is a real hardware command path in source, not a full
+Godot renderer replacement.
 
-The CPU software renderer stays as the reference and fallback path. No GPU
-performance advantage has been established on physical hardware. Godot must not
-select the GPU path until target benchmarks show a repeatable end-to-end win
-after vertex/texture uploads, synchronization, tiling and resolve costs.
+The CPU software renderer stays as the reference and fallback path, and currently
+still rasterizes eligible scene geometry. No GPU performance advantage has been
+established on physical hardware; the in-engine path is an integration milestone,
+not a speedup claim. A whole-frame preflight/command-list design is required before
+CPU rasterization can be skipped safely, followed by target benchmarks that include
+vertex/texture uploads, synchronization, tiling and resolve costs.
 
 ## Goals and non-goals
 
@@ -40,9 +49,10 @@ after vertex/texture uploads, synchronization, tiling and resolve costs.
 
 ## Shader subset and translation
 
-- Stage A: a fixed-function-equivalent pipeline for features the CPU path
-  supports today (albedo texture/color, vertex color, directional/omni/spot
-  diffuse light, fog/tonemap/color-adjust post step, alpha scissor).
+- Stage A (partially integrated): the current fixed-function-equivalent GPU
+  path supports CPU-lit vertex colours and opaque, untextured triangles with
+  depth testing. Texture sampling, alpha scissor, additional lights and post
+  effects are not part of this in-engine GPU subset yet.
 - Stage B: recognize a small, documented spatial/canvas shader subset
   (albedo/emission/roughness inputs, common built-ins) and translate it into
   Xenos microcode/shader helpers from xsdk. Anything else is rejected once per
@@ -58,16 +68,20 @@ after vertex/texture uploads, synchronization, tiling and resolve costs.
    shader load, vertex-layout patch, draw, resolve and fence calls. A
    `powerpc-xsdk-elf` build and compatible-target run are still required to
    verify ABI assumptions and actual hardware output.
-2. **CanvasItem**: submit solid/textured quads and triangles with the existing
+2. **Safe frame preflight and command recording**: determine support for the
+   entire frame before submission, record a bounded command list, and only then
+   skip duplicate CPU rasterization. Preserve deterministic software fallback.
+3. **Basic mesh expansion**: add indexed vertex/index buffers, GPU texture
+   sampling and material state, then depth-sorted transparent passes with
+   correct blending and lifetime tracking.
+4. **CanvasItem**: submit solid/textured quads and triangles with the existing
    blend equations, using the same geometry preparation as `software_canvas.h`.
-3. **Basic mesh**: upload indexed/unindexed vertex/index buffers, reuse the
-   matrix/normal/light preparation, and draw opaque then depth-sorted
-   transparent passes.
-4. **Environment**: add fog, sky/background gradient, tonemap and color-adjust
-   as post-processing passes using the host helper formulas as reference.
-5. **Target parity**: compare deterministic reference scenes against CPU
-   digests and record console frame timings. Do not claim parity until the
-   target comparison passes.
+5. **Environment and targets**: add fog, sky/background, tonemap/color-adjust
+   and render-target composition passes using CPU helper formulas as reference.
+6. **Target parity and profiling**: compare deterministic reference scenes
+   against CPU digests, test console teardown/resource pressure, and record CPU
+   time, GPU time, frame latency and memory traffic. Do not claim parity or a
+   performance win until target comparisons and measurements pass.
 
 ## Verification gates
 
