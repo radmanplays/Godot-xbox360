@@ -30,6 +30,7 @@ class XenosBackendTests(unittest.TestCase):
         self.assertIn('#include "xenos_frame_plan.h"', header)
         self.assertIn("Xbox360XenosFramePlan frame_plan", header)
         self.assertIn("frame_plan.begin_frame(initialized, GPU_VERTEX_CAPACITY)", source)
+        self.assertIn("frame_plan.record_clear()", source)
         self.assertIn("frame_plan.begin_scene(p_supported && opaque_background)", source)
         self.assertIn("frame_plan.can_append(3)", source)
         self.assertIn("frame_plan.can_submit(GPU_BACKGROUND_VERTICES)", source)
@@ -53,6 +54,7 @@ class XenosBackendTests(unittest.TestCase):
             "XBOX360_XENOS_REJECT_UNSUPPORTED_FEATURE",
             "XBOX360_XENOS_REJECT_VERTEX_CAPACITY",
             "XBOX360_XENOS_REJECT_INVALID_ORDER",
+            "XBOX360_XENOS_REJECT_MISSING_CLEAR",
             "bool can_submit",
             "((vertex_count_value - p_background_vertex_count) % 3u) == 0u",
         ):
