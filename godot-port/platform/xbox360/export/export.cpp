@@ -103,8 +103,14 @@ Error EditorExportPlatformXbox360::modify_template(const Ref<EditorExportPreset>
 			return ERR_INVALID_DATA;
 		}
 		xex.resize((size_t)length);
-		file->get_buffer(xex.data(), (int)length);
+		const uint64_t bytes_read = file->get_buffer(xex.data(), length);
+		const Error read_error = file->get_error();
 		file->close();
+		if (bytes_read != length || read_error != OK) {
+			add_message(EXPORT_MESSAGE_ERROR, TTR("Xbox 360 metadata"),
+					TTR("The copied XEX template could not be read completely."));
+			return ERR_FILE_CANT_READ;
+		}
 	}
 
 	if (!xbox360_xex::patch_metadata(xex, title_id.utf8().get_data(), title_name.utf8().get_data(),
@@ -120,8 +126,15 @@ Error EditorExportPlatformXbox360::modify_template(const Ref<EditorExportPreset>
 					vformat(TTR("Cannot write the patched XEX: \"%s\"."), p_path));
 			return ERR_FILE_CANT_WRITE;
 		}
-		file->store_buffer(xex.data(), (int)xex.size());
+		file->store_buffer(xex.data(), xex.size());
+		file->flush();
+		const Error write_error = file->get_error();
 		file->close();
+		if (write_error != OK) {
+			add_message(EXPORT_MESSAGE_ERROR, TTR("Xbox 360 metadata"),
+					vformat(TTR("Failed while writing the patched XEX: %s."), p_path));
+			return ERR_FILE_CANT_WRITE;
+		}
 	}
 
 	return OK;
