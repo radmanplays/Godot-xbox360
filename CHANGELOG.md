@@ -1,6 +1,7 @@
 # Changelog
 
 ## 0.7.0-experimental — 20 December 2026
+- Added ETC2 RGB8/RGB8A1/RGBA8 and EAC R11/RG11 decoders with renderer cache wiring, host tests and status-doc updates. Signed EAC and BPTC remain open; target rendering is unverified.
 - Wired BC1-BC5 and ETC1 decoders into the 2D, 3D and particle texture caches before `Image::decompress()`, and added an ETC1 block/image decoder with host tests. ETC2, BPTC and platform formats remain open; target rendering is unverified.
 - Added S3TC/RGTC block decoders for BC2 (DXT3), BC3 (DXT5), BC4 and BC5, plus image-level decoders for partial blocks, alongside the existing BC1 decoder. Host tests cover colour, alpha and partial-image decoding. Texture caches still use `Image::decompress()` first; ETC/ETC2, BPTC and platform formats remain open; target rendering is unverified.
 - Added CPU helper building blocks for four remaining roadmap areas: deterministic particle turbulence force (`xbox360_particle_turbulence_force`, wired as a zero-strength building block), MSAA sample resolve (`xbox360_resolve_msaa_samples`), transparent-triangle depth span/overlap helpers (`xbox360_transparent_triangle_depth_span`, `xbox360_transparent_triangles_overlap`), and a 2D canvas batch grouping key (`xbox360_canvas_batch_key`). Host numeric/source tests cover each helper. Full particle turbulence, MSAA storage/rendering, exact transparent ordering and 2D draw batching remain open; target rendering is unverified.
