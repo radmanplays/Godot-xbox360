@@ -735,11 +735,24 @@ struct Xbox360CanvasLightContext {
     float color[4];
     int mode;
     float center_x, center_y, light_height;
+    /* 2D light shadows: occluder segments are stored in light-local space and
+     * screen pixels map through the inverse light transform for ray tests. */
+    bool shadow_enabled;
+    const float *shadow_segments;
+    int shadow_segment_count;
+    float local_xx, local_xy, local_x0;
+    float local_yx, local_yy, local_y0;
+    float shadow_color[4];
+    float shadow_gradient_length;
     Xbox360CanvasLightContext() : rgba(0), width(0), height(0), filter(false),
             ux(0), uy(0), u0(0), vx(0), vy(0), v0(0), mode(XBOX360_CANVAS_LIGHT_ADD),
-            center_x(0), center_y(0), light_height(0) {
+            center_x(0), center_y(0), light_height(0), shadow_enabled(false),
+            shadow_segments(0), shadow_segment_count(0),
+            local_xx(1), local_xy(0), local_x0(0), local_yx(0), local_yy(1), local_y0(0),
+            shadow_gradient_length(0) {
         color[0] = color[1] = color[2] = 1.0f;
         color[3] = 1.0f;
+        shadow_color[0] = shadow_color[1] = shadow_color[2] = shadow_color[3] = 0.0f;
     }
 };
 
@@ -761,6 +774,56 @@ static inline bool xbox360_canvas_light_inverse_point(float ux, float uy, float 
     *out_x = x;
     *out_y = y;
     return true;
+}
+
+/* 2D light shadow ray test. Casts a segment from the light origin (ox, oy) to
+ * the shaded point (px, py) and returns the nearest hit fraction in (0, 1),
+ * or -1 when no occluder segment blocks the ray. Segments are four floats
+ * (ax, ay, bx, by) in light-local coordinates. */
+static inline float xbox360_canvas_shadow_ray_distance(float ox, float oy, float px, float py,
+        const float *segments, int segment_count) {
+    if (!segments || segment_count <= 0) return -1.0f;
+    const float rx = px - ox;
+    const float ry = py - oy;
+    if (!(rx * rx + ry * ry > 1.0e-12f)) return -1.0f;
+    float nearest = -1.0f;
+    for (int i = 0; i < segment_count; ++i) {
+        const float ax = segments[i * 4 + 0];
+        const float ay = segments[i * 4 + 1];
+        const float bx = segments[i * 4 + 2];
+        const float by = segments[i * 4 + 3];
+        const float sx = bx - ax;
+        const float sy = by - ay;
+        const float denominator = rx * sy - ry * sx;
+        if (!(fabsf(denominator) > 1.0e-12f)) continue;
+        const float qx = ax - ox;
+        const float qy = ay - oy;
+        const float t = (qx * sy - qy * sx) / denominator;
+        const float u = (qx * ry - qy * rx) / denominator;
+        if (!(t > 0.0f) || t >= 1.0f) continue;
+        if (u < 0.0f || u > 1.0f) continue;
+        if (nearest < 0.0f || t < nearest) nearest = t;
+    }
+    return nearest;
+}
+
+/* 2D light shadow attenuation: 1 when lit, 0 when fully shadowed, with
+ * Godot-style gradient falloff behind the first blocker. gradient_length is
+ * in light-local units; zero or negative gives a hard shadow edge. */
+static inline float xbox360_canvas_shadow_attenuation(float ox, float oy, float px, float py,
+        const float *segments, int segment_count, float gradient_length) {
+    const float hit = xbox360_canvas_shadow_ray_distance(ox, oy, px, py,
+            segments, segment_count);
+    if (!(hit >= 0.0f)) return 1.0f;
+    if (!(gradient_length > 0.0f) || !(gradient_length == gradient_length)) return 0.0f;
+    const float dx = px - ox;
+    const float dy = py - oy;
+    const float ray_distance = sqrtf(dx * dx + dy * dy);
+    const float remaining = ray_distance * (1.0f - hit);
+    if (remaining <= 0.0f) return 1.0f;
+    if (remaining >= gradient_length) return 0.0f;
+    const float t = remaining / gradient_length;
+    return 1.0f - (t * t * (3.0f - 2.0f * t));
 }
 
 /* Composite one GLES3 light-pass sample over the destination framebuffer.
@@ -816,6 +879,43 @@ static inline uint32_t xbox360_canvas_light_blend(uint32_t dest, uint32_t base,
             (xbox360_float_to_u8((float)out_r) << 16) |
             (xbox360_float_to_u8((float)out_g) << 8) |
             xbox360_float_to_u8((float)out_b);
+}
+
+/* Composite a shadowed 2D light pass. GLES3 mixes the lit source with the
+ * light's shadow_color by shadow attenuation before blending; this helper
+ * follows the same mix in 8-bit straight-alpha space. attenuation >= 1 skips
+ * the shadow path, and non-finite values are treated as fully lit. */
+static inline uint32_t xbox360_canvas_light_blend_shadowed(uint32_t dest, uint32_t base,
+        uint32_t light_argb, const float light_color[4], const float shadow_color[4],
+        float shadow_attenuation, int mode, bool transparent_target) {
+    if (shadow_attenuation != shadow_attenuation || !(shadow_attenuation < 0.999f)) {
+        return xbox360_canvas_light_blend(dest, base, light_argb, light_color, mode,
+                transparent_target);
+    }
+    shadow_attenuation = xbox360_clampf(shadow_attenuation, 0.0f, 1.0f);
+    const double base_a = (double)((base >> 24) & 255u) / 255.0;
+    const double base_r = (double)((base >> 16) & 255u) / 255.0;
+    const double base_g = (double)((base >> 8) & 255u) / 255.0;
+    const double base_b = (double)(base & 255u) / 255.0;
+    const double light_a = ((double)((light_argb >> 24) & 255u) / 255.0) * light_color[3];
+    const double light_r = ((double)((light_argb >> 16) & 255u) / 255.0) * light_color[0];
+    const double light_g = ((double)((light_argb >> 8) & 255u) / 255.0) * light_color[1];
+    const double light_b = ((double)(light_argb & 255u) / 255.0) * light_color[2];
+    const double mix = shadow_attenuation;
+    const double shadow_a = shadow_color ? shadow_color[3] : 0.0;
+    const double shadow_r = shadow_color ? shadow_color[0] : 0.0;
+    const double shadow_g = shadow_color ? shadow_color[1] : 0.0;
+    const double shadow_b = shadow_color ? shadow_color[2] : 0.0;
+    const double src_a = xbox360_clampf((float)(base_a * light_a * mix + shadow_a * (1.0 - mix)), 0.0f, 1.0f);
+    const double src_r = xbox360_clampf((float)(base_r * light_r * mix + shadow_r * (1.0 - mix)), 0.0f, 1.0f);
+    const double src_g = xbox360_clampf((float)(base_g * light_g * mix + shadow_g * (1.0 - mix)), 0.0f, 1.0f);
+    const double src_b = xbox360_clampf((float)(base_b * light_b * mix + shadow_b * (1.0 - mix)), 0.0f, 1.0f);
+    const uint32_t mixed = (xbox360_float_to_u8((float)src_a) << 24) |
+            (xbox360_float_to_u8((float)src_r) << 16) |
+            (xbox360_float_to_u8((float)src_g) << 8) |
+            xbox360_float_to_u8((float)src_b);
+    const float white[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+    return xbox360_canvas_light_blend(dest, mixed, 0xFFFFFFFFu, white, mode, transparent_target);
 }
 
 /* Godot 3.5.3 GLES3 tonemapping (drivers/gles3/shaders/tonemap.glsl).
@@ -2948,6 +3048,196 @@ static inline int xbox360_sub_emitter_spawn_count(int parent_count, float ratio,
 static inline int xbox360_shadow_depth_compare(float fragment_depth, float shadow_depth, float bias) {
     if (fragment_depth < 0.0f) return 1;
     return (fragment_depth - bias) <= shadow_depth ? 1 : 0;
+}
+
+/* CPU directional shadow map size (square, one float per texel). */
+enum { XBOX360_SHADOW_MAP_SIZE = 512 };
+
+/* CPU directional shadow map. Points are projected onto three orthonormal
+ * light axes fitted to the camera frustum; the depth map stores the nearest
+ * normalized light-space depth (0 nearest the light, 1 unoccluded). */
+struct Xbox360ShadowMap {
+    const float *depths;
+    int size;
+    float axes[3][3];
+    float center[3];
+    float inv_extent[3];
+    float bias;
+    Xbox360ShadowMap() : depths(0), size(0), bias(0.004f) {
+        for (int i = 0; i < 3; ++i) {
+            center[i] = 0.0f;
+            inv_extent[i] = 0.0f;
+            for (int j = 0; j < 3; ++j) axes[i][j] = (i == j) ? 1.0f : 0.0f;
+        }
+    }
+};
+
+/* Build orthonormal light axes from the direction rays travel (Godot light
+ * -Z) and a reference up vector, with a deterministic fallback when parallel. */
+static inline void xbox360_shadow_build_axes(const float light_direction[3],
+        const float reference_up[3], float axes[3][3]) {
+    if (!axes) return;
+    float dir[3] = { 0.0f, 0.0f, 1.0f };
+    if (light_direction) {
+        const float len = sqrtf(light_direction[0] * light_direction[0] +
+                light_direction[1] * light_direction[1] +
+                light_direction[2] * light_direction[2]);
+        if (len > 1.0e-6f && len == len) {
+            dir[0] = light_direction[0] / len;
+            dir[1] = light_direction[1] / len;
+            dir[2] = light_direction[2] / len;
+        }
+    }
+    float up[3] = { 0.0f, 1.0f, 0.0f };
+    if (reference_up) {
+        const float len = sqrtf(reference_up[0] * reference_up[0] +
+                reference_up[1] * reference_up[1] +
+                reference_up[2] * reference_up[2]);
+        if (len > 1.0e-6f && len == len) {
+            up[0] = reference_up[0] / len;
+            up[1] = reference_up[1] / len;
+            up[2] = reference_up[2] / len;
+        }
+    }
+    float right[3] = {
+        up[1] * dir[2] - up[2] * dir[1],
+        up[2] * dir[0] - up[0] * dir[2],
+        up[0] * dir[1] - up[1] * dir[0]
+    };
+    float right_len = sqrtf(right[0] * right[0] + right[1] * right[1] + right[2] * right[2]);
+    if (!(right_len > 1.0e-6f)) {
+        float fallback_x = 0.0f;
+        float fallback_z = 1.0f;
+        if (fabsf(dir[0]) < 0.9f) {
+            fallback_x = 1.0f;
+            fallback_z = 0.0f;
+        }
+        right[0] = -fallback_z * dir[1];
+        right[1] = fallback_z * dir[0] - fallback_x * dir[2];
+        right[2] = fallback_x * dir[1];
+        right_len = sqrtf(right[0] * right[0] + right[1] * right[1] + right[2] * right[2]);
+        if (!(right_len > 1.0e-6f)) right_len = 1.0f;
+    }
+    axes[0][0] = right[0] / right_len;
+    axes[0][1] = right[1] / right_len;
+    axes[0][2] = right[2] / right_len;
+    axes[1][0] = dir[1] * axes[0][2] - dir[2] * axes[0][1];
+    axes[1][1] = dir[2] * axes[0][0] - dir[0] * axes[0][2];
+    axes[1][2] = dir[0] * axes[0][1] - dir[1] * axes[0][0];
+    axes[2][0] = dir[0];
+    axes[2][1] = dir[1];
+    axes[2][2] = dir[2];
+}
+
+/* Fit light-space bounds over eight points and return center/inverse extents
+ * that map the box to normalized [0, 1] coordinates on every axis. */
+static inline int xbox360_shadow_fit_bounds(const float corners[8][3],
+        const float axes[3][3], float center[3], float inv_extent[3]) {
+    if (!corners || !axes || !center || !inv_extent) return 0;
+    for (int axis = 0; axis < 3; ++axis) {
+        float minimum = 0.0f;
+        float maximum = 0.0f;
+        for (int corner = 0; corner < 8; ++corner) {
+            const float value = corners[corner][0] * axes[axis][0] +
+                    corners[corner][1] * axes[axis][1] +
+                    corners[corner][2] * axes[axis][2];
+            if (corner == 0) { minimum = value; maximum = value; }
+            else {
+                if (value < minimum) minimum = value;
+                if (value > maximum) maximum = value;
+            }
+        }
+        float extent = maximum - minimum;
+        if (!(extent > 1.0e-5f) || !(extent == extent)) extent = 1.0f;
+        center[axis] = (minimum + maximum) * 0.5f;
+        inv_extent[axis] = 1.0f / extent;
+    }
+    return 1;
+}
+
+/* Project a point into normalized shadow coordinates: XY are map UV, Z is the
+ * depth compared against the shadow depth map. */
+static inline void xbox360_shadow_project_point(const float point[3],
+        const Xbox360ShadowMap &map, float out_coord[3]) {
+    if (!point || !out_coord) return;
+    for (int axis = 0; axis < 3; ++axis) {
+        const float delta_x = point[0] - map.center[0];
+        const float delta_y = point[1] - map.center[1];
+        const float delta_z = point[2] - map.center[2];
+        const float distance = delta_x * map.axes[axis][0] +
+                delta_y * map.axes[axis][1] + delta_z * map.axes[axis][2];
+        out_coord[axis] = distance * map.inv_extent[axis] + 0.5f;
+    }
+}
+
+/* Rasterize one triangle into a depth map of normalized coordinates. The
+ * nearest depth per texel wins; degenerate or empty inputs are ignored. */
+static inline void xbox360_shadow_rasterize_triangle(float *depths, int size,
+        const float a[3], const float b[3], const float c[3]) {
+    if (!depths || size <= 0 || !a || !b || !c) return;
+    const float ax = a[0] * (float)size;
+    const float ay = a[1] * (float)size;
+    const float bx = b[0] * (float)size;
+    const float by = b[1] * (float)size;
+    const float cx = c[0] * (float)size;
+    const float cy = c[1] * (float)size;
+    const float area = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+    if (!(fabsf(area) > 1.0e-9f) || !(area == area)) return;
+    const float min_x = fminf(ax, fminf(bx, cx));
+    const float max_x = fmaxf(ax, fmaxf(bx, cx));
+    const float min_y = fminf(ay, fminf(by, cy));
+    const float max_y = fmaxf(ay, fmaxf(by, cy));
+    int left = (int)floorf(min_x);
+    int right = (int)ceilf(max_x) - 1;
+    int top = (int)floorf(min_y);
+    int bottom = (int)ceilf(max_y) - 1;
+    if (left < 0) left = 0;
+    if (top < 0) top = 0;
+    if (right > size - 1) right = size - 1;
+    if (bottom > size - 1) bottom = size - 1;
+    const float inverse_area = 1.0f / area;
+    for (int y = top; y <= bottom; ++y) {
+        const float py = (float)y + 0.5f;
+        for (int x = left; x <= right; ++x) {
+            const float px = (float)x + 0.5f;
+            const float wa = ((bx - px) * (cy - py) - (by - py) * (cx - px)) * inverse_area;
+            const float wb = ((cx - px) * (ay - py) - (cy - py) * (ax - px)) * inverse_area;
+            const float wc = 1.0f - wa - wb;
+            if (wa < -1.0e-5f || wb < -1.0e-5f || wc < -1.0e-5f) continue;
+            float depth = wa * a[2] + wb * b[2] + wc * c[2];
+            if (depth < 0.0f) depth = 0.0f;
+            if (depth > 1.0f) depth = 1.0f;
+            const size_t offset = (size_t)y * (size_t)size + (size_t)x;
+            if (depth < depths[offset]) depths[offset] = depth;
+        }
+    }
+}
+
+/* Sample the shadow map with 2x2 PCF. Returns 1 when lit, 0 when fully
+ * shadowed, and partial values at shadow edges. Out-of-map points are lit. */
+static inline float xbox360_shadow_sample(const Xbox360ShadowMap &map,
+        const float point[3]) {
+    if (!map.depths || map.size <= 0 || !point) return 1.0f;
+    float coord[3];
+    xbox360_shadow_project_point(point, map, coord);
+    if (coord[0] < 0.0f || coord[0] > 1.0f || coord[1] < 0.0f || coord[1] > 1.0f ||
+            coord[2] < 0.0f || coord[2] > 1.0f) return 1.0f;
+    const float texel_x = coord[0] * (float)map.size - 0.5f;
+    const float texel_y = coord[1] * (float)map.size - 0.5f;
+    const int base_x = (int)floorf(texel_x);
+    const int base_y = (int)floorf(texel_y);
+    int lit = 0;
+    for (int dy = 0; dy < 2; ++dy) {
+        for (int dx = 0; dx < 2; ++dx) {
+            int sx = base_x + dx;
+            int sy = base_y + dy;
+            if (sx < 0) sx = 0; else if (sx >= map.size) sx = map.size - 1;
+            if (sy < 0) sy = 0; else if (sy >= map.size) sy = map.size - 1;
+            lit += xbox360_shadow_depth_compare(coord[2],
+                    map.depths[(size_t)sy * (size_t)map.size + (size_t)sx], map.bias);
+        }
+    }
+    return (float)lit * 0.25f;
 }
 
 /* Reflection probe blend: mixes two probe colors by weights. */

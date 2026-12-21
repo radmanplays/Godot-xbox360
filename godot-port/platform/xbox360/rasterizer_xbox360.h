@@ -12,6 +12,17 @@
  * details and may be private in the pinned Godot 3.5.3 header. */
 class RasterizerStorageXbox360 : public RasterizerStorageDummy {
     friend class RasterizerXbox360;
+public:
+    struct CanvasLightShadowData : public RID_Data {
+        int width;
+        Transform2D screen_to_light;
+        Vector<float> segments;
+        CanvasLightShadowData() : width(0) {}
+    };
+    struct CanvasOccluderData : public RID_Data {
+        PoolVector<Vector2> lines;
+    };
+private:
     struct LightData : public RID_Data {
         VS::LightType type;
         Color color;
@@ -268,10 +279,23 @@ class RasterizerStorageXbox360 : public RasterizerStorageDummy {
     mutable RID_Owner<MaterialData> material_owner;
     mutable RID_Owner<RenderTargetData> render_target_owner;
     mutable RID_Owner<MultiMeshData> multimesh_owner;
+    mutable RID_Owner<CanvasLightShadowData> canvas_light_shadow_owner;
+    mutable RID_Owner<CanvasOccluderData> canvas_occluder_owner;
     Vector<SurfaceMaterialLink> surface_materials;
     Vector<MeshCustomAabb> custom_aabbs;
+    uint64_t mesh_geometry_revision = 0;
 
 public:
+    virtual RID canvas_light_shadow_buffer_create(int p_width);
+    virtual RID canvas_light_occluder_create();
+    virtual void canvas_light_occluder_set_polylines(RID p_occluder,
+            const PoolVector<Vector2> &p_lines);
+    CanvasLightShadowData *canvas_light_shadow_get(RID p_shadow) {
+        return canvas_light_shadow_owner.getornull(p_shadow);
+    }
+    const CanvasOccluderData *canvas_light_occluder_get(RID p_occluder) const {
+        return canvas_occluder_owner.getornull(p_occluder);
+    }
     virtual RID sky_create();
     virtual void sky_set_texture(RID p_sky, RID p_panorama, int p_radiance_size);
     RID sky_get_panorama(RID p_sky) const;
@@ -402,6 +426,14 @@ public:
     virtual void material_set_next_pass(RID p_material, RID p_next_pass);
     virtual bool material_is_animated(RID p_material);
     virtual bool material_casts_shadows(RID p_material);
+    virtual void mesh_add_surface(RID p_mesh, uint32_t p_format, VS::PrimitiveType p_primitive,
+            const PoolVector<uint8_t> &p_array, int p_vertex_count,
+            const PoolVector<uint8_t> &p_index_array, int p_index_count,
+            const AABB &p_aabb, const Vector<PoolVector<uint8_t>> &p_blend_shapes =
+                    Vector<PoolVector<uint8_t>>(),
+            const Vector<AABB> &p_bone_aabbs = Vector<AABB>());
+    virtual void mesh_surface_update_region(RID p_mesh, int p_surface, int p_offset,
+            const PoolVector<uint8_t> &p_data);
     virtual void mesh_surface_set_material(RID p_mesh, int p_surface, RID p_material);
     virtual RID mesh_surface_get_material(RID p_mesh, int p_surface) const;
     virtual void mesh_remove_surface(RID p_mesh, int p_surface);
@@ -409,6 +441,7 @@ public:
     virtual void mesh_set_custom_aabb(RID p_mesh, const AABB &p_aabb);
     virtual AABB mesh_get_custom_aabb(RID p_mesh) const;
     virtual AABB mesh_get_aabb(RID p_mesh, RID p_skeleton) const;
+    uint64_t mesh_get_geometry_revision() const { return mesh_geometry_revision; }
     virtual VS::InstanceType get_base_type(RID p_rid) const;
 
     /* CPU-backed MultiMesh storage. CanvasItem rendering currently consumes
@@ -634,6 +667,8 @@ public:
         float spot_attenuation;
         uint32_t cull_mask;
         bool negative;
+        bool casts_shadows;
+        int shadow_slot;
     };
 
 private:
@@ -667,6 +702,44 @@ private:
     float sky_ambient_cache_linear[3];
     bool unsupported_sky_ambient_logged;
     float frame_delta;
+    struct ShadowCasterSurfaceCache {
+        RID mesh;
+        int surface;
+        int vertex_count;
+        Transform model_view;
+        uint64_t mesh_revision;
+        VS::PrimitiveType primitive;
+        float axes[3][3];
+        float center[3];
+        float inv_extent[3];
+        Vector<float> projected;
+        Vector<int> triangles;
+        ShadowCasterSurfaceCache() : surface(0), vertex_count(0), mesh_revision(0),
+                primitive(VS::PRIMITIVE_TRIANGLES) {
+            for (int i = 0; i < 3; ++i) {
+                center[i] = 0.0f;
+                inv_extent[i] = 0.0f;
+                for (int j = 0; j < 3; ++j) axes[i][j] = (i == j) ? 1.0f : 0.0f;
+            }
+        }
+    };
+    struct ShadowFrameCaster {
+        RID mesh;
+        Transform transform;
+        ShadowFrameCaster() {}
+        ShadowFrameCaster(RID p_mesh, const Transform &p_transform) :
+                mesh(p_mesh), transform(p_transform) {}
+    };
+    bool directional_shadow_active;
+    Vector<float> directional_shadow_depth;
+    Xbox360ShadowMap directional_shadow_map;
+    bool directional_shadow_cache_valid;
+    Transform directional_shadow_cache_camera;
+    float directional_shadow_cache_projection[16];
+    Vector3 directional_shadow_cache_light_direction;
+    uint64_t directional_shadow_cache_mesh_revision;
+    Vector<ShadowFrameCaster> directional_shadow_casters;
+    Vector<ShadowCasterSurfaceCache> directional_shadow_surfaces;
 
     enum UnsupportedEnvironmentEffect {
         UNSUPPORTED_ENV_FOG = 1u << 0,
@@ -789,6 +862,7 @@ class RasterizerCanvasXbox360 : public RasterizerCanvasDummy {
     bool unsupported_canvas_normal_map_logged;
     bool unsupported_canvas_antialias_logged;
     bool unsupported_canvas_skinning_logged;
+    bool unsupported_canvas_shadow_filter_logged;
     void prune_texture_cache();
     TextureCacheEntry *get_texture_cache(RID texture);
     void draw_mesh(RID mesh, const Transform2D &transform, const Color &modulate, RID texture);
@@ -804,9 +878,13 @@ public:
             unsupported_unknown_logged(false),
             unsupported_canvas_material_logged(false), unsupported_canvas_normal_map_logged(false),
             unsupported_canvas_antialias_logged(false),
-            unsupported_canvas_skinning_logged(false) {}
+            unsupported_canvas_skinning_logged(false),
+            unsupported_canvas_shadow_filter_logged(false) {}
     virtual void canvas_render_items(Item *p_item_list, int p_z, const Color &p_modulate, Light *p_light,
             const Transform2D &p_transform);
+    virtual void canvas_light_shadow_buffer_update(RID p_buffer,
+            const Transform2D &p_light_xform, int p_light_mask, float p_near, float p_far,
+            LightOccluderInstance *p_occluders, CameraMatrix *p_xform_cache);
 };
 
 class RasterizerXbox360 : public RasterizerDummy {

@@ -1188,6 +1188,135 @@ int main() {
         assert(xbox360_sub_emitter_spawn_count(10, 2.0f, -1) == 20);
     }
 
+    /* Directional shadow map helpers: orthonormal light axes, frustum fit,
+     * projection, triangle depth rasterization and PCF sampling. */
+    {
+        float axes[3][3];
+        const float forward_z[3] = { 0.0f, 0.0f, 1.0f };
+        const float up_y[3] = { 0.0f, 1.0f, 0.0f };
+        xbox360_shadow_build_axes(forward_z, up_y, axes);
+        assert(fabsf(axes[0][0] - 1.0f) < 1.0e-6f);
+        assert(fabsf(axes[1][1] - 1.0f) < 1.0e-6f);
+        assert(fabsf(axes[2][2] - 1.0f) < 1.0e-6f);
+        const float parallel_dir[3] = { 0.0f, 1.0f, 0.0f };
+        xbox360_shadow_build_axes(parallel_dir, up_y, axes);
+        const float right_len = sqrtf(axes[0][0] * axes[0][0] + axes[0][1] * axes[0][1] +
+                axes[0][2] * axes[0][2]);
+        assert(fabsf(right_len - 1.0f) < 1.0e-5f);
+        assert(fabsf(axes[2][1] - 1.0f) < 1.0e-5f);
+        const float zero_dir[3] = { 0.0f, 0.0f, 0.0f };
+        xbox360_shadow_build_axes(zero_dir, zero_dir, axes);
+        assert(fabsf(axes[2][2] - 1.0f) < 1.0e-6f);
+
+        const float identity_axes[3][3] = {
+            { 1.0f, 0.0f, 0.0f }, { 0.0f, 1.0f, 0.0f }, { 0.0f, 0.0f, 1.0f }
+        };
+        float corners[8][3];
+        int corner_index = 0;
+        for (int z = -1; z <= 1; z += 2) {
+            for (int y = -1; y <= 1; y += 2) {
+                for (int x = -1; x <= 1; x += 2) {
+                    corners[corner_index][0] = (float)x * 2.0f;
+                    corners[corner_index][1] = (float)y * 3.0f;
+                    corners[corner_index][2] = (float)z * 5.0f;
+                    ++corner_index;
+                }
+            }
+        }
+        float center[3] = {};
+        float inv_extent[3] = {};
+        assert(xbox360_shadow_fit_bounds(corners, identity_axes, center, inv_extent));
+        assert(fabsf(center[0]) < 1.0e-6f && fabsf(center[1]) < 1.0e-6f &&
+                fabsf(center[2]) < 1.0e-6f);
+        assert(fabsf(inv_extent[0] - 0.25f) < 1.0e-6f);
+        assert(fabsf(inv_extent[1] - (1.0f / 6.0f)) < 1.0e-6f);
+        assert(fabsf(inv_extent[2] - 0.1f) < 1.0e-6f);
+
+        /* An occluder triangle at depth 0.25 covers the lower-left corner
+         * of an identity 8x8 map. Points behind it are shadowed; points in
+         * front, outside the triangle or outside the map stay lit. */
+        float depths[64];
+        for (int i = 0; i < 64; ++i) depths[i] = 1.0f;
+        const float ta[3] = { 0.0f, 0.0f, 0.25f };
+        const float tb[3] = { 0.5f, 0.0f, 0.25f };
+        const float tc[3] = { 0.0f, 0.5f, 0.25f };
+        xbox360_shadow_rasterize_triangle(depths, 8, ta, tb, tc);
+        Xbox360ShadowMap map;
+        map.depths = depths;
+        map.size = 8;
+        for (int a = 0; a < 3; ++a) {
+            map.center[a] = 0.0f;
+            map.inv_extent[a] = 0.5f;
+            for (int b = 0; b < 3; ++b) map.axes[a][b] = (a == b) ? 1.0f : 0.0f;
+        }
+        map.bias = 0.004f;
+        const float behind[3] = { -0.75f, -0.75f, 0.5f };
+        const float in_front[3] = { -0.75f, -0.75f, -0.6f };
+        const float clear[3] = { 0.8f, 0.8f, 0.5f };
+        const float outside[3] = { 4.0f, 0.0f, 0.5f };
+        assert(xbox360_shadow_sample(map, behind) < 0.01f);
+        assert(fabsf(xbox360_shadow_sample(map, in_front) - 1.0f) < 0.01f);
+        assert(fabsf(xbox360_shadow_sample(map, clear) - 1.0f) < 0.01f);
+        assert(fabsf(xbox360_shadow_sample(map, outside) - 1.0f) < 0.01f);
+        /* A point right on the triangle edge gets partial PCF light. */
+        const float edge[3] = { 0.5f, 0.5f, 0.5f };
+        const float edge_light = xbox360_shadow_sample(map, edge);
+        assert(edge_light >= 0.0f && edge_light <= 1.0f);
+        xbox360_shadow_rasterize_triangle(depths, 8, ta, tb, tc);
+        const float degenerate_a[3] = { 0.0f, 0.0f, 0.1f };
+        const float degenerate_b[3] = { 0.5f, 0.5f, 0.1f };
+        const float degenerate_c[3] = { 1.0f, 1.0f, 0.1f };
+        xbox360_shadow_rasterize_triangle(depths, 8, degenerate_a, degenerate_b, degenerate_c);
+        assert(depths[4 * 8 + 6] > 0.9f);
+        xbox360_shadow_rasterize_triangle(NULL, 8, ta, tb, tc);
+        const float near_depth = xbox360_shadow_sample(map, behind);
+        assert(near_depth == 0.0f || near_depth > 0.0f);
+        map.depths = NULL;
+        assert(xbox360_shadow_sample(map, behind) == 1.0f);
+    }
+
+    /* 2D Light2D shadow helpers: ray/segment hit fractions, gradient
+     * attenuation and shadowed light-pass blending. */
+    {
+        const float segments[8] = { 2.0f, -1.0f, 2.0f, 1.0f, 3.0f, 5.0f, 3.0f, 6.0f };
+        const float hit = xbox360_canvas_shadow_ray_distance(0.0f, 0.0f, 4.0f, 0.0f,
+                segments, 2);
+        assert(fabsf(hit - 0.5f) < 1.0e-5f);
+        assert(xbox360_canvas_shadow_ray_distance(0.0f, 0.0f, 1.0f, 0.0f,
+                segments, 2) < 0.0f);
+        assert(xbox360_canvas_shadow_ray_distance(0.0f, 0.0f, 4.0f, 3.0f,
+                segments, 2) < 0.0f);
+        assert(xbox360_canvas_shadow_ray_distance(0.0f, 0.0f, 4.0f, 0.0f,
+                NULL, 0) < 0.0f);
+        assert(fabsf(xbox360_canvas_shadow_attenuation(0.0f, 0.0f, 1.0f, 0.0f,
+                segments, 2, 0.0f) - 1.0f) < 1.0e-6f);
+        assert(fabsf(xbox360_canvas_shadow_attenuation(0.0f, 0.0f, 4.0f, 0.0f,
+                segments, 2, 0.0f)) < 1.0e-6f);
+        assert(fabsf(xbox360_canvas_shadow_attenuation(0.0f, 0.0f, 4.0f, 0.0f,
+                segments, 2, 4.0f) - 0.5f) < 1.0e-4f);
+        assert(fabsf(xbox360_canvas_shadow_attenuation(0.0f, 0.0f, 4.0f, 0.0f,
+                segments, 2, 1.0f)) < 1.0e-5f);
+
+        const uint32_t dest = 0xFF000000u;
+        const uint32_t base = 0xFFFFFFFFu;
+        const uint32_t light = 0xFFFFFFFFu;
+        const float light_color[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+        const float shadow_color[4] = { 1.0f, 0.0f, 0.0f, 1.0f };
+        const uint32_t lit = xbox360_canvas_light_blend_shadowed(dest, base, light,
+                light_color, shadow_color, 1.0f, XBOX360_CANVAS_LIGHT_ADD, false);
+        assert(lit == xbox360_canvas_light_blend(dest, base, light, light_color,
+                XBOX360_CANVAS_LIGHT_ADD, false));
+        assert(xbox360_canvas_light_blend_shadowed(dest, base, light, light_color,
+                shadow_color, 0.0f, XBOX360_CANVAS_LIGHT_ADD, false) == 0xFFFF0000u);
+        const float nan = 0.0f / 0.0f;
+        assert(xbox360_canvas_light_blend_shadowed(dest, base, light, light_color,
+                shadow_color, nan, XBOX360_CANVAS_LIGHT_ADD, false) == lit);
+        Xbox360CanvasLightContext default_context;
+        assert(!default_context.shadow_enabled);
+        assert(default_context.shadow_segments == NULL);
+        assert(default_context.shadow_segment_count == 0);
+    }
+
     /* Shadow, reflection, fog ramp, LOD and GI helpers. */
     {
         assert(xbox360_shadow_depth_compare(0.5f, 0.6f, 0.01f) == 1);

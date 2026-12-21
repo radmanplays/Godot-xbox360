@@ -1048,6 +1048,19 @@ int main(void) {
             ])
             subprocess.check_call([str(exe)])
 
+    def test_rasterizer_compile_check_uses_pinned_godot_headers(self):
+        script = (ROOT / "scripts/check_rasterizer_compile.sh").read_text(encoding="utf-8")
+        ci = (ROOT / "scripts/ci_checks.sh").read_text(encoding="utf-8")
+        self.assertIn("GODOT_PIN=\"6c814135b69d4e703956bacc2073b4b179ff5a00\"", script)
+        self.assertIn("-fsyntax-only", script)
+        self.assertIn("-isystem", script)
+        self.assertIn("rasterizer_xbox360.cpp", script)
+        self.assertIn("tests/godot_compile_stubs", script)
+        self.assertIn("bash scripts/check_rasterizer_compile.sh", ci)
+        for header in ("display.h", "gpu.h", "log.h", "present.h", "texture.h"):
+            self.assertTrue((ROOT / "tests/godot_compile_stubs/xsdk" / header).is_file())
+        self.assertTrue((ROOT / "tests/godot_compile_stubs/generated/method_bind.gen.inc").is_file())
+
     def test_audio_converter_host_unit_test(self):
         compiler = "c++"
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -1095,9 +1108,25 @@ int main(void) {
         self.assertIn("xbox360_software_3d_should_cull", renderer)
         self.assertIn("spatial shader source is retained for cull metadata, but shader compilation/execution is unsupported", renderer)
         self.assertIn("unsupported_material_shader_logged", header)
-        self.assertIn("shadow maps and shadow receiving are unsupported", renderer)
+        self.assertIn("omni/spot light shadows and the shadow atlas are unsupported; only directional shadow maps are approximated", renderer)
         self.assertIn("storage->light_has_shadow(light_instance->light)", renderer)
-        self.assertIn("bool shadow_requested = p_shadow_atlas.is_valid()", renderer)
+        self.assertIn("bool unsupported_shadow_requested = p_shadow_atlas.is_valid()", renderer)
+        self.assertIn("xbox360_shadow_build_axes(light_direction, reference_up, directional_shadow_map.axes)", renderer)
+        self.assertIn("xbox360_shadow_sample(*shadow_map, shadow_point)", renderer)
+        self.assertIn("directional_shadow_depth.resize(shadow_size * shadow_size)", renderer)
+        self.assertIn("directional_shadow_cache_valid", renderer)
+        self.assertIn("directional_shadow_casters", renderer)
+        self.assertIn("directional_shadow_surfaces", renderer)
+        self.assertIn("xbox360_shadow_projection_matches", renderer)
+        self.assertIn("mesh_geometry_revision", renderer)
+        self.assertIn("next_surface_cache.push_back(entry)", renderer)
+        self.assertIn("CanvasLightShadowData", header)
+        self.assertIn("CanvasOccluderData", header)
+        self.assertIn("canvas_light_shadow_buffer_update", renderer)
+        self.assertIn("canvas_light_occluder_set_polylines", renderer)
+        self.assertIn("xbox360_canvas_shadow_attenuation", (PORT / "software_canvas.h").read_text(encoding="utf-8"))
+        self.assertIn("context.shadow_segments = shadow->segments.ptr()", renderer)
+        self.assertIn("local_xform = p_light_xform * instance->xform_cache", renderer)
         self.assertIn("reflection probes and reflection atlases are unsupported", renderer)
         self.assertIn("sky background has no usable panorama texture; using black", renderer)
         self.assertNotIn("sky environment rendering is unsupported", renderer)

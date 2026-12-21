@@ -494,6 +494,22 @@ public:
                 for (int channel = 0; channel < 4; ++channel)
                     light_color[channel] *= normal_factor;
             }
+            if (light.shadow_enabled && light.shadow_segments &&
+                    light.shadow_segment_count > 0) {
+                const float local_x = light.local_xx * (float)px +
+                        light.local_xy * (float)py + light.local_x0;
+                const float local_y = light.local_yx * (float)px +
+                        light.local_yy * (float)py + light.local_y0;
+                const float attenuation = xbox360_canvas_shadow_attenuation(
+                        0.0f, 0.0f, local_x, local_y, light.shadow_segments,
+                        light.shadow_segment_count, light.shadow_gradient_length);
+                if (attenuation < 0.999f) {
+                    dest = xbox360_canvas_light_blend_shadowed(dest, source, light_argb,
+                            light_color, light.shadow_color, attenuation, light.mode,
+                            transparent_target);
+                    return;
+                }
+            }
             dest = xbox360_canvas_light_blend(dest, source, light_argb, light_color,
                     light.mode, transparent_target);
             return;

@@ -75,6 +75,11 @@ note "formatting and Python syntax checks passed"
 bash scripts/run_host_tests.sh
 note "host regression suite passed"
 
+# 3b. Compile-check the platform rasterizer against the pinned Godot 3.5.3
+# headers. Minimal xsdk stubs stand in for the target SDK.
+bash scripts/check_rasterizer_compile.sh
+note "pinned Godot 3.5.3 rasterizer compile check passed"
+
 # 4. Generated files must not remain in the working tree.
 if command -v git >/dev/null 2>&1 && git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   if [[ -n "$(git status --porcelain --untracked-files=all | grep -E '__pycache__|\.pyc$|\.xex$|\.elf$|\.manifest\.json$|\.tmp$' || true)" ]]; then
