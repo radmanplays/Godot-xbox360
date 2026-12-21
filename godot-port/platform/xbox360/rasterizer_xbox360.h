@@ -146,10 +146,12 @@ class RasterizerStorageXbox360 : public RasterizerStorageDummy {
         ParticleTextureCache radial_accel_curve_cache;
         ParticleTextureCache tangential_accel_curve_cache;
         ParticleTextureCache damping_curve_cache;
+        ParticleTextureCache trail_size_modifier_cache;
         VS::ParticlesDrawOrder draw_order;
         Vector<RID> draw_passes;
         Transform emission_transform;
         Vector<Particle> particles;
+        Vector<Particle> previous_particles;
         uint32_t random_state;
         uint64_t last_update_frame;
         ParticlesData() : emitting(false), one_shot(false), use_local_coords(true),

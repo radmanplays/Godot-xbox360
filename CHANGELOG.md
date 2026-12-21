@@ -1,6 +1,7 @@
 # Changelog
 
 ## 0.7.0-experimental — 21 December 2026
+- Implemented Godot 3.5 particle trails via trail_divisor: lead/trail slot chains with one-frame-delayed state copy, trail_size_modifier scaling, per-segment alpha fading, host source wiring and status docs. Target rendering unverified.
 - Added PVRTC2/PVRTC2A/PVRTC4/PVRTC4A decoders (vendored Imagination PVRTC decompressor) with renderer cache wiring, host tests and status-doc updates. All Godot 3.5 compressed texture formats now have CPU decode coverage; target rendering is unverified.
 - Added signed EAC R11S/RG11S and BPTC BC6H/BC7 decoders with renderer cache wiring, host tests and status-doc updates. PVRTC platform formats remained open at that point; target rendering is unverified.
 ## 0.7.0-experimental — 20 December 2026

@@ -2196,6 +2196,9 @@ void RasterizerStorageXbox360::particles_simulate(ParticlesData *particles, floa
     const RID radial_accel_curve_rid = get_rid("radial_accel_curve");
     const RID tangential_accel_curve_rid = get_rid("tangential_accel_curve");
     const RID damping_curve_rid = get_rid("damping_curve");
+    const int trail_divisor_raw = get_int("trail_divisor", 1);
+    const int trail_divisor = trail_divisor_raw > 1 ? trail_divisor_raw : 1;
+    const RID trail_size_modifier_rid = get_rid("trail_size_modifier");
 
     const auto update_ramp_cache = [&](ParticlesData::ParticleTextureCache &cache,
             RID texture) -> bool {
@@ -2255,8 +2258,11 @@ void RasterizerStorageXbox360::particles_simulate(ParticlesData *particles, floa
             particles->radial_accel_curve_cache, radial_accel_curve_rid);
     const bool has_tangential_accel_curve = update_ramp_cache(
             particles->tangential_accel_curve_cache, tangential_accel_curve_rid);
-    const bool has_damping_curve = update_ramp_cache(
-            particles->damping_curve_cache, damping_curve_rid);
+        const bool has_damping_curve = update_ramp_cache(particles->damping_curve_cache,
+            damping_curve_rid);
+    const bool has_trail_size_modifier = update_ramp_cache(particles->trail_size_modifier_cache,
+            trail_size_modifier_rid);
+
     const auto sample_ramp = [&](const ParticlesData::ParticleTextureCache &cache,
             float position) -> Color {
         if (!cache.valid) return Color(1, 1, 1, 1);
@@ -2431,6 +2437,10 @@ void RasterizerStorageXbox360::particles_simulate(ParticlesData *particles, floa
         p.position += p.velocity * step;
     };
 
+    /* Snapshot the previous frame's particle state so trail slots can copy
+     * from the previous slot with a one-frame delay. */
+    particles->previous_particles = particles->particles;
+
     if (particles->restart_request || !particles->initialized) {
         particles->restart_request = false;
         particles->initialized = true;
@@ -2442,6 +2452,7 @@ void RasterizerStorageXbox360::particles_simulate(ParticlesData *particles, floa
         }
         if (particles->emitting) {
             for (int i = 0; i < particles->particles.size(); ++i) {
+                if (trail_divisor > 1 && (i % trail_divisor) != 0) continue;
                 ParticlesData::Particle &p = particles->particles.write[i];
                 spawn_particle(p);
                 p.age = xbox360_particle_initial_phase(i, particles->particles.size(),
@@ -2455,6 +2466,7 @@ void RasterizerStorageXbox360::particles_simulate(ParticlesData *particles, floa
                     const float step = MIN(remaining, 0.05f);
                     remaining -= step;
                     for (int i = 0; i < particles->particles.size(); ++i) {
+                        if (trail_divisor > 1 && (i % trail_divisor) != 0) continue;
                         ParticlesData::Particle &p = particles->particles.write[i];
                         if (!p.alive) continue;
                         p.age += step;
@@ -2480,11 +2492,61 @@ void RasterizerStorageXbox360::particles_simulate(ParticlesData *particles, floa
     }
     if (delta <= 0.0f) return;
     particles->time += delta;
+    const int effective_amount = (trail_divisor > 1) ?
+            (particles->amount / trail_divisor) * trail_divisor : particles->amount;
     for (int i = 0; i < particles->particles.size(); ++i) {
+        if (trail_divisor > 1 && i >= effective_amount) {
+            particles->particles.write[i].alive = false;
+            continue;
+        }
         ParticlesData::Particle &p = particles->particles.write[i];
+        const bool is_lead = (trail_divisor <= 1) || ((i % trail_divisor) == 0);
         if (!p.alive) {
-            if (particles->emitting && !particles->one_shot &&
+            if (is_lead && particles->emitting && !particles->one_shot &&
                     particles->time > particles->lifetime) spawn_particle(p);
+            else if (!is_lead && trail_divisor > 1) {
+                const int prev_index = i - 1;
+                if (prev_index >= 0 && prev_index < (int)particles->previous_particles.size() &&
+                        particles->previous_particles[prev_index].alive) {
+                    p = particles->previous_particles[prev_index];
+                    const int frame = i % trail_divisor;
+                    const float alpha = xbox360_particle_trail_alpha((float)frame,
+                            (float)trail_divisor, 1.0f);
+                    p.color.a *= alpha;
+                    if (has_trail_size_modifier && trail_divisor > 1) {
+                        const float pos = (float)frame / (float)(trail_divisor - 1);
+                        PoolVector<uint8_t>::Read read = particles->trail_size_modifier_cache.rgba.read();
+                        if (particles->trail_size_modifier_cache.valid)
+                            p.scale *= xbox360_particle_sample_curve_rgba8(read.ptr(),
+                                    particles->trail_size_modifier_cache.width,
+                                    particles->trail_size_modifier_cache.height, pos);
+                    }
+                } else {
+                    p.alive = false;
+                }
+            }
+            continue;
+        }
+        if (!is_lead && trail_divisor > 1) {
+            const int prev_index = i - 1;
+            if (prev_index >= 0 && prev_index < (int)particles->previous_particles.size() &&
+                    particles->previous_particles[prev_index].alive) {
+                p = particles->previous_particles[prev_index];
+                const int frame = i % trail_divisor;
+                const float alpha = xbox360_particle_trail_alpha((float)frame,
+                        (float)trail_divisor, 1.0f);
+                p.color.a *= alpha;
+                if (has_trail_size_modifier && trail_divisor > 1) {
+                    const float pos = (float)frame / (float)(trail_divisor - 1);
+                    PoolVector<uint8_t>::Read read = particles->trail_size_modifier_cache.rgba.read();
+                    if (particles->trail_size_modifier_cache.valid)
+                        p.scale *= xbox360_particle_sample_curve_rgba8(read.ptr(),
+                                particles->trail_size_modifier_cache.width,
+                                particles->trail_size_modifier_cache.height, pos);
+                }
+            } else {
+                p.alive = false;
+            }
             continue;
         }
         p.age += delta;
