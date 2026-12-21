@@ -148,10 +148,13 @@ class RenderingFeatureTests(unittest.TestCase):
         self.assertIn("RasterizerStorageXbox360::immediate_vertex", renderer)
         self.assertIn("chunk.tangents.push_back(immediate->current_tangent)", renderer)
         self.assertIn("chunk.uvs2.push_back(immediate->current_uv2)", renderer)
-        self.assertIn("immediate->mask |= (1u << VS::ARRAY_FORMAT_TANGENT)", renderer)
-        self.assertIn("immediate->mask |= (1u << VS::ARRAY_FORMAT_TEX_UV2)", renderer)
-        self.assertIn("format |= (1u << VS::ARRAY_FORMAT_TANGENT)", renderer)
-        self.assertIn("format |= (1u << VS::ARRAY_FORMAT_TEX_UV2)", renderer)
+        # Godot 3.5 ARRAY_FORMAT_* constants are already bit flags; shifting
+        # by the flag value double-shifts them and overflows UV2 (bit 5).
+        self.assertIn("immediate->mask |= VS::ARRAY_FORMAT_TANGENT", renderer)
+        self.assertIn("immediate->mask |= VS::ARRAY_FORMAT_TEX_UV2", renderer)
+        self.assertIn("format |= VS::ARRAY_FORMAT_TANGENT", renderer)
+        self.assertIn("format |= VS::ARRAY_FORMAT_TEX_UV2", renderer)
+        self.assertNotIn("1u << VS::ARRAY_FORMAT_", renderer)
         self.assertIn("tangent.normal.x, tangent.normal.y, tangent.normal.z, tangent.d", renderer)
         self.assertIn("memcpy(target + uv2_offset, uv2_values", renderer)
         self.assertIn("RasterizerStorageXbox360::immediate_end", renderer)
