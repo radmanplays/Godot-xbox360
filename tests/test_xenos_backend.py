@@ -1,0 +1,63 @@
+#!/usr/bin/env python3
+"""Host regressions for the staged Xenos GPU backend."""
+
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+PORT = ROOT / "godot-port/platform/xbox360"
+
+
+class XenosBackendTests(unittest.TestCase):
+    def test_frame_plan_capacity_and_rejection_contract(self):
+        with tempfile.TemporaryDirectory() as temp:
+            executable = Path(temp) / "xenos_frame_plan"
+            subprocess.check_call([
+                "c++", "-std=c++11", "-Wall", "-Wextra", "-Werror",
+                "-I", str(PORT),
+                str(ROOT / "tests/test_xenos_frame_plan.cpp"),
+                "-o", str(executable),
+            ])
+            subprocess.check_call([str(executable)])
+
+    def test_runtime_backend_uses_the_tested_frame_plan(self):
+        header = (PORT / "xenos_gpu_backend.h").read_text(encoding="utf-8")
+        source = (PORT / "xenos_gpu_backend.cpp").read_text(encoding="utf-8")
+        plan = (PORT / "xenos_frame_plan.h").read_text(encoding="utf-8")
+
+        self.assertIn('#include "xenos_frame_plan.h"', header)
+        self.assertIn("Xbox360XenosFramePlan frame_plan", header)
+        self.assertIn("frame_plan.begin_frame(initialized, GPU_VERTEX_CAPACITY)", source)
+        self.assertIn("frame_plan.begin_scene(p_supported && opaque_background)", source)
+        self.assertIn("frame_plan.can_append(3)", source)
+        self.assertIn("frame_plan.can_submit(GPU_BACKGROUND_VERTICES)", source)
+        self.assertIn("frame_plan.reject(XBOX360_XENOS_REJECT_SUBMISSION_FAILURE)", source)
+        self.assertNotIn("frame_supported", header + source)
+        self.assertNotIn("scene_started =", source)
+
+        for token in (
+            "xsdk_gpu_invalidate",
+            "xsdk_gpu_set_depth_stencil",
+            "xsdk_gpu_set_shaders",
+            "xsdk_gpu_set_vertices",
+            "xsdk_gpu_draw",
+            "xsdk_gpu_resolve",
+            "xsdk_gpu_fence",
+            "xsdk_gpu_wait",
+        ):
+            self.assertIn(token, source)
+
+        for token in (
+            "XBOX360_XENOS_REJECT_UNSUPPORTED_FEATURE",
+            "XBOX360_XENOS_REJECT_VERTEX_CAPACITY",
+            "XBOX360_XENOS_REJECT_INVALID_ORDER",
+            "bool can_submit",
+            "((vertex_count_value - p_background_vertex_count) % 3u) == 0u",
+        ):
+            self.assertIn(token, plan)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
