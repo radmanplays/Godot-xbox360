@@ -51,6 +51,7 @@ Xbox360XenosGpuBackend::Xbox360XenosGpuBackend() {
     frame_supported = false;
     scene_started = false;
     pending_gpu_work = false;
+    pending_fence = 0;
 }
 
 bool Xbox360XenosGpuBackend::initialize(uint32_t p_width, uint32_t p_height) {
@@ -265,6 +266,17 @@ void Xbox360XenosGpuBackend::submit_triangle(const Xbox360Software3DVertex &a,
 }
 
 bool Xbox360XenosGpuBackend::present(uint32_t p_front_buffer_address) {
+    /* A previous resolve may have timed out without stopping the GPU. Do not
+     * let the CPU fallback write a possibly shared present surface until its
+     * exact submission fence has completed. */
+    if (pending_gpu_work) {
+        const NTSTATUS pending_status = xsdk_gpu_wait(pending_fence, GPU_FRAME_WAIT_MS);
+        if (!NT_SUCCESS(pending_status)) {
+            return true;
+        }
+        pending_gpu_work = false;
+        pending_fence = 0;
+    }
     if (!initialized || !frame_supported || !scene_started ||
             vertex_count < GPU_BACKGROUND_VERTICES ||
             (vertex_count % 3u) != 0u || !vertex_buffer) {
@@ -300,11 +312,12 @@ bool Xbox360XenosGpuBackend::present(uint32_t p_front_buffer_address) {
     }
 
     xsdk_gpu_resolve(p_front_buffer_address, width, height, clear_color);
-    const uint32_t fence = xsdk_gpu_fence();
+    pending_fence = xsdk_gpu_fence();
     pending_gpu_work = true;
-    const NTSTATUS status = xsdk_gpu_wait(fence, GPU_FRAME_WAIT_MS);
+    const NTSTATUS status = xsdk_gpu_wait(pending_fence, GPU_FRAME_WAIT_MS);
     if (NT_SUCCESS(status)) {
         pending_gpu_work = false;
+        pending_fence = 0;
     } else {
         xsdk_log_write("godot xenos: frame resolve fence failed: 0x%08X; disabling GPU draws",
                 (unsigned)status);
@@ -324,7 +337,7 @@ void Xbox360XenosGpuBackend::finalize() {
     if (pending_gpu_work) {
         /* A frame wait may have timed out while resolve was still in flight.
          * Drain the command stream before releasing memory referenced by it. */
-        const NTSTATUS drain_status = xsdk_gpu_wait(xsdk_gpu_fence(),
+        const NTSTATUS drain_status = xsdk_gpu_wait(pending_fence,
                 GPU_FRAME_WAIT_MS * 5u);
         can_release_resources = NT_SUCCESS(drain_status);
         if (!can_release_resources) {
@@ -344,6 +357,7 @@ void Xbox360XenosGpuBackend::finalize() {
     pixel_shader_loaded = false;
     vertex_shader_loaded = false;
     pending_gpu_work = false;
+    pending_fence = 0;
     initialized = false;
     frame_supported = false;
     scene_started = false;
