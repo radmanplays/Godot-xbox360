@@ -4478,6 +4478,8 @@ void RasterizerSceneXbox360::render_scene(const Transform &p_cam_transform,
     }
     if (!pixels || !depth_buffer || width <= 0 || height <= 0) return;
 
+    EnvironmentData *environment = environment_owner.getornull(p_environment);
+
     /* A shadow/reflection atlas can exist on every viewport even when no
      * visible instance uses it. Only an actual caster or active probe forces
      * the software fallback. */
@@ -4516,7 +4518,6 @@ void RasterizerSceneXbox360::render_scene(const Transform &p_cam_transform,
     ++cache_frame;
     transparent_triangles.clear();
     Color ambient(0.22f, 0.22f, 0.22f, 1.0f);
-    EnvironmentData *environment = environment_owner.getornull(p_environment);
     if (environment) {
         ambient = environment->ambient_color * environment->ambient_energy;
         const float sky_contribution = CLAMP(environment->ambient_sky_contribution, 0.0f, 1.0f);
