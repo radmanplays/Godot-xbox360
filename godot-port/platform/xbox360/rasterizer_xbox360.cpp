@@ -432,33 +432,38 @@ static bool xbox360_decode_compressed_image_to_rgba8(Image *image) {
     if (blocks_x <= 0 || blocks_y <= 0) return false;
     if ((size_t)source.size() < (size_t)blocks_x * (size_t)blocks_y * (size_t)block_bytes) return false;
 
+    /* PoolVector::resize takes an int; reject overflow before computing the
+     * decoded RGBA allocation size. */
+    if ((size_t)width > (size_t)INT_MAX / 4u / (size_t)height) return false;
+
     PoolVector<uint8_t> decoded;
     decoded.resize(width * height * 4);
     {
+        PoolVector<uint8_t>::Read source_read = source.read();
         PoolVector<uint8_t>::Write writer = decoded.write();
         bool ok = false;
         if (format == Image::FORMAT_DXT1)
-            ok = xbox360_decode_bc1_image(source.ptr(), width, height, writer.ptr());
+            ok = xbox360_decode_bc1_image(source_read.ptr(), width, height, writer.ptr());
         else if (format == Image::FORMAT_DXT3)
-            ok = xbox360_decode_bc2_image(source.ptr(), width, height, writer.ptr());
+            ok = xbox360_decode_bc2_image(source_read.ptr(), width, height, writer.ptr());
         else if (format == Image::FORMAT_DXT5)
-            ok = xbox360_decode_bc3_image(source.ptr(), width, height, writer.ptr());
+            ok = xbox360_decode_bc3_image(source_read.ptr(), width, height, writer.ptr());
         else if (format == Image::FORMAT_RGTC_R)
-            ok = xbox360_decode_bc4_image(source.ptr(), width, height, writer.ptr());
+            ok = xbox360_decode_bc4_image(source_read.ptr(), width, height, writer.ptr());
         else if (format == Image::FORMAT_RGTC_RG)
-            ok = xbox360_decode_bc5_image(source.ptr(), width, height, writer.ptr());
+            ok = xbox360_decode_bc5_image(source_read.ptr(), width, height, writer.ptr());
         else if (format == Image::FORMAT_ETC)
-            ok = xbox360_decode_etc1_image(source.ptr(), width, height, writer.ptr());
+            ok = xbox360_decode_etc1_image(source_read.ptr(), width, height, writer.ptr());
         else if (format == Image::FORMAT_ETC2_RGB8)
-            ok = xbox360_decode_etc2_rgb8_image(source.ptr(), width, height, writer.ptr());
+            ok = xbox360_decode_etc2_rgb8_image(source_read.ptr(), width, height, writer.ptr());
         else if (format == Image::FORMAT_ETC2_RGB8A1)
-            ok = xbox360_decode_etc2_rgb8a1_image(source.ptr(), width, height, writer.ptr());
+            ok = xbox360_decode_etc2_rgb8a1_image(source_read.ptr(), width, height, writer.ptr());
         else if (format == Image::FORMAT_ETC2_RGBA8)
-            ok = xbox360_decode_etc2_rgba8_image(source.ptr(), width, height, writer.ptr());
+            ok = xbox360_decode_etc2_rgba8_image(source_read.ptr(), width, height, writer.ptr());
         else if (format == Image::FORMAT_ETC2_R11)
-            ok = xbox360_decode_eac_r11_image(source.ptr(), width, height, writer.ptr());
+            ok = xbox360_decode_eac_r11_image(source_read.ptr(), width, height, writer.ptr());
         else if (format == Image::FORMAT_ETC2_RG11)
-            ok = xbox360_decode_eac_rg11_image(source.ptr(), width, height, writer.ptr());
+            ok = xbox360_decode_eac_rg11_image(source_read.ptr(), width, height, writer.ptr());
         writer.release();
         if (!ok) return false;
     }
@@ -1709,27 +1714,27 @@ void RasterizerStorageXbox360::immediate_vertex(RID p_immediate, const Vector3 &
     ERR_FAIL_NULL(immediate);
     ERR_FAIL_COND(!immediate->building || immediate->chunks.empty());
     ImmediateChunk &chunk = immediate->chunks.write[immediate->chunks.size() - 1];
-    if (immediate->mask & (1u << VS::ARRAY_FORMAT_NORMAL)) {
+    if (immediate->mask & VS::ARRAY_FORMAT_NORMAL) {
         chunk.normals.push_back(immediate->current_normal);
         chunk.has_normals = true;
     }
-    if (immediate->mask & (1u << VS::ARRAY_FORMAT_TANGENT)) {
+    if (immediate->mask & VS::ARRAY_FORMAT_TANGENT) {
         chunk.tangents.push_back(immediate->current_tangent);
         chunk.has_tangents = true;
     }
-    if (immediate->mask & (1u << VS::ARRAY_FORMAT_COLOR)) {
+    if (immediate->mask & VS::ARRAY_FORMAT_COLOR) {
         chunk.colors.push_back(immediate->current_color);
         chunk.has_colors = true;
     }
-    if (immediate->mask & (1u << VS::ARRAY_FORMAT_TEX_UV)) {
+    if (immediate->mask & VS::ARRAY_FORMAT_TEX_UV) {
         chunk.uvs.push_back(immediate->current_uv);
         chunk.has_uvs = true;
     }
-    if (immediate->mask & (1u << VS::ARRAY_FORMAT_TEX_UV2)) {
+    if (immediate->mask & VS::ARRAY_FORMAT_TEX_UV2) {
         chunk.uvs2.push_back(immediate->current_uv2);
         chunk.has_uvs2 = true;
     }
-    immediate->mask |= (1u << VS::ARRAY_FORMAT_VERTEX);
+    immediate->mask |= VS::ARRAY_FORMAT_VERTEX;
     if (chunk.vertices.empty() && immediate->chunks.size() == 1) {
         immediate->aabb = AABB(p_vertex, Vector3());
     } else {
@@ -1742,7 +1747,7 @@ void RasterizerStorageXbox360::immediate_normal(RID p_immediate, const Vector3 &
     ImmediateData *immediate = immediate_owner.getornull(p_immediate);
     ERR_FAIL_NULL(immediate);
     ERR_FAIL_COND(!immediate->building);
-    immediate->mask |= (1u << VS::ARRAY_FORMAT_NORMAL);
+    immediate->mask |= VS::ARRAY_FORMAT_NORMAL;
     immediate->current_normal = p_normal;
 }
 
@@ -1750,7 +1755,7 @@ void RasterizerStorageXbox360::immediate_tangent(RID p_immediate, const Plane &p
     ImmediateData *immediate = immediate_owner.getornull(p_immediate);
     ERR_FAIL_NULL(immediate);
     ERR_FAIL_COND(!immediate->building);
-    immediate->mask |= (1u << VS::ARRAY_FORMAT_TANGENT);
+    immediate->mask |= VS::ARRAY_FORMAT_TANGENT;
     immediate->current_tangent = p_tangent;
 }
 
@@ -1758,7 +1763,7 @@ void RasterizerStorageXbox360::immediate_color(RID p_immediate, const Color &p_c
     ImmediateData *immediate = immediate_owner.getornull(p_immediate);
     ERR_FAIL_NULL(immediate);
     ERR_FAIL_COND(!immediate->building);
-    immediate->mask |= (1u << VS::ARRAY_FORMAT_COLOR);
+    immediate->mask |= VS::ARRAY_FORMAT_COLOR;
     immediate->current_color = p_color;
 }
 
@@ -1766,7 +1771,7 @@ void RasterizerStorageXbox360::immediate_uv(RID p_immediate, const Vector2 &p_te
     ImmediateData *immediate = immediate_owner.getornull(p_immediate);
     ERR_FAIL_NULL(immediate);
     ERR_FAIL_COND(!immediate->building);
-    immediate->mask |= (1u << VS::ARRAY_FORMAT_TEX_UV);
+    immediate->mask |= VS::ARRAY_FORMAT_TEX_UV;
     immediate->current_uv = p_tex_uv;
 }
 
@@ -1774,7 +1779,7 @@ void RasterizerStorageXbox360::immediate_uv2(RID p_immediate, const Vector2 &p_t
     ImmediateData *immediate = immediate_owner.getornull(p_immediate);
     ERR_FAIL_NULL(immediate);
     ERR_FAIL_COND(!immediate->building);
-    immediate->mask |= (1u << VS::ARRAY_FORMAT_TEX_UV2);
+    immediate->mask |= VS::ARRAY_FORMAT_TEX_UV2;
     immediate->current_uv2 = p_tex_uv;
 }
 
@@ -1796,32 +1801,32 @@ void RasterizerStorageXbox360::immediate_end(RID p_immediate) {
         const bool has_colors = chunk.colors.size() == vertex_count;
         const bool has_uvs = chunk.uvs.size() == vertex_count;
         const bool has_uvs2 = chunk.uvs2.size() == vertex_count;
-        uint32_t format = (1u << VS::ARRAY_FORMAT_VERTEX);
+        uint32_t format = VS::ARRAY_FORMAT_VERTEX;
         int stride = 12;
         int normal_offset = 0, tangent_offset = 0, color_offset = 0;
         int uv_offset = 0, uv2_offset = 0;
         if (has_normals) {
-            format |= (1u << VS::ARRAY_FORMAT_NORMAL);
+            format |= VS::ARRAY_FORMAT_NORMAL;
             normal_offset = stride;
             stride += 12;
         }
         if (has_tangents) {
-            format |= (1u << VS::ARRAY_FORMAT_TANGENT);
+            format |= VS::ARRAY_FORMAT_TANGENT;
             tangent_offset = stride;
             stride += 16;
         }
         if (has_colors) {
-            format |= (1u << VS::ARRAY_FORMAT_COLOR);
+            format |= VS::ARRAY_FORMAT_COLOR;
             color_offset = stride;
             stride += 16;
         }
         if (has_uvs) {
-            format |= (1u << VS::ARRAY_FORMAT_TEX_UV);
+            format |= VS::ARRAY_FORMAT_TEX_UV;
             uv_offset = stride;
             stride += 8;
         }
         if (has_uvs2) {
-            format |= (1u << VS::ARRAY_FORMAT_TEX_UV2);
+            format |= VS::ARRAY_FORMAT_TEX_UV2;
             uv2_offset = stride;
             stride += 8;
         }
