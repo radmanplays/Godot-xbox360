@@ -37,8 +37,9 @@ The baseline does not claim GPU feature parity, GPU scene transforms, GPU textur
 - [x] Bound the current GPU vertex list and reject unsupported frames before submission.
 - [x] Add a host-testable frame-plan helper that tracks GPU readiness, scene ordering, sticky rejection reasons, vertex capacity and triangle-list completeness.
 - [x] Preflight the complete background clear and each triangle's three vertices before recording them.
+- [x] Require an explicit Godot clear before accepting the GPU scene; `clear_mode=NEVER`/keep-previous frames fall back rather than being overwritten by a synthetic full-screen clear.
 - [x] Run the frame-plan unit tests through the normal host CI suite.
-- [ ] Add host tests for the backend's CPU/GPU present decision, including timed-out fences and the rule that an in-flight resolve must not be overwritten by CPU upload.
+- [x] Add host tests for the fence guard's CPU-fallback and GPU-buffer-write blocking behavior while a fence is outstanding, plus backend source-wiring checks. The matching host CI run is pending; a test added to CI is not counted as passed until the workflow is green.
 - [ ] Verify the new backend and all current renderer changes in a completed PowerPC build for the exact branch head.
 - [ ] Run the Xenos smoke scene on physical hardware and verify clear, colour, depth, fence completion and clean teardown.
 
