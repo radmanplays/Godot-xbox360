@@ -234,6 +234,12 @@ class RenderingFeatureTests(unittest.TestCase):
         self.assertIn("xbox360_transparent_triangle_depth_span", features)
         self.assertIn("xbox360_transparent_triangles_overlap", features)
         self.assertIn("xbox360_canvas_batch_key", features)
+        for helper in (
+                "xbox360_decode_bc2_block", "xbox360_decode_bc2_image",
+                "xbox360_decode_bc3_block", "xbox360_decode_bc3_image",
+                "xbox360_decode_bc4_block", "xbox360_decode_bc4_image",
+                "xbox360_decode_bc5_block", "xbox360_decode_bc5_image"):
+            self.assertIn(helper, features)
         self.assertIn("environment->ssr_enabled = p_enable", renderer)
         self.assertIn("environment->ssr_max_steps = p_max_steps", renderer)
         self.assertIn("environment->ssr_roughness = p_roughness", renderer)

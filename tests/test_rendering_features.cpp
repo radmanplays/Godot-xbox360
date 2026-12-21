@@ -911,5 +911,75 @@ int main() {
         assert(pixels[3 * 4 + 3] == 0);
     }
 
+
+    /* S3TC BC2 (DXT3) block decoding. */
+    {
+        uint8_t block[16] = {
+            0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+            0x00, 0xF8, 0x00, 0xF8, 0, 0, 0, 0
+        };
+        uint8_t pixels[4 * 4 * 4];
+        xbox360_decode_bc2_block(block, pixels, 16);
+        assert(pixels[0] == 255);
+        assert(pixels[1] == 0);
+        assert(pixels[2] == 0);
+        assert(pixels[3] == 255);
+    }
+    {
+        uint8_t block[16] = {
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0xF8, 0x00, 0xF8, 0xFF, 0xFF, 0xFF, 0xFF
+        };
+        uint8_t pixels[4 * 4 * 4];
+        xbox360_decode_bc2_block(block, pixels, 16);
+        assert(pixels[3] == 0);
+    }
+
+    /* S3TC BC3 (DXT5) block decoding. */
+    {
+        uint8_t block[16] = {
+            200, 100, 0, 0, 0, 0, 0, 0,
+            0x00, 0xF8, 0x00, 0xF8, 0, 0, 0, 0
+        };
+        uint8_t pixels[4 * 4 * 4];
+        xbox360_decode_bc3_block(block, pixels, 16);
+        assert(pixels[0] == 255);
+        assert(pixels[3] == 200);
+    }
+
+    /* S3TC BC4 (RGTC R) block decoding. */
+    {
+        uint8_t block[8] = { 200, 100, 0, 0, 0, 0, 0, 0 };
+        uint8_t pixels[4 * 4 * 4];
+        xbox360_decode_bc4_block(block, pixels, 16);
+        assert(pixels[0] == 200);
+        assert(pixels[3] == 255);
+    }
+
+    /* S3TC BC5 (RGTC RG) block decoding. */
+    {
+        uint8_t block[16] = {
+            200, 100, 0, 0, 0, 0, 0, 0,
+            100, 50, 0, 0, 0, 0, 0, 0
+        };
+        uint8_t pixels[4 * 4 * 4];
+        xbox360_decode_bc5_block(block, pixels, 16);
+        assert(pixels[0] == 200);
+        assert(pixels[1] == 100);
+        assert(pixels[3] == 255);
+    }
+
+    /* BC image decoders cover partial 4x4 blocks. */
+    {
+        uint8_t source[16] = {
+            200, 100, 0, 0, 0, 0, 0, 0,
+            100, 50, 0, 0, 0, 0, 0, 0
+        };
+        uint8_t destination[3 * 3 * 4];
+        assert(xbox360_decode_bc5_image(source, 3, 3, destination));
+        assert(destination[0] == 200);
+        assert(destination[1] == 100);
+    }
+
     return 0;
 }
