@@ -18,10 +18,8 @@ static const uint32_t XENOS_VERTEX_BUFFER_BYTES =
         (uint32_t)Xbox360XenosGpuBackend::GPU_VERTEX_CAPACITY * XENOS_VERTEX_STRIDE;
 
 static const XsdkVertexElement xenos_vertex_layout[] = {
-    { .usage = XSDK_USAGE_POSITION, .usage_index = 0, .format = XSDK_VERTEX_FLOAT4,
-      .stream = 0, .offset_bytes = 0 },
-    { .usage = XSDK_USAGE_COLOR, .usage_index = 0, .format = XSDK_VERTEX_FLOAT4,
-      .stream = 0, .offset_bytes = 4u * sizeof(float) },
+    { XSDK_USAGE_POSITION, 0, XSDK_VERTEX_FLOAT4, 0, 0, { 0, 0, 0, 0 }, false },
+    { XSDK_USAGE_COLOR, 0, XSDK_VERTEX_FLOAT4, 0, 4u * sizeof(float), { 0, 0, 0, 0 }, false },
 };
 static const uint32_t xenos_vertex_strides[] = { XENOS_VERTEX_STRIDE };
 
