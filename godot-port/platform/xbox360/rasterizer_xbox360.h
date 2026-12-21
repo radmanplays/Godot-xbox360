@@ -5,6 +5,7 @@
 #include "software_canvas.h"
 #include "software_3d.h"
 #include "xenos_gpu_backend.h"
+#include "xbox360_gpu_device.h"
 #include "xsdk/texture.h"
 
 /* RasterizerStorageDummy retains CPU image data, but reports zero public
