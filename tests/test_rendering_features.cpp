@@ -222,6 +222,18 @@ int main() {
     assert(fabsf(sky_u - 0.25f) < 1.0e-6f);
     assert(fabsf(sky_v - 0.5f) < 1.0e-6f);
 
+    /* Directional sky radiance lookup samples the equirectangular panorama
+     * using the same UV mapping as the background pass. */
+    const uint8_t directional_sky[2 * 2 * 4] = {
+        10, 20, 30, 255, 40, 50, 60, 255,
+        70, 80, 90, 255, 100, 110, 120, 255
+    };
+    uint32_t directional_sample = 0;
+    assert(xbox360_sky_sample_direction(directional_sky, 2, 2, forward, identity, &directional_sample));
+    assert((directional_sample & 0x00FFFFFFu) == 0x0046505Au);
+    assert(!xbox360_sky_sample_direction(nullptr, 2, 2, forward, identity, &directional_sample));
+    assert(!xbox360_sky_sample_direction(directional_sky, 2, 2, forward, identity, nullptr));
+
     const float inverse_projection[4][4] = {
         {1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 0, 0}, {0, 0, -1, 1}
     };

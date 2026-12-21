@@ -702,7 +702,9 @@ private:
             bool perspective_correct, const Color &ambient,
             const Vector<RenderLight> &lights, RID forced_material = RID(),
             int forced_surface = -1, int material_pass = 0,
-            bool material_overlay_pass = false, const RID *material_history = NULL);
+            bool material_overlay_pass = false, const RID *material_history = NULL,
+            RID p_sky = RID(), const Basis &p_sky_orientation = Basis(),
+            float p_ambient_sky_contribution = 0.0f);
 
 public:
     void configure(uint32_t *p_pixels, float *p_depth, int p_width, int p_height);

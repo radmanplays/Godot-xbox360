@@ -443,6 +443,26 @@ static inline void xbox360_sky_panorama_uv(const float world_dir[3],
     v = (float)(acos((double)xbox360_clampf(y, -1.0f, 1.0f)) / 3.14159265358979323846);
 }
 
+/* Sample an equirectangular RGBA8 sky panorama in a world direction. The
+ * orientation matrix is the inverse of the sky transform. Returns false for
+ * missing data. This is a lightweight directional radiance lookup for CPU 3D
+ * ambient lighting; it is not a full irradiance convolution. */
+static inline bool xbox360_sky_sample_direction(const uint8_t *rgba, int width, int height,
+        const float world_dir[3], const float orientation_inverse[3][3],
+        uint32_t *out_argb) {
+    if (!rgba || width <= 0 || height <= 0 || !world_dir || !orientation_inverse || !out_argb) return false;
+    float u = 0.0f, v = 0.0f;
+    xbox360_sky_panorama_uv(world_dir, orientation_inverse, u, v);
+    int x = (int)(u * (float)width);
+    int y = (int)(v * (float)height);
+    if (x < 0) x = 0; else if (x >= width) x = width - 1;
+    if (y < 0) y = 0; else if (y >= height) y = height - 1;
+    const uint8_t *pixel = rgba + ((size_t)y * (size_t)width + (size_t)x) * 4u;
+    *out_argb = ((uint32_t)pixel[3] << 24) | ((uint32_t)pixel[0] << 16) |
+            ((uint32_t)pixel[1] << 8) | (uint32_t)pixel[2];
+    return true;
+}
+
 /* Encode linear sky RGB to an opaque sRGB framebuffer pixel. */
 static inline uint32_t xbox360_sky_argb_from_linear(float r, float g, float b) {
     const uint32_t red = xbox360_float_to_u8(xbox360_linear_to_srgb_channel(r));

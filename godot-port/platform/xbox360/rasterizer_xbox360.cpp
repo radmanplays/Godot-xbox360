@@ -4002,10 +4002,17 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
         const Transform &view_transform, const CameraMatrix &projection,
         bool perspective_correct, const Color &ambient, const Vector<RenderLight> &lights,
         RID forced_material, int forced_surface, int material_pass,
-        bool material_overlay_pass, const RID *material_history) {
+        bool material_overlay_pass, const RID *material_history,
+        RID p_sky, const Basis &p_sky_orientation,
+        float p_ambient_sky_contribution) {
     if (!instance || !instance->visible || !mesh.is_valid() ||
             !VisualServer::get_singleton()) return;
     VisualServer *visual_server = VisualServer::get_singleton();
+    TextureCacheEntry *sky_entry = NULL;
+    if (p_sky.is_valid() && storage) {
+        const RID sky_panorama = storage->sky_get_panorama(p_sky);
+        if (sky_panorama.is_valid()) sky_entry = get_texture_cache(sky_panorama);
+    }
     const int surface_count = visual_server->mesh_get_surface_count(mesh);
     if (surface_count <= 0) return;
 
@@ -4395,10 +4402,42 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
                             normal_sample, normal_scale, mapped_normal);
                     transformed_normal = Vector3(mapped_normal[0], mapped_normal[1], mapped_normal[2]);
                 }
+                Color vertex_ambient = ambient;
+                if (sky_entry && p_ambient_sky_contribution > 0.0f && has_normals) {
+                    Vector3 world_normal = object_transform.basis.xform(local_normal);
+                    if (world_normal.length_squared() > 1.0e-8f) world_normal.normalize();
+                    float world_dir[3] = { world_normal.x, world_normal.y, world_normal.z };
+                    Basis sky_inverse = p_sky_orientation.inverse();
+                    float orientation_inverse[3][3] = {
+                        { sky_inverse.elements[0].x, sky_inverse.elements[0].y, sky_inverse.elements[0].z },
+                        { sky_inverse.elements[1].x, sky_inverse.elements[1].y, sky_inverse.elements[1].z },
+                        { sky_inverse.elements[2].x, sky_inverse.elements[2].y, sky_inverse.elements[2].z }
+                    };
+                    float sky_u = 0.0f, sky_v = 0.0f;
+                    xbox360_sky_panorama_uv(world_dir, orientation_inverse, sky_u, sky_v);
+                    PoolVector<uint8_t>::Read sky_read = sky_entry->rgba.read();
+                    const uint8_t *sky_base = sky_read.ptr();
+                    if (sky_entry->mip_offsets.size() > 0) sky_base += sky_entry->mip_offsets[0];
+                    Xbox360TextureMipLevel sky_level(sky_base, sky_entry->width, sky_entry->height);
+                    Xbox360TextureSampling sky_sampling;
+                    sky_sampling.mips = &sky_level;
+                    sky_sampling.mip_count = 1;
+                    sky_sampling.repeat = true;
+                    sky_sampling.filter = sky_entry->filter;
+                    sky_sampling.mirrored_repeat = false;
+                    const uint32_t sky_argb = xbox360_sample_texture_rgba8(sky_sampling, sky_u, sky_v, 0.0f);
+                    const float contribution = CLAMP(p_ambient_sky_contribution, 0.0f, 1.0f);
+                    const float sky_r = xbox360_srgb_to_linear_channel(((sky_argb >> 16) & 255u) / 255.0f);
+                    const float sky_g = xbox360_srgb_to_linear_channel(((sky_argb >> 8) & 255u) / 255.0f);
+                    const float sky_b = xbox360_srgb_to_linear_channel((sky_argb & 255u) / 255.0f);
+                    vertex_ambient.r = ambient.r * (1.0f - contribution) + sky_r * contribution;
+                    vertex_ambient.g = ambient.g * (1.0f - contribution) + sky_g * contribution;
+                    vertex_ambient.b = ambient.b * (1.0f - contribution) + sky_b * contribution;
+                }
                 cached_view_normals.write[vertex] = transformed_normal;
                 const Color base_color = surface_albedo * local_color;
                 cached_lit_colors.write[vertex] = xbox360_shade_vertex(base_color,
-                        transformed_normal, view_position, ambient, lights, instance->layer_mask,
+                        transformed_normal, view_position, vertex_ambient, lights, instance->layer_mask,
                         emission_enabled, emission, emission_energy, emission_operator,
                         material_specular, material_roughness, material_metallic,
                         material_unshaded);
@@ -4544,7 +4583,9 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
                 render_mesh_instance(instance, mesh, object_transform, instance_color,
                         view_transform, projection, perspective_correct, ambient, lights,
                         next_pass, surface, next_pass_index, material_overlay_pass,
-                        child_history);
+                        child_history, environment ? environment->sky : RID(),
+                        environment ? environment->sky_orientation : Basis(),
+                        environment ? environment->ambient_sky_contribution : 0.0f);
             }
         }
     }
@@ -4554,7 +4595,10 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
             instance->material_overlay.is_valid()) {
         render_mesh_instance(instance, mesh, object_transform, instance_color,
                 view_transform, projection, perspective_correct, ambient, lights,
-                instance->material_overlay, -1, 0, true, NULL);
+                instance->material_overlay, -1, 0, true, NULL,
+                environment ? environment->sky : RID(),
+                environment ? environment->sky_orientation : Basis(),
+                environment ? environment->ambient_sky_contribution : 0.0f);
     }
 }
 
@@ -4703,7 +4747,10 @@ void RasterizerSceneXbox360::render_scene(const Transform &p_cam_transform,
             if (instance->base_type == VS::INSTANCE_MESH) {
                 render_mesh_instance(instance, instance->base, instance->transform,
                         Color(1.0f, 1.0f, 1.0f, 1.0f), view_transform,
-                        p_cam_projection, !p_cam_ortogonal, ambient, lights);
+                        p_cam_projection, !p_cam_ortogonal, ambient, lights,
+                        environment ? environment->sky : RID(),
+                        environment ? environment->sky_orientation : Basis(),
+                        environment ? environment->ambient_sky_contribution : 0.0f);
                 continue;
             }
 
@@ -4714,7 +4761,10 @@ void RasterizerSceneXbox360::render_scene(const Transform &p_cam_transform,
                     if (immediate_mesh.is_valid()) {
                         render_mesh_instance(instance, immediate_mesh, instance->transform,
                                 Color(1.0f, 1.0f, 1.0f, 1.0f), view_transform,
-                                p_cam_projection, !p_cam_ortogonal, ambient, lights);
+                                p_cam_projection, !p_cam_ortogonal, ambient, lights,
+                        environment ? environment->sky : RID(),
+                        environment ? environment->sky_orientation : Basis(),
+                        environment ? environment->ambient_sky_contribution : 0.0f);
                     } else {
                         report_unsupported_scene_instance(UNSUPPORTED_INSTANCE_IMMEDIATE,
                                 "immediate geometry without stored vertices");
@@ -4746,7 +4796,10 @@ void RasterizerSceneXbox360::render_scene(const Transform &p_cam_transform,
                             render_mesh_instance(instance, pass_mesh,
                                     particle_base * local_transform, particle_color,
                                     view_transform, p_cam_projection, !p_cam_ortogonal,
-                                    ambient, lights);
+                                    ambient, lights,
+                                    environment ? environment->sky : RID(),
+                                    environment ? environment->sky_orientation : Basis(),
+                                    environment ? environment->ambient_sky_contribution : 0.0f);
                         }
                     }
                     continue;
@@ -4790,7 +4843,10 @@ void RasterizerSceneXbox360::render_scene(const Transform &p_cam_transform,
                         storage->multimesh_instance_get_color(instance->base, multi_index);
                 render_mesh_instance(instance, mesh, instance->transform * local_transform,
                         instance_color, view_transform, p_cam_projection,
-                        !p_cam_ortogonal, ambient, lights);
+                        !p_cam_ortogonal, ambient, lights,
+                        environment ? environment->sky : RID(),
+                        environment ? environment->sky_orientation : Basis(),
+                        environment ? environment->ambient_sky_contribution : 0.0f);
             }
         }
     }
