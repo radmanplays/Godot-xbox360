@@ -34,15 +34,15 @@ public:
             vertex_capacity_value(0), vertex_count_value(0), rejection_mask(0),
             gpu_ready(false), scene_started_value(false), clear_requested(false) {}
 
-    void begin_frame(bool p_gpu_ready, uint32_t p_vertex_capacity_value) {
-        vertex_capacity_value = p_vertex_capacity_value;
+    void begin_frame(bool p_gpu_ready, uint32_t p_vertex_capacity) {
+        vertex_capacity_value = p_vertex_capacity;
         vertex_count_value = 0;
-        rejection_mask = p_gpu_ready ? XBOX360_XENOS_REJECT_NONE :
-                XBOX360_XENOS_REJECT_GPU_UNAVAILABLE;
-        gpu_ready = p_gpu_ready && p_vertex_capacity_value > 0;
+        rejection_mask = p_gpu_ready ? (uint32_t)XBOX360_XENOS_REJECT_NONE :
+                (uint32_t)XBOX360_XENOS_REJECT_GPU_UNAVAILABLE;
+        gpu_ready = p_gpu_ready && p_vertex_capacity > 0;
         scene_started_value = false;
         clear_requested = false;
-        if (p_gpu_ready && p_vertex_capacity_value == 0)
+        if (p_gpu_ready && p_vertex_capacity == 0)
             rejection_mask |= XBOX360_XENOS_REJECT_VERTEX_CAPACITY;
     }
 
@@ -115,7 +115,7 @@ public:
     }
     bool scene_started() const { return scene_started_value; }
     uint32_t vertex_count() const { return vertex_count_value; }
-    uint32_t vertex_capacity_value() const { return vertex_capacity_value; }
+    uint32_t vertex_capacity() const { return vertex_capacity_value; }
     uint32_t rejection_mask_value() const { return rejection_mask; }
 };
 
