@@ -123,13 +123,13 @@ Godot's inherited `OS::dialog_show()` and `dialog_input_text()` synchronously re
 
 ### 3.1 Godot's rendering pipeline
 
-Godot's VisualServer performs scene/viewport orchestration and builds render lists. The Xbox rasterizer consumes those lists. The renderer has a 1280×720 display framebuffer plus independent CPU color/depth allocations for software render targets; CanvasItem and 3D scene rendering are configured against the selected target. The screen and each Viewport target remain CPU-rendered and are published through xsdk texture upload/presentation, not through Xenos draws.
+Godot's VisualServer performs scene/viewport orchestration and builds render lists. The Xbox rasterizer consumes those lists. The renderer has a 1280×720 display framebuffer plus independent CPU color/depth allocations for software render targets; CanvasItem and 3D scene rendering are configured against the selected target. CanvasItems and Viewport targets remain software-rendered. On the main screen only, a restricted Xenos path can additionally rasterize eligible opaque, untextured 3D triangles; unsupported frames and all render-target work use the CPU presenter. The CPU reference rasterizer still runs for eligible submissions, so this is not yet a performance optimization.
 
 The remaining structural work is resource parity and target-flag semantics rather than basic target creation:
 1. Extend texture, mesh and material resource behavior beyond the current dummy-storage-backed CPU subset.
 2. Complete depth texture export, external XR surfaces and all render-target flags.
 3. Cover update/clear modes and resize/lifetime edge cases with deterministic host images.
-4. Implement common 2D/3D semantics against those resources, then evaluate the Xenos backend for performance and feature coverage.
+4. Expand the integrated Xenos path through safe whole-frame preflight, GPU resources/textures/materials and draw recording, then evaluate pixel correctness and end-to-end performance without dropping the CPU fallback.
 
 ### 3.2 Viewports and render targets
 
@@ -189,7 +189,7 @@ A source audit found that the second triangle of `draw_textured_quad()` omitted 
 - Shadow maps and shadow receiving, reflection/GI probes, sky radiance/irradiance/reflection maps, fog ramps/gradient textures, MSAA, linear-light 3D shading and full PBR remain unsupported. CPU SSR reconstructs view-space position and depth-gradient normals, marches reflected rays through the projection and blends depth-buffer hits with fade/fresnel/roughness weighting; it is a single-pass approximation and cannot reflect off-screen geometry. Fog sun scattering uses the first non-negative directional light and GLES3's eighth-power sun weight before transmission; the legacy depth-fog gradient overload remains a GLES3 no-op. Render-target FXAA is a compact luma-edge blur applied when publishing the RGBA8 texture, not full NVIDIA FXAA. Two-ring depth SSAO, near/far box-blur depth of field and thresholded box-blur glow are implemented as documented CPU screen-space approximations using reusable scratch buffers. Depth/height fog and transparent fog transmission, exact Godot 3.5.3 GLES3 linear/Reinhard/filmic/ACES/ACES-fitted tonemapping, auto exposure (average max linear RGB, 60 Hz-assumed temporal adaptation on RGBA8-clamped pixels) and color adjustment are integrated into the scene post-process path. Equirectangular `ENV_BG_SKY` backgrounds sample panorama and Godot-generated ProceduralSky textures through the RGBA8 cache with custom FOV/orientation and linear-light energy; linear RGBE9995 ProceduralSky pixels are sRGB-encoded for the cache (values above 1 clamp). Ambient sky contribution mixes ambient colour with a revision-cached solid-angle panorama average in display colour space; directional irradiance maps and sky reflections are not generated. The scene adapter diagnoses unsupported enabled effect categories; ambient/background color, sky background, ambient sky contribution and direct linear lighting remain implemented.
 - Object-level transparency ordering and exact handling of intersecting/cyclic geometry remain open; the average-depth per-triangle sort now uses a stable tie-order helper and is not correct for intersecting geometry.
 
-**Implementation direction.** Build a feature matrix from the Godot 3.5 rasterizer interface and material flags. Implement geometry features that reuse existing CPU buffers first, then material sampling and transparency. Keep expensive screen-space effects and a full PBR path behind the Xenos GPU backend milestone unless a host reference implementation is both correct and affordable.
+**Implementation direction.** Build a feature matrix from the Godot 3.5 rasterizer interface and material flags. Implement geometry features that reuse existing CPU buffers first, then material sampling and transparency. Keep expensive screen-space effects and a full PBR path as separate rendering work; the current Xenos path does not implement these effects and they force software presentation.
 
 ### 3.5 Xenos GPU backend feasibility
 
@@ -202,7 +202,7 @@ This makes a hardware renderer a realistic architectural direction, but not a dr
 - Xenos render targets live in eDRAM and must be resolved to memory/textures; state must be re-established after resolves.
 - Big-endian CPU data and Xenos texture/front-buffer byte order need explicit conversion tests.
 
-**Implementation direction.** Prototype the backend behind the existing Rasterizer interfaces, first drawing an untextured CanvasItem triangle and a basic textured 3D mesh. Add a shader compilation/link probe and resource lifetime tests before expanding feature coverage. Keep the CPU renderer as a correctness oracle and fallback until feature parity is demonstrated by host-side golden images and CI build artifacts.
+**Implementation direction.** The first backend stage is now wired behind the existing Rasterizer interfaces: it draws opaque, untextured 3D triangles from CPU-prepared positions/colours, with depth testing, eDRAM resolve and a fence. Next add whole-frame preflight/command recording so unsupported later draw calls cannot invalidate an already selected GPU frame; then add indexed/textured meshes, GPU texture/resource lifetime, CanvasItem rendering, and material/shader translation. Keep the CPU renderer as a correctness oracle and fallback; the current CPU rasterizer still runs alongside eligible GPU submissions, and target correctness/performance have not been established.
 
 ### 3.6 Research-discovered gaps outside the original roadmap
 
@@ -214,7 +214,7 @@ A follow-up research pass compared Godot 3.5 rendering features and Xbox 360/Xen
 - **Xenos render-pass semantics:** eDRAM render targets, resolves, tiling, vsync and predicated tiling are GPU-backend concerns. They are recorded in the Xenos backend roadmap item; the CPU renderer does not model them.
 - **MSAA and depth-target passes:** shadow depth passes, MSAA resolve and depth-texture export need render-target work beyond the current software color/depth targets. MSAA/depth export remain in the render-target item; shadow maps remain in the 3D effects item.
 - **Particle breadth:** basic CPU particle storage/rendering is implemented, but colour/scale curves and ramps, turbulence, attractors, collision/force fields, trails, sub-emitters and ShaderMaterial process shaders are absent. Recorded as a particle completion item.
-- **Already covered or implemented:** 2D skinning, blend shapes, MultiMesh interpolation, FXAA, fog sun scattering, immediate geometry, basic particles and SSR are implemented in source; per-fragment normal mapping, full PBR, shader execution, shadow/reflection/GI, sky maps and Xenos acceleration stay open.
+- **Already covered or implemented:** 2D skinning, blend shapes, MultiMesh interpolation, FXAA, fog sun scattering, immediate geometry, basic particles and SSR are implemented in source; the initial opaque/untextured Xenos triangle-raster subset is integrated in source. Per-fragment normal mapping, full PBR, GPU texture/material/shader execution, shadow/reflection/GI, sky maps and full Xenos renderer parity stay open.
 
 ## 4. Ordered implementation gates
 
@@ -227,7 +227,7 @@ The next work must stay on engine services and rendering until their code/CI gat
 5. **Viewport/storage renderer foundation:** independent render targets, texture exposure, resize and clear modes.
 6. **2D completion:** remaining CanvasItem semantics (shader pixels, fuller particle features, light shadows/normal maps, full Control/theme/UI behavior; textured/skinned polygon outlines, CPU skinning and basic CPU particles are present), texture-format/batching audits, full texture-flag handling and host image fixtures beyond the small reference tests. BitmapFont/DynamicFont glyph rectangles, CanvasItemMaterial blend-state selection and line, connected-polyline and untextured-polygon antialiasing (single union coverage at joins and closed seams) are implemented; their integrated engine rendering still needs golden-scene verification.
 7. **3D completion:** geometry deformation/instancing/immediate geometry/basic particles, material semantics, transparency, then environment/shadow features and LOD/linear-light decisions.
-8. **Xenos backend:** GPU resource layer, shader subset, CanvasItem path, then 3D path; keep CPU tests as regression coverage.
+8. **Xenos backend:** extend the integrated opaque-triangle path with frame preflight/command recording, GPU textures and indexed meshes, material/shader support, CanvasItem batching and render-target/environment passes; validate parity and performance on target. Keep CPU tests as regression coverage and the software renderer as fallback.
 9. **Compatibility/diagnostics:** feature matrix, import/render fixtures, memory/performance benchmarks and predictable unsupported-feature reporting.
 
 A gate is complete only when its implementation compiles in the pinned PowerPC build and its host-side tests or CI fixtures pass. No console/emulator validation is part of this roadmap.
