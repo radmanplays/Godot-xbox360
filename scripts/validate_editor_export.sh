@@ -29,7 +29,7 @@ PROJECT_DIR="$WORK_DIR/project"
 OUTPUT_DIR="$PROJECT_DIR/build"
 DATA_HOME="$WORK_DIR/data"
 TEMPLATE_DIR="$DATA_HOME/godot/templates/3.5.3.stable"
-mkdir -p "$OUTPUT_DIR" "$PROJECT_DIR/scripts" "$PROJECT_DIR/include" "$PROJECT_DIR/exclude" "$TEMPLATE_DIR"
+mkdir -p "$OUTPUT_DIR" "$PROJECT_DIR/scripts" "$PROJECT_DIR/include" "$PROJECT_DIR/exclude" "$TEMPLATE_DIR" "$WORK_DIR/templates"
 
 # Valid synthetic XEX2 templates with security headers, title database and digests.
 python3 "$ROOT_DIR/scripts/xex_metadata.py" build "$WORK_DIR/templates/xbox360_debug.xex" \
