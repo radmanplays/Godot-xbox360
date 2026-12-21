@@ -659,6 +659,7 @@ void RasterizerCanvasXbox360::canvas_render_items(Item *item, int p_z, const Col
      * MIX blend path like the pinned engine. */
     for (Item *ci = item; ci; ci = ci->next) {
         if (!ci->visible) continue;
+        if (gpu_backend) gpu_backend->mark_unsupported();
         Item *material_owner = ci->material_owner ? ci->material_owner : ci;
         const RID item_material = material_owner->material;
         const int item_blend_mode = storage && item_material.is_valid() ?
@@ -3352,6 +3353,7 @@ bool RasterizerStorageXbox360::multimesh_uses_2d_transform(RID rid) const {
 
 RasterizerSceneXbox360::RasterizerSceneXbox360(RasterizerStorageXbox360 *p_storage) {
     storage = p_storage;
+    gpu_backend = NULL;
     pixels = 0;
     depth_buffer = 0;
     width = 0;
@@ -3979,10 +3981,12 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
         bool material_unshaded = false;
         if (surface_material.is_valid() && storage) {
             const RID shader = storage->material_get_shader(surface_material);
-            if (shader.is_valid() && !storage->shader_get_code(shader).empty() &&
-                    !unsupported_material_shader_logged) {
-                unsupported_material_shader_logged = true;
-                xsdk_log_write("godot 3D: spatial shader source is retained for cull metadata, but shader compilation/execution is unsupported");
+            if (shader.is_valid() && !storage->shader_get_code(shader).empty()) {
+                if (gpu_backend) gpu_backend->mark_unsupported();
+                if (!unsupported_material_shader_logged) {
+                    unsupported_material_shader_logged = true;
+                    xsdk_log_write("godot 3D: spatial shader source is retained for cull metadata, but shader compilation/execution is unsupported");
+                }
             }
             const Variant albedo = storage->material_get_param(surface_material, StringName("albedo"));
             if (albedo.get_type() == Variant::COLOR) surface_albedo = albedo;
@@ -4025,6 +4029,9 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
         normal_scale = CLAMP(normal_scale, 0.0f, 1.0f);
         const bool normal_map_requested = normal_texture.is_valid();
         const bool normal_map_attributes_valid = has_normals && has_tangents && has_uvs;
+        if (gpu_backend && (normal_map_requested || use_alpha_scissor || surface_transparent)) {
+            gpu_backend->mark_unsupported();
+        }
         if (normal_map_requested && !normal_map_attributes_valid && !unsupported_tangent_logged) {
             unsupported_tangent_logged = true;
             xsdk_log_write("godot 3D: normal map skipped because the surface has no complete normal, tangent and UV vertex data");
@@ -4049,6 +4056,7 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
         const bool texture_filter = use_texture && texture_entry->filter;
         const bool texture_mirrored_repeat = use_texture && texture_entry->mirrored_repeat;
         const bool texture_has_alpha = use_texture && texture_entry->has_alpha;
+        if (gpu_backend && use_texture) gpu_backend->mark_unsupported();
 
         const int element_count = indices.size() > 0 ? indices.size() : vertex_count;
         PoolVector<Vector3>::Read vertex_read = vertices.read();
@@ -4375,6 +4383,7 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
                             (surface_transparent || surface_albedo.a < 0.999f || texture_has_alpha ||
                             cv[0]->color.a < 0.999f || cv[1]->color.a < 0.999f || cv[2]->color.a < 0.999f);
                     if (transparent) {
+                        if (gpu_backend) gpu_backend->mark_unsupported();
                         TransparentTriangle pending;
                         pending.vertices[0] = screen[0];
                         pending.vertices[1] = screen[1];
@@ -4390,6 +4399,10 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
                                 screen[1].depth, screen[2].depth);
                         transparent_triangles.push_back(pending);
                     } else {
+                        if (gpu_backend && !use_texture && !use_alpha_scissor) {
+                            gpu_backend->submit_triangle(screen[0], screen[1], screen[2],
+                                    perspective_correct, near_distance, far_distance);
+                        }
                         renderer.draw_triangle(screen[0], screen[1], screen[2], perspective_correct,
                                 texture_pixels, texture_width, texture_height,
                                 texture_repeat, texture_filter, texture_mirrored_repeat,
@@ -4406,6 +4419,7 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
         if (storage && next_pass_index >= 0) {
             const RID next_pass = storage->material_get_next_pass(surface_material);
             if (next_pass.is_valid()) {
+                if (gpu_backend) gpu_backend->mark_unsupported();
                 RID child_history[XBOX360_MAX_MATERIAL_PASSES];
                 int child_history_count = pass_history_count;
                 if (child_history_count < XBOX360_MAX_MATERIAL_PASSES &&
@@ -4457,6 +4471,34 @@ void RasterizerSceneXbox360::render_scene(const Transform &p_cam_transform,
         xsdk_log_write("godot 3D: reflection probes and reflection atlases are unsupported");
     }
     if (!pixels || !depth_buffer || width <= 0 || height <= 0) return;
+
+    bool gpu_scene_supported = !transparent_target && !shadow_requested &&
+            p_reflection_probe_cull_count <= 0 && !p_reflection_atlas.is_valid() &&
+            !p_reflection_probe.is_valid() && p_reflection_probe_pass == 0;
+    uint32_t gpu_background = gpu_backend ? gpu_backend->get_clear_color() : 0xFF000000u;
+    if (environment) {
+        gpu_scene_supported = gpu_scene_supported &&
+                (environment->background == VS::ENV_BG_CLEAR_COLOR ||
+                 environment->background == VS::ENV_BG_COLOR) &&
+                !environment->fog_enabled && !environment->glow_enabled &&
+                !environment->ssr_enabled && !environment->ssao_enabled &&
+                !environment->dof_near_enabled && !environment->dof_far_enabled &&
+                !environment->tonemap_auto_exposure &&
+                !environment->adjustment_enabled &&
+                environment->ambient_sky_contribution <= 0.0f;
+        if (environment->background == VS::ENV_BG_COLOR) {
+            const Color background(environment->background_color.r * environment->background_energy,
+                    environment->background_color.g * environment->background_energy,
+                    environment->background_color.b * environment->background_energy, 1.0f);
+            gpu_background = pack_color(background);
+        }
+        if (environment->background == VS::ENV_BG_CLEAR_COLOR) {
+            gpu_background = gpu_backend ? gpu_backend->get_clear_color() : 0xFF000000u;
+        }
+    }
+    if (gpu_backend && !gpu_backend->begin_scene(gpu_background, gpu_scene_supported)) {
+        gpu_backend->mark_unsupported();
+    }
 
     renderer.clear_depth();
     ++cache_frame;
@@ -4545,6 +4587,9 @@ void RasterizerSceneXbox360::render_scene(const Transform &p_cam_transform,
             InstanceBase *instance = p_cull_result[i];
             if (!instance || !instance->visible) continue;
 
+            if (gpu_backend && instance->base_type != VS::INSTANCE_MESH) {
+                gpu_backend->mark_unsupported();
+            }
             if (instance->base_type == VS::INSTANCE_MESH) {
                 render_mesh_instance(instance, instance->base, instance->transform,
                         Color(1.0f, 1.0f, 1.0f, 1.0f), view_transform,
@@ -5072,6 +5117,8 @@ bool RasterizerSceneXbox360::free(RID p_rid) {
 
 RasterizerXbox360::RasterizerXbox360() :
         canvas_xbox360(&storage_xbox360), scene_xbox360(&storage_xbox360) {
+    scene_xbox360.set_gpu_backend(&gpu_backend);
+    canvas_xbox360.set_gpu_backend(&gpu_backend);
     framebuffer = 0;
     upload_buffer = 0;
     depthbuffer = 0;
@@ -5232,11 +5279,18 @@ void RasterizerXbox360::initialize() {
         return;
     }
     texture_ready = true;
+    /* Optional acceleration subset: failed shader or resource initialization
+     * leaves the existing CPU renderer and presenter usable. */
+    if (!gpu_backend.initialize(width, height)) {
+        xsdk_log_write("godot: Xenos scene backend unavailable; retaining software renderer");
+    }
     set_global_gpu_ready(true);
-    xsdk_log_write("godot: software 2D/3D display initialized at %ux%u", (unsigned)width, (unsigned)height);
+    xsdk_log_write("godot: software fallback and Xenos scene path initialized at %ux%u",
+            (unsigned)width, (unsigned)height);
 }
 
 void RasterizerXbox360::begin_frame(double p_frame_step) {
+    gpu_backend.begin_frame();
     (void)p_frame_step;
     /* Every frame starts on the display target; each active Godot Viewport
      * explicitly switches to its independent software surface before drawing. */
@@ -5287,6 +5341,7 @@ void RasterizerXbox360::configure_current_render_target() {
 }
 
 void RasterizerXbox360::set_current_render_target(RID p_render_target) {
+    if (p_render_target.is_valid()) gpu_backend.mark_unsupported();
     if (current_render_target == p_render_target) return;
     flush_current_render_target();
     current_render_target = p_render_target;
@@ -5327,6 +5382,10 @@ void RasterizerXbox360::clear_render_target(const Color &p_color) {
                 p_color.b * p_color.a, 1.0f);
     }
     const uint32_t color = color_to_argb(clear_color);
+    if (gpu_backend.is_initialized()) {
+        if (current_render_target.is_valid()) gpu_backend.mark_unsupported();
+        else gpu_backend.set_clear_color(color);
+    }
     const size_t count = (size_t)current_width * (size_t)current_height;
     for (size_t i = 0; i < count; ++i) current_framebuffer[i] = color;
     if (current_render_target.is_valid()) {
@@ -5342,6 +5401,7 @@ void RasterizerXbox360::clear_render_target(const Color &p_color) {
 
 void RasterizerXbox360::blit_render_target_to_screen(RID p_render_target,
         const Rect2 &p_screen_rect, int p_screen) {
+    gpu_backend.mark_unsupported();
     (void)p_screen;
     if (!framebuffer || width == 0 || height == 0) return;
     RasterizerStorageXbox360::RenderTargetData *target =
@@ -5404,6 +5464,10 @@ void RasterizerXbox360::present_frame() {
         xsdk_log_write("godot: xsdk_present_begin failed: 0x%08X", (unsigned)status);
         return;
     }
+    if (gpu_backend.present(address)) {
+        xsdk_present_end();
+        return;
+    }
     volatile uint32_t *front_buffer = xsdk_present_pixels(address);
     if (!front_buffer) {
         xsdk_log_write("godot: xsdk_present_pixels returned null for address 0x%08X", (unsigned)address);
@@ -5432,6 +5496,7 @@ void RasterizerXbox360::finalize() {
         xsdk_present_close();
         display_open = false;
     }
+    gpu_backend.finalize();
     if (gpu_open) {
         xsdk_gpu_close();
         gpu_open = false;
