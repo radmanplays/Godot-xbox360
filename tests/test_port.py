@@ -1569,8 +1569,10 @@ int main(void) {
         self.assertIn("bytes_read != length || read_error != OK", exporter)
         self.assertIn("file->store_buffer(xex.data(), xex.size())", exporter)
         self.assertIn("file->flush()", exporter)
-        self.assertIn("const Error write_error = file->get_error()", exporter)
-        self.assertIn("if (write_error != OK)", exporter)
+        self.assertIn("std::vector<uint8_t> verify_buffer(64 * 1024)", exporter)
+        self.assertIn("verify_length == xex.size()", exporter)
+        self.assertIn("std::memcmp(verify_buffer.data(), xex.data() + verify_offset", exporter)
+        self.assertIn("if (!verified || verify_error != OK)", exporter)
         # Godot 3.5.3's SConstruct discovers editor exporters by export/export.cpp.
         # The overlay is copied as a complete platform directory by the installer.
         self.assertTrue((PORT / "export/export.cpp").is_file())
