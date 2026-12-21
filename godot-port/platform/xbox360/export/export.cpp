@@ -91,7 +91,7 @@ Error EditorExportPlatformXbox360::modify_template(const Ref<EditorExportPreset>
 	std::vector<uint8_t> xex;
 
 	{
-		Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::READ);
+		FileAccess *file = FileAccess::open(p_path, FileAccess::READ);
 		if (!file) {
 			add_message(EXPORT_MESSAGE_ERROR, TTR("Xbox 360 metadata"),
 					vformat(TTR("Cannot read the copied XEX template: \"%s\"."), p_path));
@@ -99,6 +99,8 @@ Error EditorExportPlatformXbox360::modify_template(const Ref<EditorExportPreset>
 		}
 		const uint64_t length = file->get_len();
 		if (length == 0 || length > 512ull * 1024ull * 1024ull) {
+			file->close();
+			memdelete(file);
 			add_message(EXPORT_MESSAGE_ERROR, TTR("Xbox 360 metadata"),
 					TTR("The copied XEX template is empty or too large."));
 			return ERR_INVALID_DATA;
@@ -107,6 +109,7 @@ Error EditorExportPlatformXbox360::modify_template(const Ref<EditorExportPreset>
 		const uint64_t bytes_read = file->get_buffer(xex.data(), length);
 		const Error read_error = file->get_error();
 		file->close();
+		memdelete(file);
 		if (bytes_read != length || read_error != OK) {
 			add_message(EXPORT_MESSAGE_ERROR, TTR("Xbox 360 metadata"),
 					TTR("The copied XEX template could not be read completely."));
@@ -121,7 +124,7 @@ Error EditorExportPlatformXbox360::modify_template(const Ref<EditorExportPreset>
 	}
 
 	{
-		Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::WRITE);
+		FileAccess *file = FileAccess::open(p_path, FileAccess::WRITE);
 		if (!file) {
 			add_message(EXPORT_MESSAGE_ERROR, TTR("Xbox 360 metadata"),
 					vformat(TTR("Cannot write the patched XEX: \"%s\"."), p_path));
@@ -130,6 +133,7 @@ Error EditorExportPlatformXbox360::modify_template(const Ref<EditorExportPreset>
 		file->store_buffer(xex.data(), xex.size());
 		file->flush();
 		file->close();
+		memdelete(file);
 	}
 
 	/* FileAccess::store_buffer() and flush() return void in Godot 3.5.3,
@@ -138,7 +142,7 @@ Error EditorExportPlatformXbox360::modify_template(const Ref<EditorExportPreset>
 	 * chunks so a short/failed write cannot be reported as a successful export
 	 * without allocating another full XEX-sized buffer. */
 	{
-		Ref<FileAccess> verify = FileAccess::open(p_path, FileAccess::READ);
+		FileAccess *verify = FileAccess::open(p_path, FileAccess::READ);
 		if (!verify) {
 			add_message(EXPORT_MESSAGE_ERROR, TTR("Xbox 360 metadata"),
 					vformat(TTR("Cannot verify the patched XEX: %s."), p_path));
@@ -163,6 +167,7 @@ Error EditorExportPlatformXbox360::modify_template(const Ref<EditorExportPreset>
 		}
 		const Error verify_error = verify->get_error();
 		verify->close();
+		memdelete(verify);
 		if (!verified || verify_error != OK) {
 			add_message(EXPORT_MESSAGE_ERROR, TTR("Xbox 360 metadata"),
 					vformat(TTR("The patched XEX could not be written or verified: %s."), p_path));
