@@ -50,6 +50,7 @@ Xbox360XenosGpuBackend::Xbox360XenosGpuBackend() {
     pixel_shader_loaded = false;
     frame_supported = false;
     scene_started = false;
+    pending_gpu_work = false;
 }
 
 bool Xbox360XenosGpuBackend::initialize(uint32_t p_width, uint32_t p_height) {
@@ -293,8 +294,11 @@ bool Xbox360XenosGpuBackend::present(uint32_t p_front_buffer_address) {
 
     xsdk_gpu_resolve(p_front_buffer_address, width, height, clear_color);
     const uint32_t fence = xsdk_gpu_fence();
+    pending_gpu_work = true;
     const NTSTATUS status = xsdk_gpu_wait(fence, GPU_FRAME_WAIT_MS);
-    if (!NT_SUCCESS(status)) {
+    if (NT_SUCCESS(status)) {
+        pending_gpu_work = false;
+    } else {
         xsdk_log_write("godot xenos: frame resolve fence failed: 0x%08X; disabling GPU draws",
                 (unsigned)status);
         /* Keep allocations alive until device teardown, but stop writing into
@@ -309,18 +313,30 @@ bool Xbox360XenosGpuBackend::present(uint32_t p_front_buffer_address) {
 }
 
 void Xbox360XenosGpuBackend::finalize() {
-    if (vertex_buffer) {
-        xsdk_gpu_free(vertex_buffer);
-        vertex_buffer = NULL;
+    bool can_release_resources = true;
+    if (pending_gpu_work) {
+        /* A frame wait may have timed out while resolve was still in flight.
+         * Drain the command stream before releasing memory referenced by it. */
+        const NTSTATUS drain_status = xsdk_gpu_wait(xsdk_gpu_fence(),
+                GPU_FRAME_WAIT_MS * 5u);
+        can_release_resources = NT_SUCCESS(drain_status);
+        if (!can_release_resources) {
+            xsdk_log_write("godot xenos: final GPU drain failed: 0x%08X; leaving allocations for device close",
+                    (unsigned)drain_status);
+        }
     }
-    if (pixel_shader_loaded) {
-        xsdk_shader_free(&pixel_shader);
-        pixel_shader_loaded = false;
+
+    if (can_release_resources) {
+        if (vertex_buffer) xsdk_gpu_free(vertex_buffer);
+        if (pixel_shader_loaded) xsdk_shader_free(&pixel_shader);
+        if (vertex_shader_loaded) xsdk_shader_free(&vertex_shader);
     }
-    if (vertex_shader_loaded) {
-        xsdk_shader_free(&vertex_shader);
-        vertex_shader_loaded = false;
-    }
+    /* If the drain failed, xsdk_gpu_close() owns final device teardown. Clear
+     * local handles so a repeated finalize cannot free them after close. */
+    vertex_buffer = NULL;
+    pixel_shader_loaded = false;
+    vertex_shader_loaded = false;
+    pending_gpu_work = false;
     initialized = false;
     frame_supported = false;
     scene_started = false;
