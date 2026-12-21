@@ -253,6 +253,8 @@ class RenderingFeatureTests(unittest.TestCase):
         self.assertIn("xbox360_decode_bc7_block", features)
         self.assertIn("xbox360_decode_bc7_image", features)
         self.assertIn("xbox360_decode_bc6h_block", features)
+        self.assertIn("xbox360_decode_pvrtc4_image", features)
+        self.assertIn("xbox360_decode_pvrtc2_image", features)
         self.assertIn("xbox360_decode_bc6h_image", features)
         for helper in (
                 "xbox360_particle_attractor_force", "xbox360_particle_collision_response",

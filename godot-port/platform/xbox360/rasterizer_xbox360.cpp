@@ -430,6 +430,10 @@ static bool xbox360_decode_compressed_image_to_rgba8(Image *image) {
     else if (format == Image::FORMAT_BPTC_RGBA) block_bytes = 16;
     else if (format == Image::FORMAT_BPTC_RGBF) block_bytes = 16;
     else if (format == Image::FORMAT_BPTC_RGBFU) block_bytes = 16;
+    else if (format == Image::FORMAT_PVRTC2) block_bytes = 0;
+    else if (format == Image::FORMAT_PVRTC2A) block_bytes = 0;
+    else if (format == Image::FORMAT_PVRTC4) block_bytes = 0;
+    else if (format == Image::FORMAT_PVRTC4A) block_bytes = 0;
     else {
         xsdk_log_write("godot texture cache: compressed format %d has no CPU decoder; falling back to Image::decompress", (int)format);
         return false;
@@ -438,7 +442,18 @@ static bool xbox360_decode_compressed_image_to_rgba8(Image *image) {
     const int blocks_x = (width + 3) / 4;
     const int blocks_y = (height + 3) / 4;
     if (blocks_x <= 0 || blocks_y <= 0) return false;
-    if ((size_t)source.size() < (size_t)blocks_x * (size_t)blocks_y * (size_t)block_bytes) return false;
+    if (block_bytes > 0) {
+        if ((size_t)source.size() < (size_t)blocks_x * (size_t)blocks_y * (size_t)block_bytes) return false;
+    } else {
+        /* PVRTC. */
+        size_t need = 0;
+        if (format == Image::FORMAT_PVRTC2 || format == Image::FORMAT_PVRTC2A)
+            need = (size_t)width * (size_t)height / 4; /* 2 bpp */
+        else
+            need = (size_t)width * (size_t)height / 2; /* 4 bpp */
+        if (need == 0) need = 1;
+        if ((size_t)source.size() < need) return false;
+    }
 
     PoolVector<uint8_t> decoded;
     decoded.resize(width * height * 4);
@@ -477,6 +492,10 @@ static bool xbox360_decode_compressed_image_to_rgba8(Image *image) {
             ok = xbox360_decode_bc6h_image(source.ptr(), width, height, writer.ptr(), 1);
         else if (format == Image::FORMAT_BPTC_RGBFU)
             ok = xbox360_decode_bc6h_image(source.ptr(), width, height, writer.ptr(), 0);
+        else if (format == Image::FORMAT_PVRTC2 || format == Image::FORMAT_PVRTC2A)
+            ok = xbox360_decode_pvrtc2_image(source.ptr(), width, height, writer.ptr());
+        else if (format == Image::FORMAT_PVRTC4 || format == Image::FORMAT_PVRTC4A)
+            ok = xbox360_decode_pvrtc4_image(source.ptr(), width, height, writer.ptr());
         writer.release();
         if (!ok) return false;
     }

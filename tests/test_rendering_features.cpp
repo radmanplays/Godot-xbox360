@@ -1103,5 +1103,15 @@ int main() {
         assert(xbox360_texture_format_supported(999) == 0);
     }
 
+    /* PVRTC decoder smoke. */
+    {
+        unsigned char buf[4*4*4] = {};
+        assert(xbox360_decode_pvrtc4_image(NULL, 4, 4, buf) == 0);
+        assert(xbox360_decode_pvrtc4_image(buf, 0, 4, buf) == 0);
+        assert(xbox360_decode_pvrtc2_image(NULL, 8, 4, buf) == 0);
+        unsigned char src[32] = {};
+        assert(xbox360_decode_pvrtc4_image(src, 4, 4, buf) == 1);
+    }
+
     return 0;
 }
