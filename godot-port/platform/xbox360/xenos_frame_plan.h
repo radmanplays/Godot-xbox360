@@ -12,7 +12,8 @@ enum Xbox360XenosFrameRejectReason {
     XBOX360_XENOS_REJECT_INVALID_ORDER = 1u << 2,
     XBOX360_XENOS_REJECT_VERTEX_CAPACITY = 1u << 3,
     XBOX360_XENOS_REJECT_INVALID_VERTEX = 1u << 4,
-    XBOX360_XENOS_REJECT_SUBMISSION_FAILURE = 1u << 5
+    XBOX360_XENOS_REJECT_SUBMISSION_FAILURE = 1u << 5,
+    XBOX360_XENOS_REJECT_MISSING_CLEAR = 1u << 6
 };
 
 /*
@@ -26,11 +27,12 @@ class Xbox360XenosFramePlan {
     uint32_t rejection_mask;
     bool gpu_ready;
     bool scene_started_value;
+    bool clear_requested;
 
 public:
     Xbox360XenosFramePlan() :
             vertex_capacity(0), vertex_count_value(0), rejection_mask(0),
-            gpu_ready(false), scene_started_value(false) {}
+            gpu_ready(false), scene_started_value(false), clear_requested(false) {}
 
     void begin_frame(bool p_gpu_ready, uint32_t p_vertex_capacity) {
         vertex_capacity = p_vertex_capacity;
@@ -39,14 +41,29 @@ public:
                 XBOX360_XENOS_REJECT_GPU_UNAVAILABLE;
         gpu_ready = p_gpu_ready && p_vertex_capacity > 0;
         scene_started_value = false;
+        clear_requested = false;
         if (p_gpu_ready && p_vertex_capacity == 0)
             rejection_mask |= XBOX360_XENOS_REJECT_VERTEX_CAPACITY;
+    }
+
+    bool record_clear() {
+        if (!gpu_ready || rejection_mask != XBOX360_XENOS_REJECT_NONE) return false;
+        if (scene_started_value || vertex_count_value > 0) {
+            reject(XBOX360_XENOS_REJECT_INVALID_ORDER);
+            return false;
+        }
+        clear_requested = true;
+        return true;
     }
 
     bool begin_scene(bool p_supported) {
         if (!gpu_ready || rejection_mask != XBOX360_XENOS_REJECT_NONE) return false;
         if (scene_started_value) {
             reject(XBOX360_XENOS_REJECT_INVALID_ORDER);
+            return false;
+        }
+        if (!clear_requested) {
+            reject(XBOX360_XENOS_REJECT_MISSING_CLEAR);
             return false;
         }
         scene_started_value = true;
