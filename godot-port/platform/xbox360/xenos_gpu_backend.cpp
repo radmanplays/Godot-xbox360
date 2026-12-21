@@ -153,6 +153,7 @@ void Xbox360XenosGpuBackend::begin_frame() {
 }
 
 void Xbox360XenosGpuBackend::set_clear_color(uint32_t p_argb) {
+    if (scene_started || vertex_count > 0) frame_supported = false;
     clear_color = p_argb;
 }
 
@@ -251,7 +252,7 @@ void Xbox360XenosGpuBackend::submit_triangle(const Xbox360Software3DVertex &a,
 
 bool Xbox360XenosGpuBackend::present(uint32_t p_front_buffer_address) {
     if (!initialized || !frame_supported || !scene_started ||
-            vertex_count <= GPU_BACKGROUND_VERTICES ||
+            vertex_count < GPU_BACKGROUND_VERTICES ||
             (vertex_count % 3u) != 0u || !vertex_buffer) {
         return false;
     }
@@ -281,7 +282,13 @@ bool Xbox360XenosGpuBackend::present(uint32_t p_front_buffer_address) {
     const uint32_t fence = xsdk_gpu_fence();
     const NTSTATUS status = xsdk_gpu_wait(fence, GPU_FRAME_WAIT_MS);
     if (!NT_SUCCESS(status)) {
-        xsdk_log_write("godot xenos: frame resolve fence failed: 0x%08X", (unsigned)status);
+        xsdk_log_write("godot xenos: frame resolve fence failed: 0x%08X; disabling GPU draws",
+                (unsigned)status);
+        /* Keep allocations alive until device teardown, but stop writing into
+         * a vertex buffer that the GPU may still be reading. Future frames
+         * take the software path. */
+        initialized = false;
+        frame_supported = false;
     }
     /* A submitted frame must not be overwritten by the CPU fallback while a
      * timed-out resolve may still be writing to the same display buffer. */
