@@ -3856,8 +3856,10 @@ void RasterizerSceneXbox360::environment_set_ambient_light(RID p_env, const Colo
 }
 
 void RasterizerSceneXbox360::set_debug_draw_mode(VS::ViewportDebugDraw p_debug_draw) {
-    if (p_debug_draw != VS::VIEWPORT_DEBUG_DRAW_DISABLED)
+    if (p_debug_draw != VS::VIEWPORT_DEBUG_DRAW_DISABLED) {
+        if (gpu_backend) gpu_backend->mark_unsupported();
         report_unsupported_environment_effect(UNSUPPORTED_ENV_DEBUG_DRAW, "viewport debug draw modes");
+    }
 }
 
 bool RasterizerSceneXbox360::is_environment(RID p_env) {
@@ -3877,6 +3879,9 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
         bool material_overlay_pass, const RID *material_history) {
     if (!instance || !instance->visible || !mesh.is_valid() ||
             !VisualServer::get_singleton()) return;
+    if (gpu_backend && (material_pass > 0 || material_overlay_pass)) {
+        gpu_backend->mark_unsupported();
+    }
     VisualServer *visual_server = VisualServer::get_singleton();
     const int surface_count = visual_server->mesh_get_surface_count(mesh);
     if (surface_count <= 0) return;
@@ -4450,11 +4455,13 @@ void RasterizerSceneXbox360::render_scene(const Transform &p_cam_transform,
         RID p_reflection_atlas, RID p_reflection_probe, int p_reflection_probe_pass) {
     (void)p_eye;
     bool shadow_requested = p_shadow_atlas.is_valid();
+    bool gpu_shadow_requested = false;
     if (storage && p_light_cull_result && p_light_cull_count > 0) {
         for (int i = 0; i < p_light_cull_count; ++i) {
             LightInstanceData *light_instance = light_instance_owner.getornull(p_light_cull_result[i]);
             if (light_instance && storage->light_has_shadow(light_instance->light)) {
                 shadow_requested = true;
+                gpu_shadow_requested = true;
                 break;
             }
         }
@@ -4471,9 +4478,12 @@ void RasterizerSceneXbox360::render_scene(const Transform &p_cam_transform,
     }
     if (!pixels || !depth_buffer || width <= 0 || height <= 0) return;
 
-    bool gpu_scene_supported = !transparent_target && !shadow_requested &&
-            p_reflection_probe_cull_count <= 0 && !p_reflection_atlas.is_valid() &&
-            !p_reflection_probe.is_valid() && p_reflection_probe_pass == 0;
+    /* A shadow/reflection atlas can exist on every viewport even when no
+     * visible instance uses it. Only an actual caster or active probe forces
+     * the software fallback. */
+    bool gpu_scene_supported = !transparent_target && !gpu_shadow_requested &&
+            p_reflection_probe_cull_count <= 0 && !p_reflection_probe.is_valid() &&
+            p_reflection_probe_pass == 0;
     uint32_t gpu_background = gpu_backend ? gpu_backend->get_clear_color() : 0xFF000000u;
     if (environment) {
         gpu_scene_supported = gpu_scene_supported &&
@@ -4482,6 +4492,9 @@ void RasterizerSceneXbox360::render_scene(const Transform &p_cam_transform,
                 !environment->fog_enabled && !environment->glow_enabled &&
                 !environment->ssr_enabled && !environment->ssao_enabled &&
                 !environment->dof_near_enabled && !environment->dof_far_enabled &&
+                environment->tonemap_mode == 0 &&
+                fabsf(environment->tonemap_exposure - 1.0f) <= 0.0001f &&
+                fabsf(environment->tonemap_white - 1.0f) <= 0.0001f &&
                 !environment->tonemap_auto_exposure &&
                 !environment->adjustment_enabled &&
                 environment->ambient_sky_contribution <= 0.0f;
@@ -5447,6 +5460,7 @@ void RasterizerXbox360::blit_render_target_to_screen(RID p_render_target,
 
 void RasterizerXbox360::output_lens_distorted_to_screen(RID p_render_target, const Rect2 &p_screen_rect,
         float p_k1, float p_k2, const Vector2 &p_eye_center, float p_oversample) {
+    gpu_backend.mark_unsupported();
     (void)p_render_target;
     (void)p_screen_rect;
     (void)p_k1;
