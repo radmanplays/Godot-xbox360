@@ -1,4 +1,7 @@
-# Xenos GPU backend design (partially integrated; staged work remains)
+# Direct Xenos GPU backend design (experimental/reference path)
+
+**Strategic renderer direction:** prototype Vulkan4xenon behind an API-neutral backend interface. The direct-xsdk backend described here remains a low-level hardware bring-up/reference path; see [GPU_RENDERER_BACKEND_DECISION.md](GPU_RENDERER_BACKEND_DECISION.md) for the comparison, constraints and next implementation gates.
+
 
 The separate xsdk-only bootstrap contains a minimal Xenos triangle draw. The Godot
 runtime now also has an experimental in-engine path in `xenos_gpu_backend.cpp`:
