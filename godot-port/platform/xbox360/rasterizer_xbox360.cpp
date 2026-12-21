@@ -5505,11 +5505,11 @@ void RasterizerXbox360::end_frame(bool p_swap_buffers) {
 void RasterizerXbox360::finalize() {
     /* Stop other threads from sampling the GPU clock before the device closes. */
     set_global_gpu_ready(false);
+    gpu_backend.finalize();
     if (display_open) {
         xsdk_present_close();
         display_open = false;
     }
-    gpu_backend.finalize();
     if (gpu_open) {
         xsdk_gpu_close();
         gpu_open = false;
