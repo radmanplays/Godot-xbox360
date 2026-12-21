@@ -10,6 +10,7 @@
 #include "export.h"
 
 #include "editor/editor_export.h"
+#include "core/os/file_access.h"
 #include "platform/xbox360/xex_metadata_patch.h"
 
 #include <string>
