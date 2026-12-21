@@ -22,6 +22,29 @@ class XenosBackendTests(unittest.TestCase):
             ])
             subprocess.check_call([str(executable)])
 
+    def test_fence_guard_blocks_buffer_reuse_and_cpu_fallback_until_completion(self):
+        with tempfile.TemporaryDirectory() as temp:
+            executable = Path(temp) / "xenos_fence_guard"
+            subprocess.check_call([
+                "c++", "-std=c++11", "-Wall", "-Wextra", "-Werror",
+                "-I", str(PORT),
+                str(ROOT / "tests/test_xenos_fence_guard.cpp"),
+                "-o", str(executable),
+            ])
+            subprocess.check_call([str(executable)])
+
+        header = (PORT / "xenos_gpu_backend.h").read_text(encoding="utf-8")
+        source = (PORT / "xenos_gpu_backend.cpp").read_text(encoding="utf-8")
+        self.assertIn('#include "xenos_fence_guard.h"', header)
+        self.assertIn("Xbox360XenosFenceGuard fence_guard", header)
+        self.assertIn("fence_guard.blocks_gpu_buffer_writes()", source)
+        self.assertIn("fence_guard.blocks_cpu_fallback_upload()", source)
+        self.assertIn("if (fence_guard.is_pending())", source)
+        self.assertIn("fence_guard.complete()", source)
+        self.assertIn("fence_guard.reset_after_device_close()", source)
+        self.assertNotIn("pending_gpu_work", source)
+        self.assertNotIn("pending_fence", source)
+
     def test_runtime_backend_uses_the_tested_frame_plan(self):
         header = (PORT / "xenos_gpu_backend.h").read_text(encoding="utf-8")
         source = (PORT / "xenos_gpu_backend.cpp").read_text(encoding="utf-8")
@@ -30,6 +53,7 @@ class XenosBackendTests(unittest.TestCase):
         self.assertIn('#include "xenos_frame_plan.h"', header)
         self.assertIn("Xbox360XenosFramePlan frame_plan", header)
         self.assertIn("frame_plan.begin_frame(initialized, GPU_VERTEX_CAPACITY)", source)
+        self.assertIn("frame_plan.begin_scene(p_supported && opaque_background)", source)
         self.assertIn("frame_plan.record_clear()", source)
         self.assertIn("frame_plan.begin_scene(p_supported && opaque_background)", source)
         self.assertIn("frame_plan.can_append(3)", source)
