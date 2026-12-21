@@ -4,6 +4,7 @@
 #include "drivers/dummy/rasterizer_dummy.h"
 #include "software_canvas.h"
 #include "software_3d.h"
+#include "xenos_gpu_backend.h"
 #include "xsdk/texture.h"
 
 /* RasterizerStorageDummy retains CPU image data, but reports zero public
@@ -640,6 +641,7 @@ private:
     Vector<TextureCacheEntry> texture_cache;
     Vector<TransparentTriangle> transparent_triangles;
     RasterizerStorageXbox360 *storage;
+    Xbox360XenosGpuBackend *gpu_backend;
     Xbox360Software3D renderer;
     uint32_t *pixels;
     float *depth_buffer;
@@ -705,7 +707,11 @@ private:
 public:
     void configure(uint32_t *p_pixels, float *p_depth, int p_width, int p_height);
     void clear_depth();
-    void set_transparent_target(bool p_transparent) { transparent_target = p_transparent; }
+    void set_gpu_backend(Xbox360XenosGpuBackend *p_backend) { gpu_backend = p_backend; }
+    void set_transparent_target(bool p_transparent) {
+        transparent_target = p_transparent;
+        if (p_transparent && gpu_backend) gpu_backend->mark_unsupported();
+    }
     void set_frame_delta(float p_delta) { frame_delta = p_delta; }
 
     virtual RID environment_create();
@@ -772,6 +778,7 @@ class RasterizerCanvasXbox360 : public RasterizerCanvasDummy {
     };
 
     RasterizerStorageXbox360 *storage;
+    Xbox360XenosGpuBackend *gpu_backend;
     Xbox360SoftwareCanvas canvas;
     Vector<TextureCacheEntry> texture_cache;
     uint64_t cache_frame;
@@ -789,7 +796,11 @@ class RasterizerCanvasXbox360 : public RasterizerCanvasDummy {
 
 public:
     void configure(uint32_t *pixels, int width, int height);
-    void set_transparent_target(bool p_transparent) { canvas.set_transparent_target(p_transparent); }
+    void set_gpu_backend(Xbox360XenosGpuBackend *p_backend) { gpu_backend = p_backend; }
+    void set_transparent_target(bool p_transparent) {
+        canvas.set_transparent_target(p_transparent);
+        if (p_transparent && gpu_backend) gpu_backend->mark_unsupported();
+    }
     void set_frame_delta(float p_delta) { frame_delta = p_delta; }
     void begin_frame();
     explicit RasterizerCanvasXbox360(RasterizerStorageXbox360 *p_storage = NULL) :
@@ -806,6 +817,7 @@ class RasterizerXbox360 : public RasterizerDummy {
     RasterizerStorageXbox360 storage_xbox360;
     RasterizerCanvasXbox360 canvas_xbox360;
     RasterizerSceneXbox360 scene_xbox360;
+    Xbox360XenosGpuBackend gpu_backend;
     uint32_t *framebuffer;
     uint32_t *upload_buffer;
     float *depthbuffer;
