@@ -288,6 +288,13 @@ bool Xbox360XenosGpuBackend::present(uint32_t p_front_buffer_address) {
     xsdk_gpu_set_depth_stencil(&background_depth_state);
     xsdk_gpu_draw(XSDK_PRIMITIVE_TRIANGLE_LIST, GPU_BACKGROUND_VERTICES);
     if (vertex_count > GPU_BACKGROUND_VERTICES) {
+        /* xSDK auto-indexed draws always begin at the currently bound stream
+         * address. Advance stream 0 past the full-screen clear quad so the
+         * scene draw consumes only the submitted mesh vertices. */
+        const uint32_t scene_vertex_offset = GPU_BACKGROUND_VERTICES * XENOS_VERTEX_STRIDE;
+        xsdk_gpu_set_vertices(0,
+                xsdk_gpu_address(vertex_buffer) + scene_vertex_offset,
+                vertex_bytes - scene_vertex_offset);
         xsdk_gpu_set_depth_stencil(&scene_depth_state);
         xsdk_gpu_draw(XSDK_PRIMITIVE_TRIANGLE_LIST, vertex_count - GPU_BACKGROUND_VERTICES);
     }
