@@ -11,6 +11,7 @@ python3 tests/test_xex_metadata_patch.py
 python3 tests/test_release_tools.py
 python3 tests/test_os_helpers.py
 python3 tests/test_rendering_features.py
+python3 tests/test_xenos_backend.py
 python3 tests/test_benchmarks.py
 bash -n scripts/*.sh
 python3 -m py_compile godot-port/platform/xbox360/detect.py
