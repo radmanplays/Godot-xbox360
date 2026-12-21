@@ -42,6 +42,9 @@ jobs:
 
       - name: Install Godot X11 editor dependencies
         run: |
+          # These builds use Ubuntu packages only. Remove the runner's optional Microsoft feed,
+          # which can return 403 and otherwise make apt-get update fail before the build starts.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
           sudo apt-get update
           sudo apt-get install --yes \
             build-essential pkg-config python3 scons git \
