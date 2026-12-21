@@ -5511,9 +5511,16 @@ void RasterizerXbox360::finalize() {
         display_open = false;
     }
     if (gpu_open) {
-        xsdk_gpu_close();
+        const NTSTATUS close_status = xsdk_gpu_close();
+        if (!NT_SUCCESS(close_status)) {
+            xsdk_log_write("godot: xsdk_gpu_close failed during finalization: 0x%08X",
+                    (unsigned)close_status);
+        }
         gpu_open = false;
     }
+    /* A timed-out fence remains outstanding until xsdk has actually torn the
+     * device down. Only now is it safe to forget the fence guard. */
+    gpu_backend.device_closed();
     texture_ready = false;
     current_render_target = RID();
     current_framebuffer = 0;
