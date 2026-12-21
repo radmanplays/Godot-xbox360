@@ -45,12 +45,13 @@ Do not try to call Godot 3.5's GLES renderer through a pretend GL implementation
 
 ### Step 1 — create the capability/compatibility matrix
 
-- Map Godot 3.5's minimum useful 2D and 3D renderer operations to `vulkan4xenon/docs/SUPPORT.md`.
-- Start with clears, viewport/scissor, opaque indexed triangles, depth test/write, vertex buffers, uniform buffers, RGBA8/BC textures, samplers, blend modes and fences.
-- Mark unsupported compute, advanced image types, descriptor arrays, unavailable formats, shader constructs and Xenos-specific deviations explicitly.
-- Identify which Godot shaders can be translated to the xost/SPIR-V path and build representative shader fixtures.
+- [x] Record the pinned Vulkan4xenon's documented device, command, format, shader, synchronization and presentation limits in [GPU_RENDERER_COMPATIBILITY.md](GPU_RENDERER_COMPATIBILITY.md).
+- [x] Separate low-level Vulkan capabilities from features that are not yet implemented in Godot's renderer; explicitly list first-slice candidates and exclusions.
+- [ ] Map each first-slice candidate to the exact Godot 3.5 Rasterizer/VisualServer callbacks and resource lifetime points.
+- [ ] Build representative GLSL/SPIR-V/xost shader fixtures and verify them with the pinned toolchain.
+- [ ] Add host-testable capability and resource-limit checks before writing the device adapter.
 
-**Exit gate:** every operation in the initial renderer scope has a known Vulkan4xenon support path and a CPU fallback behavior.
+**Exit gate:** every operation in the initial renderer scope has a known Vulkan4xenon support path, a Godot callback mapping, a tested shader path and a CPU fallback behavior.
 
 ### Step 2 — implement a minimum Vulkan4xenon device adapter
 
@@ -100,4 +101,4 @@ Do not try to call Godot 3.5's GLES renderer through a pretend GL implementation
 
 The existing in-engine direct-Xenos backend is still only a narrow opaque/untextured 3D bring-up path. Godot still prepares and CPU-rasterizes those triangles, so it has not yet demonstrated a CPU-time reduction or a speedup. The current successful PowerPC build validates the Godot Xbox 360 runtime/templates, not Vulkan4xenon integration. The current editor build validates exporter compilation, not a completed export workflow until the editor smoke workflow passes.
 
-No Vulkan4xenon code is linked into Godot at this decision point. No Xbox 360 hardware is available in this environment, so visual correctness, boot behavior and performance must be confirmed by a physical-console test.
+The compatibility matrix is now documented, but no Vulkan4xenon code is linked into Godot at this decision point. No Xbox 360 hardware is available in this environment, so visual correctness, boot behavior and performance must be confirmed by a physical-console test.
