@@ -13,6 +13,7 @@
 #include "core/os/file_access.h"
 #include "platform/xbox360/xex_metadata_patch.h"
 
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -128,11 +129,43 @@ Error EditorExportPlatformXbox360::modify_template(const Ref<EditorExportPreset>
 		}
 		file->store_buffer(xex.data(), xex.size());
 		file->flush();
-		const Error write_error = file->get_error();
 		file->close();
-		if (write_error != OK) {
+	}
+
+	/* FileAccess::store_buffer() and flush() return void in Godot 3.5.3,
+	 * and the Unix implementation does not reliably copy stdio write errors
+	 * into get_error(). Re-open the closed file and compare it in bounded
+	 * chunks so a short/failed write cannot be reported as a successful export
+	 * without allocating another full XEX-sized buffer. */
+	{
+		Ref<FileAccess> verify = FileAccess::open(p_path, FileAccess::READ);
+		if (!verify) {
 			add_message(EXPORT_MESSAGE_ERROR, TTR("Xbox 360 metadata"),
-					vformat(TTR("Failed while writing the patched XEX: %s."), p_path));
+					vformat(TTR("Cannot verify the patched XEX: %s."), p_path));
+			return ERR_FILE_CANT_WRITE;
+		}
+
+		const uint64_t verify_length = verify->get_len();
+		std::vector<uint8_t> verify_buffer(64 * 1024);
+		uint64_t verify_offset = 0;
+		bool verified = verify_length == xex.size();
+		while (verified && verify_offset < verify_length) {
+			const uint64_t verify_bytes = MIN((uint64_t)verify_buffer.size(),
+					verify_length - verify_offset);
+			const uint64_t bytes_read = verify->get_buffer(verify_buffer.data(), verify_bytes);
+			if (bytes_read != verify_bytes ||
+					std::memcmp(verify_buffer.data(), xex.data() + verify_offset,
+						(size_t)verify_bytes) != 0) {
+				verified = false;
+				break;
+			}
+			verify_offset += verify_bytes;
+		}
+		const Error verify_error = verify->get_error();
+		verify->close();
+		if (!verified || verify_error != OK) {
+			add_message(EXPORT_MESSAGE_ERROR, TTR("Xbox 360 metadata"),
+					vformat(TTR("The patched XEX could not be written or verified: %s."), p_path));
 			return ERR_FILE_CANT_WRITE;
 		}
 	}
