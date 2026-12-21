@@ -1565,6 +1565,12 @@ int main(void) {
         self.assertIn('r_features->push_back("xbox360")', exporter)
         self.assertIn('r_features->push_back("powerpc")', exporter)
         self.assertIn("EditorExport::get_singleton()->add_export_platform(platform)", exporter)
+        self.assertIn("const uint64_t bytes_read = file->get_buffer(xex.data(), length)", exporter)
+        self.assertIn("bytes_read != length || read_error != OK", exporter)
+        self.assertIn("file->store_buffer(xex.data(), xex.size())", exporter)
+        self.assertIn("file->flush()", exporter)
+        self.assertIn("const Error write_error = file->get_error()", exporter)
+        self.assertIn("if (write_error != OK)", exporter)
         # Godot 3.5.3's SConstruct discovers editor exporters by export/export.cpp.
         # The overlay is copied as a complete platform directory by the installer.
         self.assertTrue((PORT / "export/export.cpp").is_file())
