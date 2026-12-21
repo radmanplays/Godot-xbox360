@@ -1,0 +1,151 @@
+# Xenos GPU renderer roadmap
+
+**Status:** active implementation plan  
+**Backend choice:** direct xsdk Xenos command API; Vulkan4xenon is not a dependency  
+**Compatibility policy:** retain the CPU renderer as the reference and fallback until a complete frame can be accepted by the GPU backend.
+
+This roadmap supersedes the renderer portion of the general implementation checklist. It is intentionally incremental: every milestone has a concrete code deliverable, host tests, a pinned PowerPC build gate and, where visual behavior is involved, a physical-console verification gate.
+
+## Current baseline
+
+The Godot renderer has an experimental in-engine Xenos path for a narrow 3D subset:
+
+- xsdk opens the Xenos GPU and display.
+- The backend loads the bootstrap's precompiled vertex and pixel shaders and patches a float4 position/colour vertex layout.
+- Godot still performs scene traversal, transforms, near/far clipping, vertex lighting and triangle preparation on the CPU.
+- Eligible opaque, untextured triangles are copied to a bounded GPU vertex buffer, rasterized with Xenos depth testing, resolved to the current present buffer and fenced.
+- Textures, transparent geometry, CanvasItems, custom material passes, render targets, post-processing, shadow/reflection requests and non-mesh instances reject the GPU path; the CPU renderer remains the fallback.
+- The CPU scene rasterizer still draws eligible triangles while the GPU list is being prepared. The current path therefore demonstrates GPU command submission but **does not yet save CPU rasterization work or establish a performance win**.
+
+The baseline does not claim GPU feature parity, GPU scene transforms, GPU texture sampling or runtime validation on physical hardware.
+
+## Implementation rules
+
+1. **Fail closed.** Any unsupported command, state change, resource lifetime ambiguity, overflow or invalid draw order rejects the entire GPU frame. A partial GPU frame must never replace a complete CPU frame.
+2. **Do not skip the CPU path until fallback is complete.** The renderer may stop doing CPU raster work only after it can either replay all required CPU draws or prove, before rendering, that the whole presented frame is supported.
+3. **Own every GPU resource.** Each GPU allocation must have a clear owner, size/format, generation/revision, last-use fence and teardown path. Do not free memory while a submitted frame can still reference it.
+4. **Preserve Godot order.** Canvas painter order, transparent ordering, viewport boundaries, clear semantics, clipping and blend operations are observable API behavior.
+5. **No unsupported silent success.** Unsupported shaders, texture formats and viewport flags must be reported and routed to CPU fallback.
+6. **Keep measurements honest.** A passing host test or PowerPC compile is not proof of correct pixels or faster rendering on console.
+
+## Milestone 0 — establish a safe GPU submission contract
+
+**Goal:** make the currently narrow draw path bounded, deterministic and testable before adding features.
+
+- [x] Keep the existing CPU renderer and software presenter available as fallback.
+- [x] Keep Xenos device/shader/vertex-buffer initialization optional; failure leaves CPU rendering available.
+- [x] Bound the current GPU vertex list and reject unsupported frames before submission.
+- [x] Add a host-testable frame-plan helper that tracks GPU readiness, scene ordering, sticky rejection reasons, vertex capacity and triangle-list completeness.
+- [x] Preflight the complete background clear and each triangle's three vertices before recording them.
+- [x] Run the frame-plan unit tests through the normal host CI suite.
+- [ ] Add host tests for the backend's CPU/GPU present decision, including timed-out fences and the rule that an in-flight resolve must not be overwritten by CPU upload.
+- [ ] Verify the new backend and all current renderer changes in a completed PowerPC build for the exact branch head.
+- [ ] Run the Xenos smoke scene on physical hardware and verify clear, colour, depth, fence completion and clean teardown.
+
+**Exit criteria:** host tests and current-head PowerPC build pass; console smoke rendering is visible and teardown is clean. Until the hardware gate passes, keep the GPU option experimental.
+
+## Milestone 1 — true whole-frame preflight and deferred fallback
+
+**Goal:** decide whether a complete presented frame is GPU-supported before omitting any CPU raster work.
+
+- [ ] Introduce a typed, bounded per-frame command list. Record viewport identity, target, clear state, geometry, material state, texture revisions and draw order; do not retain transient pointers into Godot-owned arrays.
+- [ ] Collect the full frame, including scene, CanvasItems, screen blits and viewport composition, before deciding the execution path.
+- [ ] Reject a frame if any draw or state transition is unsupported; keep a reason mask and once-per-feature diagnostics.
+- [ ] Provide complete CPU fallback. Either replay the recorded CPU reference operations after a GPU rejection or retain the existing CPU pass until the full preflight has finished.
+- [ ] Make command-list overflow, malformed primitives and missing resources reject deterministically without partial submission.
+- [ ] Add tests for late unsupported CanvasItems, transparent objects after opaque meshes, nested viewports, repeated clears, overflow and zero-draw frames.
+- [ ] Add a host model proving that no frame is presented by GPU unless every present-affecting operation was accepted.
+
+**Exit criteria:** for tested scenes, GPU submission and CPU fallback produce deterministic, complete frames; only then may the CPU triangle rasterizer be skipped on accepted frames.
+
+## Milestone 2 — native mesh buffers and indexed geometry
+
+**Goal:** stop expanding every mesh into screen-space CPU triangles.
+
+- [ ] Add reusable GPU vertex and index resources for Godot mesh surfaces, keyed by RID plus storage revision.
+- [ ] Support the first stable vertex formats: position, colour and UV0, then normals/tangents.
+- [ ] Support indexed and unindexed triangle lists first; convert strips and fans to validated triangle lists until native strip/fan parity is verified.
+- [ ] Move model/view/projection transforms and depth clipping into GPU vertex shaders for the supported mesh path.
+- [ ] Retain CPU-prepared geometry for unsupported formats and use source revision checks to invalidate stale GPU resources.
+- [ ] Defer buffer updates/frees behind the last fence that can reference the allocation.
+- [ ] Add host tests for index validation, vertex layout packing, resource revision invalidation, bounds and deferred-free state.
+- [ ] Add target fixtures for winding, near/far clipping, perspective depth, viewport mapping and vertex-colour interpolation.
+
+**Exit criteria:** supported opaque mesh scenes do not require per-frame CPU vertex transformation or triangle expansion; CPU/GPU images match the documented tolerance.
+
+## Milestone 3 — GPU texture and material resources
+
+**Goal:** sample Godot textures on Xenos instead of forcing textured geometry to CPU fallback.
+
+- [ ] Create GPU texture resources with explicit format, width, height, pitch, mip count, tiling/layout and byte size.
+- [ ] Convert/upload the supported Godot RGBA8 and BC formats using pinned xsdk texture APIs; reject unsupported compressed formats explicitly.
+- [ ] Map nearest/linear filtering, clamp/repeat/mirrored repeat and mip selection to xsdk sampler state.
+- [ ] Track texture RID revisions and rebuild GPU copies after data, proxy, partial update or flag changes.
+- [ ] Add per-frame GPU texture binding and avoid uploads when the source revision is unchanged.
+- [ ] Add basic albedo texture and vertex-colour material shaders; add opaque/cutout state only after alpha-scissor parity is demonstrated.
+- [ ] Add GPU texture memory budgeting and LRU eviction that is safe with in-flight fences.
+- [ ] Add host tests for texture layout, source conversion, sampler mapping, revision and lifetime transitions.
+- [ ] Add target tests for UV orientation, filtering, mip selection, sRGB conversion and texture alpha.
+
+**Exit criteria:** opaque textured meshes use GPU sampling with correct lifetime, filtering and image parity.
+
+## Milestone 4 — GPU CanvasItem renderer
+
+**Goal:** accelerate common 2D scenes without violating Godot's painter order.
+
+- [ ] Add a GPU overlay pass with explicit ordering relative to the 3D scene.
+- [ ] Support solid rectangles, triangles and polygon fills first.
+- [ ] Support lines and polylines with the same coverage/antialiasing semantics as the CPU reference.
+- [ ] Add textured rectangles, texture regions, nine-patches and glyph-atlas quads.
+- [ ] Map source-over, additive, subtractive, multiply and custom supported blend modes.
+- [ ] Add clip/scissor stacks and transform/modulation handling.
+- [ ] Add CanvasModulate and simple Light2D passes only after per-item ordering and blending fixtures pass.
+- [ ] Preserve CPU fallback for CanvasItem shaders, screen-copy effects, unsupported lights, skeletons and particles until those paths are implemented.
+- [ ] Add reference scenes for overlap order, alpha, clipping, atlas regions, nine-patches and mixed 2D/3D composition.
+
+**Exit criteria:** representative 2D UI scenes and mixed 2D/3D scenes pass pixel comparisons, and no canvas draw is silently omitted.
+
+## Milestone 5 — GPU viewports, eDRAM targets and composition
+
+**Goal:** render Godot Viewports on Xenos rather than only resolving the main display surface.
+
+- [ ] Add per-viewport GPU colour/depth target allocations with explicit eDRAM tile accounting.
+- [ ] Implement target switching, full/partial clear, transparent targets and viewport scaling.
+- [ ] Resolve GPU targets into sampled GPU textures for ViewportTexture use.
+- [ ] Handle target dimensions beyond a single eDRAM allocation using xsdk's tiled-pass APIs, or reject them predictably.
+- [ ] Add depth texture export and MSAA only after resolve semantics and memory use are validated.
+- [ ] Preserve CPU rendering for XR/external targets and unsupported flag combinations.
+- [ ] Add target tests for nested viewports, vertical flip, resize, target reuse, read-after-write and resolve lifetime.
+
+**Exit criteria:** supported independent Viewports can render, resolve and be sampled without CPU framebuffer copies.
+
+## Milestone 6 — lighting, shaders and advanced 3D features
+
+**Goal:** expand beyond the bootstrap's simple vertex-colour pipeline.
+
+- [ ] Add GPU directional and then omni/spot lighting with explicit supported material limits.
+- [ ] Add alpha scissor, transparent blend/depth policy and stable transparent draw ordering.
+- [ ] Add skinning and MultiMesh instancing with bounded GPU buffers.
+- [ ] Add particles and supported environment passes.
+- [ ] Establish an offline shader toolchain for the supported shader subset using xsdk/xost shader compilation; version generated shader containers and their source.
+- [ ] Add material/shader source parsing and diagnostics; never silently treat arbitrary Godot shader code as supported.
+- [ ] Treat shadows, reflections, GI, arbitrary CanvasItem shaders and advanced post-processing as separate opt-in milestones.
+
+**Exit criteria:** each feature has a testable shader/resource contract, fallback behavior and a target reference scene.
+
+## Milestone 7 — parity, profiling and default-path decision
+
+**Goal:** prove correctness and end-to-end benefit before making GPU rendering the default.
+
+- [ ] Build repeatable CPU/GPU reference scenes covering every supported feature combination.
+- [ ] Compare captured console output to CPU reference images; set and document per-channel tolerances.
+- [ ] Measure CPU preparation time, GPU time, frame latency, command bytes, vertex/texture upload bytes, cache misses, waits and resolve cost.
+- [ ] Benchmark representative 2D UI, opaque 3D, textured 3D, mixed scenes and worst-case fallback scenes.
+- [ ] Verify memory pressure, scene changes, repeated resource updates, device errors and clean shutdown.
+- [ ] Enable GPU rendering by default only for feature combinations that pass parity and show a repeatable end-to-end improvement; otherwise retain opt-in GPU mode and CPU fallback.
+
+**Exit criteria:** correctness, stability and measurable end-to-end improvement on physical Xbox 360 hardware. Emulator-only results do not satisfy this gate.
+
+## Current implementation boundary
+
+The current Xenos path is a bring-up milestone, not a complete hardware renderer. It issues actual xsdk GPU commands for a restricted 3D triangle path, but it duplicates CPU rasterization, uses precompiled bootstrap shaders and has not established target correctness or a speedup. Milestone 0 hardens the frame-recording contract. Milestones 1–7 remain open until their individual acceptance criteria are met.
