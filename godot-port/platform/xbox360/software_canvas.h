@@ -141,6 +141,14 @@ class Xbox360SoftwareCanvas {
     Xbox360CanvasBlendMode blend_mode;
     bool transparent_target;
     const Xbox360CanvasLightContext *active_light;
+    const uint8_t *normal_rgba;
+    int normal_width;
+    int normal_height;
+    bool normal_filter;
+    float normal_scale;
+    bool normal_uv_valid;
+    float normal_uv_u;
+    float normal_uv_v;
     int width;
     int height;
     int clip_left;
@@ -319,11 +327,14 @@ class Xbox360SoftwareCanvas {
 
 public:
     Xbox360SoftwareCanvas() : pixels(0), blend_mode(XBOX360_CANVAS_BLEND_MIX),
-            transparent_target(false), active_light(0), width(0), height(0),
+            transparent_target(false), active_light(0), normal_rgba(0),
+            normal_width(0), normal_height(0), normal_filter(false), normal_scale(1.0f),
+            normal_uv_valid(false), normal_uv_u(0.0f), normal_uv_v(0.0f), width(0), height(0),
             clip_left(0), clip_top(0), clip_right(0), clip_bottom(0) {}
 
     void configure(uint32_t *p_pixels, int p_width, int p_height) {
         active_light = 0;
+        clear_normal_map();
         pixels = p_pixels;
         width = p_width > 0 ? p_width : 0;
         height = p_height > 0 ? p_height : 0;
@@ -350,7 +361,86 @@ public:
      * put_pixel then ignores the item blend mode and applies GLES3 light-pass
      * equations, so callers must end the pass before normal drawing. */
     void begin_light_pass(const Xbox360CanvasLightContext *p_light) { active_light = p_light; }
-    void end_light_pass() { active_light = 0; }
+    void end_light_pass() { active_light = 0; clear_normal_map(); }
+
+    /* Set the normal map used by textured draws during a light pass. The map
+     * is sampled at the base texture UV and scales that pixel's light output
+     * with xbox360_canvas_normal_light_factor. */
+    void set_normal_map(const uint8_t *rgba, int p_width, int p_height, bool filter,
+            float scale) {
+        normal_rgba = (rgba && p_width > 0 && p_height > 0) ? rgba : 0;
+        normal_width = normal_rgba ? p_width : 0;
+        normal_height = normal_rgba ? p_height : 0;
+        normal_filter = filter;
+        normal_scale = scale;
+        normal_uv_valid = false;
+    }
+
+    void clear_normal_map() {
+        normal_rgba = 0;
+        normal_width = 0;
+        normal_height = 0;
+        normal_filter = false;
+        normal_scale = 1.0f;
+        normal_uv_valid = false;
+    }
+
+    bool has_normal_map() const { return normal_rgba != 0; }
+
+    /* Sample the active normal map at clamped UV and write normalized RGB
+     * components. The RGBA8 cache stores R,G,B,A bytes in memory order. */
+    void sample_normal_rgb(float u, float v, float out[3]) const {
+        out[0] = 0.5f;
+        out[1] = 0.5f;
+        out[2] = 1.0f;
+        if (!normal_rgba || normal_width <= 0 || normal_height <= 0) return;
+        if (!(u == u) || !(v == v)) return;
+        if (u < 0.0f) u = 0.0f;
+        if (u > 1.0f) u = 1.0f;
+        if (v < 0.0f) v = 0.0f;
+        if (v > 1.0f) v = 1.0f;
+        const size_t row_bytes = (size_t)normal_width * 4;
+        const float tex_x = u * (float)normal_width - 0.5f;
+        const float tex_y = v * (float)normal_height - 0.5f;
+        if (!normal_filter) {
+            int tx = (int)floorf(tex_x + 0.5f);
+            int ty = (int)floorf(tex_y + 0.5f);
+            if (tx < 0) tx = 0; else if (tx >= normal_width) tx = normal_width - 1;
+            if (ty < 0) ty = 0; else if (ty >= normal_height) ty = normal_height - 1;
+            const uint8_t *sample = normal_rgba + (size_t)ty * row_bytes + (size_t)tx * 4;
+            out[0] = (float)sample[0] / 255.0f;
+            out[1] = (float)sample[1] / 255.0f;
+            out[2] = (float)sample[2] / 255.0f;
+            return;
+        }
+        const int raw_x0 = (int)floorf(tex_x);
+        const int raw_y0 = (int)floorf(tex_y);
+        const float fx = tex_x - (float)raw_x0;
+        const float fy = tex_y - (float)raw_y0;
+        int x0 = raw_x0, x1 = raw_x0 + 1;
+        int y0 = raw_y0, y1 = raw_y0 + 1;
+        if (x0 < 0) x0 = 0; else if (x0 >= normal_width) x0 = normal_width - 1;
+        if (x1 < 0) x1 = 0; else if (x1 >= normal_width) x1 = normal_width - 1;
+        if (y0 < 0) y0 = 0; else if (y0 >= normal_height) y0 = normal_height - 1;
+        if (y1 < 0) y1 = 0; else if (y1 >= normal_height) y1 = normal_height - 1;
+        const uint8_t *s00 = normal_rgba + (size_t)y0 * row_bytes + (size_t)x0 * 4;
+        const uint8_t *s10 = normal_rgba + (size_t)y0 * row_bytes + (size_t)x1 * 4;
+        const uint8_t *s01 = normal_rgba + (size_t)y1 * row_bytes + (size_t)x0 * 4;
+        const uint8_t *s11 = normal_rgba + (size_t)y1 * row_bytes + (size_t)x1 * 4;
+        for (int channel = 0; channel < 3; ++channel) {
+            const float top = (float)s00[channel] * (1.0f - fx) + (float)s10[channel] * fx;
+            const float bottom = (float)s01[channel] * (1.0f - fx) + (float)s11[channel] * fx;
+            out[channel] = (top * (1.0f - fy) + bottom * fy) / 255.0f;
+        }
+    }
+
+    void put_pixel_with_normal_uv(int x, int y, uint32_t source, float u, float v) {
+        normal_uv_u = u;
+        normal_uv_v = v;
+        normal_uv_valid = true;
+        put_pixel(x, y, source);
+        normal_uv_valid = false;
+    }
 
     void reset_clip() {
         clip_left = 0;
@@ -391,7 +481,20 @@ public:
             sampling.mip_count = 1;
             sampling.filter = light.filter;
             const uint32_t light_argb = xbox360_sample_texture_rgba8(sampling, u, v, 0.0f);
-            dest = xbox360_canvas_light_blend(dest, source, light_argb, light.color,
+            float light_color[4] = { light.color[0], light.color[1],
+                    light.color[2], light.color[3] };
+            if (normal_rgba && normal_uv_valid) {
+                float normal_sample[3];
+                sample_normal_rgb(normal_uv_u, normal_uv_v, normal_sample);
+                const float dx = light.center_x - (float)px;
+                const float dy = light.center_y - (float)py;
+                const float dz = light.light_height;
+                const float normal_factor = xbox360_canvas_normal_light_factor(
+                        normal_sample, dx, dy, dz, normal_scale);
+                for (int channel = 0; channel < 4; ++channel)
+                    light_color[channel] *= normal_factor;
+            }
+            dest = xbox360_canvas_light_blend(dest, source, light_argb, light_color,
                     light.mode, transparent_target);
             return;
         }
@@ -839,7 +942,7 @@ public:
                 const uint32_t g = ((uint32_t)sampled[1] * mg + 127) / 255;
                 const uint32_t bl = ((uint32_t)sampled[2] * mb + 127) / 255;
                 const uint32_t al = ((uint32_t)sampled[3] * ma + 127) / 255;
-                put_pixel(x, y, (al << 24) | (r << 16) | (g << 8) | bl);
+                put_pixel_with_normal_uv(x, y, (al << 24) | (r << 16) | (g << 8) | bl, u, v);
             }
         }
     }

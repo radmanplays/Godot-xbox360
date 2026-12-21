@@ -1,6 +1,7 @@
 # Changelog
 
 ## 0.7.0-experimental — 21 December 2026
+- Implemented CPU 2D canvas normal-map lighting for textured CanvasItem commands (rectangles, nine-patches, meshes, multimeshes, primitives, polygons and particles). The light pass samples each command's normal map at the base texture UV, derives the light direction from the light texture affine and Light2D height, and scales the light contribution with `xbox360_canvas_normal_light_factor`. Untextured or UV-less commands keep the one-time diagnostic. Host pixel and source-wiring tests cover the helper, canvas path and renderer wiring; target rendering is unverified.
 - Implemented Godot 3.5 particle trails via trail_divisor: lead/trail slot chains with one-frame-delayed state copy, trail_size_modifier scaling, per-segment alpha fading, host source wiring and status docs. Target rendering unverified.
 - Added PVRTC2/PVRTC2A/PVRTC4/PVRTC4A decoders (vendored Imagination PVRTC decompressor) with renderer cache wiring, host tests and status-doc updates. All Godot 3.5 compressed texture formats now have CPU decode coverage; target rendering is unverified.
 - Added signed EAC R11S/RG11S and BPTC BC6H/BC7 decoders with renderer cache wiring, host tests and status-doc updates. PVRTC platform formats remained open at that point; target rendering is unverified.

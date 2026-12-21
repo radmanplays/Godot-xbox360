@@ -809,11 +809,44 @@ void RasterizerCanvasXbox360::canvas_render_items(Item *item, int p_z, const Col
                 context.color[2] = light->color.b;
                 context.color[3] = light->color.a * light->energy;
                 context.mode = (int)light->mode;
+                float light_center_x = 0.0f;
+                float light_center_y = 0.0f;
+                if (xbox360_canvas_light_inverse_point(context.ux, context.uy, context.u0,
+                            context.vx, context.vy, context.v0, 0.5f, 0.5f,
+                            &light_center_x, &light_center_y)) {
+                    context.center_x = light_center_x;
+                    context.center_y = light_center_y;
+                }
+                context.light_height = light->height;
                 ++light_count;
             }
         }
         const int pass_count = light_count + (draw_base ? 1 : 0);
         if (pass_count == 0) continue;
+
+        /* Bind a CanvasItem command's normal map for its textured draw. The
+         * canvas samples it at the base UV during light passes and scales the
+         * light contribution by xbox360_canvas_normal_light_factor. Commands
+         * without base UVs keep the one-time unsupported diagnostic. */
+        Xbox360TextureSamplingView<TextureCacheEntry> normal_sampling;
+        auto apply_canvas_normal_map = [&](RID p_normal_map, bool p_has_uv) {
+            canvas.clear_normal_map();
+            if (!p_normal_map.is_valid()) return;
+            if (!p_has_uv) {
+                log_canvas_unsupported_once(unsupported_canvas_normal_map_logged,
+                        "2D canvas normal maps need a base texture UV on the command");
+                return;
+            }
+            TextureCacheEntry *normal_texture = get_texture_cache(p_normal_map);
+            if (!normal_texture) {
+                log_canvas_unsupported_once(unsupported_canvas_normal_map_logged,
+                        "2D canvas normal map texture is unavailable");
+                return;
+            }
+            normal_sampling.reset(*normal_texture);
+            canvas.set_normal_map(normal_sampling.read.ptr(), normal_texture->width,
+                    normal_texture->height, normal_texture->filter, 1.0f);
+        };
 
         for (int render_pass = 0; render_pass < pass_count; ++render_pass) {
             const bool base_pass = draw_base && render_pass == 0;
@@ -854,10 +887,10 @@ void RasterizerCanvasXbox360::canvas_render_items(Item *item, int p_z, const Col
 
                 case Command::TYPE_RECT: {
                     Item::CommandRect *rect = static_cast<Item::CommandRect *>(base);
-                    if (rect->normal_map.is_valid()) log_canvas_unsupported_once(unsupported_canvas_normal_map_logged, "2D canvas normal maps");
                     const Color modulate = item_modulate * rect->modulate;
                     if (rect->texture.is_valid()) {
                         TextureCacheEntry *texture = get_texture_cache(rect->texture);
+                        apply_canvas_normal_map(rect->normal_map, texture != NULL);
                         if (texture) {
                             Xbox360TextureSamplingView<TextureCacheEntry> texture_sampling(*texture);
                             draw_textured_quad(canvas, item_transform, rect->rect, rect->source, rect->flags,
@@ -865,15 +898,17 @@ void RasterizerCanvasXbox360::canvas_render_items(Item *item, int p_z, const Col
                                     texture->filter, texture->repeat, texture->mirrored_repeat, &texture_sampling.sampling);
                         }
                     } else {
+                        apply_canvas_normal_map(rect->normal_map, false);
                         draw_quad(canvas, item_transform, rect->rect, color_to_argb(modulate));
                     }
+                    canvas.clear_normal_map();
                 } break;
 
                 case Command::TYPE_NINEPATCH: {
                     Item::CommandNinePatch *patch = static_cast<Item::CommandNinePatch *>(base);
-                    if (patch->normal_map.is_valid()) log_canvas_unsupported_once(unsupported_canvas_normal_map_logged, "2D canvas normal maps");
                     TextureCacheEntry *texture = patch->texture.is_valid() ?
                             get_texture_cache(patch->texture) : NULL;
+                    apply_canvas_normal_map(patch->normal_map, texture != NULL);
                     if (texture) {
                         Xbox360TextureSamplingView<TextureCacheEntry> texture_sampling(*texture);
                         const Color modulate = item_modulate * patch->color;
@@ -883,19 +918,22 @@ void RasterizerCanvasXbox360::canvas_render_items(Item *item, int p_z, const Col
                                 texture->width, texture->height, texture->filter, texture->repeat,
                                 texture->mirrored_repeat, &texture_sampling.sampling);
                     }
+                    canvas.clear_normal_map();
                 } break;
 
                 case Command::TYPE_MESH: {
                     Item::CommandMesh *mesh = static_cast<Item::CommandMesh *>(base);
-                    if (mesh->normal_map.is_valid()) log_canvas_unsupported_once(unsupported_canvas_normal_map_logged, "2D canvas normal maps");
+                    apply_canvas_normal_map(mesh->normal_map, true);
                     draw_mesh(mesh->mesh, item_transform * mesh->transform,
                             item_modulate * mesh->modulate, mesh->texture);
+                    canvas.clear_normal_map();
                 } break;
 
                 case Command::TYPE_MULTIMESH: {
                     Item::CommandMultiMesh *multimesh = static_cast<Item::CommandMultiMesh *>(base);
-                    if (multimesh->normal_map.is_valid()) log_canvas_unsupported_once(unsupported_canvas_normal_map_logged, "2D canvas normal maps");
+                    apply_canvas_normal_map(multimesh->normal_map, true);
                     draw_multimesh(multimesh->multimesh, item_transform, item_modulate, multimesh->texture);
+                    canvas.clear_normal_map();
                 } break;
 
                 case Command::TYPE_CIRCLE: {
@@ -959,7 +997,6 @@ void RasterizerCanvasXbox360::canvas_render_items(Item *item, int p_z, const Col
 
                 case Command::TYPE_PRIMITIVE: {
                     Item::CommandPrimitive *primitive = static_cast<Item::CommandPrimitive *>(base);
-                    if (primitive->normal_map.is_valid()) log_canvas_unsupported_once(unsupported_canvas_normal_map_logged, "2D canvas normal maps");
                     const int point_count = primitive->points.size();
                     if (point_count == 1) {
                         const Xbox360Point point = transform_point(item_transform, primitive->points[0]);
@@ -986,6 +1023,7 @@ void RasterizerCanvasXbox360::canvas_render_items(Item *item, int p_z, const Col
                     Xbox360TextureSamplingView<TextureCacheEntry> texture_sampling;
                     const bool textured = texture && primitive->uvs.size() >= point_count;
                     if (textured) texture_sampling.reset(*texture);
+                    apply_canvas_normal_map(primitive->normal_map, textured);
                     const Xbox360Point first = transform_point(item_transform, primitive->points[0]);
                     for (int i = 1; i + 1 < point_count; ++i) {
                         const Xbox360Point b = transform_point(item_transform, primitive->points[i]);
@@ -1005,16 +1043,17 @@ void RasterizerCanvasXbox360::canvas_render_items(Item *item, int p_z, const Col
                             canvas.fill_colored_triangle(first, b, c, color_a, color_b, color_c);
                         }
                     }
+                    canvas.clear_normal_map();
                 } break;
 
                 case Command::TYPE_POLYGON: {
                     Item::CommandPolygon *polygon = static_cast<Item::CommandPolygon *>(base);
-                    if (polygon->normal_map.is_valid()) log_canvas_unsupported_once(unsupported_canvas_normal_map_logged, "2D canvas normal maps");
                     if (polygon->points.size() < 3) break;
                     TextureCacheEntry *texture = polygon->texture.is_valid() ? get_texture_cache(polygon->texture) : NULL;
                     Xbox360TextureSamplingView<TextureCacheEntry> texture_sampling;
                     const bool textured = texture && polygon->uvs.size() >= polygon->points.size();
                     if (textured) texture_sampling.reset(*texture);
+                    apply_canvas_normal_map(polygon->normal_map, textured);
 
                     const bool skinning_requested = polygon->bones.size() > 0 ||
                             polygon->weights.size() > 0;
@@ -1115,6 +1154,7 @@ void RasterizerCanvasXbox360::canvas_render_items(Item *item, int p_z, const Col
                                     !polygon->antialiasing_use_indices);
                         }
                     }
+                    canvas.clear_normal_map();
                 } break;
 
                 case Command::TYPE_TRANSFORM: {
@@ -1133,9 +1173,7 @@ void RasterizerCanvasXbox360::canvas_render_items(Item *item, int p_z, const Col
                 case Command::TYPE_PARTICLES: {
                     Item::CommandParticles *particles_cmd =
                             static_cast<Item::CommandParticles *>(base);
-                    if (particles_cmd->normal_map.is_valid())
-                        log_canvas_unsupported_once(unsupported_canvas_normal_map_logged,
-                                "2D canvas normal maps");
+                    apply_canvas_normal_map(particles_cmd->normal_map, true);
                     if (storage && storage->owns_particles(particles_cmd->particles)) {
                         storage->particles_update(particles_cmd->particles, frame_delta);
                         const int active_count =
@@ -1200,6 +1238,7 @@ void RasterizerCanvasXbox360::canvas_render_items(Item *item, int p_z, const Col
                             }
                         }
                     }
+                    canvas.clear_normal_map();
                 } break;
 
                 default: {
@@ -1362,12 +1401,13 @@ static Color xbox360_shade_vertex(const Color &base, const Vector3 &normal,
     illumination_b = CLAMP(illumination_b, 0.0f, 4.0f);
     const float reflection_strength = CLAMP(1.0f - material_roughness, 0.0f, 1.0f) *
             CLAMP(material_specular, 0.0f, 1.0f);
-    Color shaded(base.r * illumination_r + specular_r +
-            reflection_color.r * reflection_strength,
-            base.g * illumination_g + specular_g +
-            reflection_color.g * reflection_strength,
-            base.b * illumination_b + specular_b +
-            reflection_color.b * reflection_strength, base.a);
+    Color shaded(
+            xbox360_linear_light_shade_channel(base.r, illumination_r, specular_r,
+                    reflection_color.r * reflection_strength),
+            xbox360_linear_light_shade_channel(base.g, illumination_g, specular_g,
+                    reflection_color.g * reflection_strength),
+            xbox360_linear_light_shade_channel(base.b, illumination_b, specular_b,
+                    reflection_color.b * reflection_strength), base.a);
     if (emission_enabled) {
         const uint32_t emitted = xbox360_apply_emission(color_to_argb(shaded),
                 color_to_argb(emission), emission_energy, emission_operator, true);
@@ -4977,6 +5017,16 @@ void RasterizerSceneXbox360::render_scene(const Transform &p_cam_transform,
     }
     transparent_triangles.clear();
 
+    /* Linear-light boundary for post-process: the CPU scene buffer is RGBA8
+     * sRGB, not an HDR float target. Tonemap and color adjustment already
+     * decode sRGB to linear, transform, then encode back. Fog transmission now
+     * decodes both colours before its max/mix via
+     * xbox360_fog_color_transmit_linear. SSR, SSAO, DOF, glow and FXAA stay in
+     * display space because they read/write the 8-bit sRGB buffer through
+     * ARGB8 helpers, have no HDR range to preserve, and glow/SSAO/DOF are
+     * documented screen-space approximations; converting them would add
+     * per-pixel powf costs without an HDR source. */
+
     /* CPU screen-space reflection: reconstruct view-space position and a
      * depth-gradient normal, reflect the view ray, then march it through the
      * projection and accept a depth-buffer hit. The source colour is copied so
@@ -5250,7 +5300,7 @@ void RasterizerSceneXbox360::render_scene(const Transform &p_cam_transform,
                 const float fog_z = xbox360_fog_depth_z(depth_value,
                         environment->fog_depth_begin, environment->fog_depth_end);
                 float transmitted[3];
-                xbox360_fog_color_transmit(color, fog_color, fog_z,
+                xbox360_fog_color_transmit_linear(color, fog_color, fog_z,
                         environment->fog_transmit_curve, transmitted);
                 fog_color[0] = transmitted[0];
                 fog_color[1] = transmitted[1];

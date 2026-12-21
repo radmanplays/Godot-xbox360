@@ -630,7 +630,8 @@ static inline float xbox360_fog_depth_z(float depth, float begin, float end) {
 
 /* Transparent fog transmission changes the fog colour toward the scene colour
  * when transmission is low: mix(max(total_light, fog_color), fog_color,
- * pow(fog_z, curve)). The CPU path applies this in display colour space. */
+ * pow(fog_z, curve)). This is the legacy display-space form; the renderer
+ * uses xbox360_fog_color_transmit_linear below. */
 static inline void xbox360_fog_color_transmit(const float color[3],
         const float fog_color[3], float fog_z, float transmit_curve, float out[3]) {
     fog_z = xbox360_clampf(fog_z, 0.0f, 1.0f);
@@ -641,6 +642,24 @@ static inline void xbox360_fog_color_transmit(const float color[3],
     for (int i = 0; i < 3; ++i) {
         const float base = color[i] > fog_color[i] ? color[i] : fog_color[i];
         out[i] = base + (fog_color[i] - base) * transmit;
+    }
+}
+
+/* Linear-light transparent fog transmission. Scene and fog colours are sRGB
+ * inputs; max/mix runs on decoded linear channels and the result is encoded
+ * back to sRGB. */
+static inline void xbox360_fog_color_transmit_linear(const float color[3],
+        const float fog_color[3], float fog_z, float transmit_curve, float out[3]) {
+    fog_z = xbox360_clampf(fog_z, 0.0f, 1.0f);
+    float transmit = 1.0f;
+    if (fog_z > 0.0f) transmit = powf(fog_z, transmit_curve > 0.0f ? transmit_curve : 1.0f);
+    else transmit = transmit_curve > 0.0f ? 0.0f : 1.0f;
+    transmit = xbox360_clampf(transmit, 0.0f, 1.0f);
+    for (int i = 0; i < 3; ++i) {
+        const float scene_linear = xbox360_srgb_to_linear_channel(color[i]);
+        const float fog_linear = xbox360_srgb_to_linear_channel(fog_color[i]);
+        const float base = scene_linear > fog_linear ? scene_linear : fog_linear;
+        out[i] = xbox360_linear_to_srgb_channel(base + (fog_linear - base) * transmit);
     }
 }
 
@@ -704,7 +723,8 @@ enum Xbox360CanvasLightMode {
 
 /* One canvas light pass. The affine coefficients map a screen pixel to light
  * texture UV; color[3] holds light colour alpha times energy, matching the
- * GLES3 shader where alpha carries energy. */
+ * GLES3 shader where alpha carries energy. center_x/center_y/height give the
+ * light position in screen pixels and its height for 2D normal-map lighting. */
 struct Xbox360CanvasLightContext {
     const uint8_t *rgba;
     int width;
@@ -714,12 +734,34 @@ struct Xbox360CanvasLightContext {
     float vx, vy, v0;
     float color[4];
     int mode;
+    float center_x, center_y, light_height;
     Xbox360CanvasLightContext() : rgba(0), width(0), height(0), filter(false),
-            ux(0), uy(0), u0(0), vx(0), vy(0), v0(0), mode(XBOX360_CANVAS_LIGHT_ADD) {
+            ux(0), uy(0), u0(0), vx(0), vy(0), v0(0), mode(XBOX360_CANVAS_LIGHT_ADD),
+            center_x(0), center_y(0), light_height(0) {
         color[0] = color[1] = color[2] = 1.0f;
         color[3] = 1.0f;
     }
 };
+
+/* Invert the light texture affine to find the screen position of a light UV.
+ * The renderer uses UV (0.5, 0.5) as the light center for 2D normal-map
+ * direction. Returns false for a degenerate or non-finite transform. */
+static inline bool xbox360_canvas_light_inverse_point(float ux, float uy, float u0,
+        float vx, float vy, float v0, float u, float v, float *out_x, float *out_y) {
+    if (!out_x || !out_y) return false;
+    if (ux != ux || uy != uy || u0 != u0 || vx != vx || vy != vy || v0 != v0 ||
+            u != u || v != v) return false;
+    const float det = ux * vy - uy * vx;
+    if (!(fabsf(det) > 1.0e-12f)) return false;
+    const float du = u - u0;
+    const float dv = v - v0;
+    const float x = (du * vy - uy * dv) / det;
+    const float y = (ux * dv - du * vx) / det;
+    if (x != x || y != y) return false;
+    *out_x = x;
+    *out_y = y;
+    return true;
+}
 
 /* Composite one GLES3 light-pass sample over the destination framebuffer.
  * base is the item's lit-pass source colour (without the canvas modulate).
@@ -893,10 +935,9 @@ static inline void xbox360_adjust_color(const float color[3], float brightness,
 
 /* Decode a 2D canvas normal-map sample and return its lighting factor for a
  * supplied light direction. The sample is in [0,1] RGB, the normal scale is
- * clamped to [0,1], and the result is clamped to [0,1]. This is a CPU helper
- * only; 2D canvas items still report normal maps as unsupported because the
- * per-pixel base UV and item-to-light direction are not threaded through the
- * canvas put_pixel path. */
+ * clamped to [0,1], and the result is clamped to [0,1]. The CPU canvas light
+ * pass samples a CanvasItem command's normal map at the base texture UV and
+ * uses this factor to scale the light contribution of that pixel. */
 static inline float xbox360_canvas_normal_light_factor(const float normal_sample[3],
         float light_dir_x, float light_dir_y, float light_dir_z, float normal_scale) {
     if (!normal_sample) return 1.0f;
@@ -1598,8 +1639,8 @@ static inline int xbox360_select_lod_level(float distance, int lod_count,
 }
 
 /* Scale one sRGB colour channel in linear light and return an sRGB channel.
- * This is a helper for evaluating a linear-light shading path; the 3D renderer
- * still performs most lighting in display colour space. */
+ * This is a helper for evaluating a linear-light shading path; specular is
+ * combined through xbox360_linear_light_shade_channel below. */
 static inline float xbox360_linear_light_scale_channel(float srgb_color, float multiplier) {
     if (srgb_color != srgb_color || multiplier != multiplier) return srgb_color;
     if (srgb_color < 0.0f) srgb_color = 0.0f;
@@ -1609,6 +1650,27 @@ static inline float xbox360_linear_light_scale_channel(float srgb_color, float m
     if (linear < 0.0f) linear = 0.0f;
     if (linear > 1.0f) linear = 1.0f;
     return xbox360_linear_to_srgb_channel(linear);
+}
+
+/* Combine one colour channel of diffuse, specular and reflection in linear
+ * light. base_srgb and specular_srgb are display-space inputs; reflection_linear
+ * is already linear (sky/probe reflection colour). The result is sRGB. The
+ * per-light specular sum is still accumulated in display space before this
+ * decode; only the final combine is linear. */
+static inline float xbox360_linear_light_shade_channel(float base_srgb,
+        float diffuse_multiplier, float specular_srgb, float reflection_linear) {
+    if (base_srgb != base_srgb || diffuse_multiplier != diffuse_multiplier ||
+            specular_srgb != specular_srgb || reflection_linear != reflection_linear) {
+        return base_srgb;
+    }
+    if (diffuse_multiplier < 0.0f) diffuse_multiplier = 0.0f;
+    if (reflection_linear < 0.0f) reflection_linear = 0.0f;
+    const float base_linear = xbox360_srgb_to_linear_channel(base_srgb);
+    const float specular_linear = xbox360_srgb_to_linear_channel(specular_srgb);
+    float total = base_linear * diffuse_multiplier + specular_linear + reflection_linear;
+    if (total < 0.0f) total = 0.0f;
+    if (total > 1.0f) total = 1.0f;
+    return xbox360_linear_to_srgb_channel(total);
 }
 
 /* Transparent-triangle sort key. Using the farthest vertex depth is more

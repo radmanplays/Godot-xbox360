@@ -154,6 +154,24 @@ int main() {
     assert(fabsf(transmitted_fog[1] - 0.3f) < 1.0e-6f);
     xbox360_fog_color_transmit(bright_scene, fog_color, 1.0f, 1.0f, transmitted_fog);
     assert(fabsf(transmitted_fog[0] - 0.2f) < 1.0e-6f);
+    /* Linear-light fog transmission decodes both colours before max/mix and
+     * encodes the result back to sRGB. At fog_z 0.5, red mixes in linear
+     * light to about sRGB 0.60 instead of the display-space 0.50. */
+    float linear_transmitted[3];
+    xbox360_fog_color_transmit_linear(bright_scene, fog_color, 0.5f, 1.0f,
+            linear_transmitted);
+    assert(fabsf(linear_transmitted[0] - 0.5999f) < 0.005f);
+    assert(fabsf(linear_transmitted[1] - 0.3f) < 1.0e-4f);
+    assert(fabsf(linear_transmitted[2] - 0.4f) < 1.0e-4f);
+    xbox360_fog_color_transmit_linear(bright_scene, fog_color, 1.0f, 1.0f,
+            linear_transmitted);
+    assert(fabsf(linear_transmitted[0] - 0.2f) < 1.0e-4f);
+    assert(fabsf(linear_transmitted[1] - 0.3f) < 1.0e-4f);
+    assert(fabsf(linear_transmitted[2] - 0.4f) < 1.0e-4f);
+    /* fog_z 0 selects the brighter linear scene channel (0.8), not fog. */
+    xbox360_fog_color_transmit_linear(bright_scene, fog_color, 0.0f, 1.0f,
+            linear_transmitted);
+    assert(fabsf(linear_transmitted[0] - 0.8f) < 1.0e-4f);
 
     /* 2D skeleton skinning applies S * sum(weight * bone) * S^-1. */
     const float skin_point[2] = {2.0f, 3.0f};
@@ -824,6 +842,84 @@ int main() {
     assert(xbox360_2d_normal_map_light_factor(neutral_normal, 0.0f, 0.0f, 1.0f, 1.0f) > 0.99f);
     assert(xbox360_canvas_normal_map_light_factor(neutral_normal, 0.0f, 0.0f, 1.0f, 1.0f) > 0.99f);
 
+    /* 2D canvas light-pass normal maps. The light affine maps an 8x8 canvas
+     * to light UV; its center is at screen pixel (4,4) with height 1. */
+    {
+        float inverse_x = 0.0f;
+        float inverse_y = 0.0f;
+        assert(xbox360_canvas_light_inverse_point(0.125f, 0.0f, 0.0f, 0.0f, 0.125f, 0.0f,
+                0.5f, 0.5f, &inverse_x, &inverse_y));
+        assert(fabsf(inverse_x - 4.0f) < 1.0e-5f);
+        assert(fabsf(inverse_y - 4.0f) < 1.0e-5f);
+        assert(!xbox360_canvas_light_inverse_point(0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                0.5f, 0.5f, &inverse_x, &inverse_y));
+
+        const uint8_t white_pixel[4] = { 255, 255, 255, 255 };
+        const uint8_t light_right_normal[16] = {
+            255, 128, 128, 255, 255, 128, 128, 255,
+            255, 128, 128, 255, 255, 128, 128, 255 };
+        const uint8_t light_left_normal[16] = {
+            0, 128, 128, 255, 0, 128, 128, 255,
+            0, 128, 128, 255, 0, 128, 128, 255 };
+        const Xbox360Point uv0(0.0f, 0.0f), uv1(1.0f, 0.0f);
+        const Xbox360Point uv2(1.0f, 1.0f), uv3(0.0f, 1.0f);
+        const Xbox360Point p0(0.0f, 0.0f), p1(8.0f, 0.0f);
+        const Xbox360Point p2(8.0f, 8.0f), p3(0.0f, 8.0f);
+
+        Xbox360CanvasLightContext light;
+        light.rgba = white_pixel;
+        light.width = 1;
+        light.height = 1;
+        light.filter = false;
+        light.ux = 0.125f;
+        light.uy = 0.0f;
+        light.u0 = 0.0f;
+        light.vx = 0.0f;
+        light.vy = 0.125f;
+        light.v0 = 0.0f;
+        light.mode = XBOX360_CANVAS_LIGHT_ADD;
+        light.center_x = 4.0f;
+        light.center_y = 4.0f;
+        light.light_height = 1.0f;
+
+        uint32_t pixels[64];
+        Xbox360SoftwareCanvas normal_canvas;
+        normal_canvas.configure(pixels, 8, 8);
+        normal_canvas.clear(0xFF000000u);
+        normal_canvas.begin_light_pass(&light);
+        normal_canvas.set_normal_map(light_right_normal, 2, 2, false, 1.0f);
+        normal_canvas.fill_textured_triangle(p0, p1, p2, uv0, uv1, uv2,
+                white_pixel, 1, 1, 0xFFFFFFFFu);
+        normal_canvas.fill_textured_triangle(p0, p2, p3, uv0, uv2, uv3,
+                white_pixel, 1, 1, 0xFFFFFFFFu);
+        const uint32_t right_lit_pixel = pixels[4 * 8 + 2];
+
+        normal_canvas.clear(0xFF000000u);
+        normal_canvas.set_normal_map(light_left_normal, 2, 2, false, 1.0f);
+        normal_canvas.fill_textured_triangle(p0, p1, p2, uv0, uv1, uv2,
+                white_pixel, 1, 1, 0xFFFFFFFFu);
+        normal_canvas.fill_textured_triangle(p0, p2, p3, uv0, uv2, uv3,
+                white_pixel, 1, 1, 0xFFFFFFFFu);
+        const uint32_t left_lit_pixel = pixels[4 * 8 + 2];
+
+        normal_canvas.clear(0xFF000000u);
+        normal_canvas.clear_normal_map();
+        normal_canvas.fill_textured_triangle(p0, p1, p2, uv0, uv1, uv2,
+                white_pixel, 1, 1, 0xFFFFFFFFu);
+        normal_canvas.fill_textured_triangle(p0, p2, p3, uv0, uv2, uv3,
+                white_pixel, 1, 1, 0xFFFFFFFFu);
+        normal_canvas.end_light_pass();
+        const uint32_t neutral_lit_pixel = pixels[4 * 8 + 2];
+
+        /* The right normal faces the left-side pixel's light direction. The
+         * left normal faces away. Without a normal map the light contributes
+         * at full strength, so the factor scales the additive light output. */
+        assert(neutral_lit_pixel > right_lit_pixel);
+        assert(right_lit_pixel > left_lit_pixel);
+        assert(right_lit_pixel > 0xFF202020u);
+        assert(left_lit_pixel == 0xFF000000u);
+    }
+
     /* Transparent ordering uses the farthest vertex depth. */
     assert(fabsf(xbox360_transparent_triangle_depth_key(1.0f, 2.0f, 3.0f) - 3.0f) < 1.0e-6f);
     assert(fabsf(xbox360_transparent_triangle_depth_key(5.0f, 5.0f, 5.0f) - 5.0f) < 1.0e-6f);
@@ -891,6 +987,20 @@ int main() {
             xbox360_linear_to_srgb_channel(0.5f)) < 1.0e-6f);
     assert(fabsf(xbox360_linear_light_scale_channel(0.0f, 2.0f) - 0.0f) < 1.0e-6f);
     assert(fabsf(xbox360_linear_light_scale_channel(0.5f, 0.0f) - 0.0f) < 1.0e-6f);
+    /* Linear-light combine: diffuse, specular and reflection add in linear
+     * space, then encode once. Display-space addition would give 1.0 for the
+     * 0.5 diffuse plus 0.5 specular case. */
+    assert(fabsf(xbox360_linear_light_shade_channel(0.5f, 1.0f, 0.0f, 0.0f) - 0.5f) < 0.005f);
+    const float diffuse_specular = xbox360_linear_light_shade_channel(0.5f, 1.0f, 0.5f, 0.0f);
+    assert(fabsf(diffuse_specular - 0.6866f) < 0.005f);
+    assert(diffuse_specular < 0.85f);
+    assert(fabsf(xbox360_linear_light_shade_channel(0.0f, 1.0f, 0.0f, 0.5f) -
+            xbox360_linear_to_srgb_channel(0.5f)) < 1.0e-6f);
+    assert(fabsf(xbox360_linear_light_shade_channel(0.5f, 2.0f, 0.0f, 0.0f) - 0.6866f) < 0.005f);
+    assert(xbox360_linear_light_shade_channel(0.5f, 0.0f, 0.0f, 0.0f) == 0.0f);
+    assert(xbox360_linear_light_shade_channel(0.5f, 1.0f, 0.0f, -1.0f) >= 0.0f);
+    const float nan_value = 0.0f / 0.0f;
+    assert(xbox360_linear_light_shade_channel(0.25f, nan_value, 0.0f, 0.0f) == 0.25f);
     /* Renderer selection keeps CPU unless GPU is correct and faster. */
     {
         assert(xbox360_select_renderer_backend(0, 1, 1, 10.0f, 5.0f, 1.1f, 5.0f, 0) == XBOX360_RENDERER_CPU);
