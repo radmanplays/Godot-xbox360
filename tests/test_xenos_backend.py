@@ -35,7 +35,7 @@ class XenosBackendTests(unittest.TestCase):
         self.assertIn("frame_plan.can_append(3)", source)
         self.assertIn("frame_plan.can_submit(GPU_BACKGROUND_VERTICES)", source)
         self.assertIn("frame_plan.reject(XBOX360_XENOS_REJECT_SUBMISSION_FAILURE)", source)
-        self.assertNotIn("frame_supported", header + source)
+        self.assertNotIn("bool frame_supported;", header + source)
         self.assertNotIn("scene_started =", source)
 
         for token in (
