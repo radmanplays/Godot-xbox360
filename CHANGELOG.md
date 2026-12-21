@@ -1,6 +1,7 @@
 # Changelog
 
 ## 0.7.0-experimental — 20 December 2026
+- Added an experimental in-engine Xenos triangle-raster path using the pinned xSDK shader, vertex-buffer, depth, draw, resolve and fence APIs. The current subset accepts opaque, untextured 3D triangles prepared on the CPU; unsupported features retain software presentation. The CPU reference rasterizer still runs, so no speedup is claimed; target build/runtime correctness and performance remain unverified.
 - Added ETC2 RGB8/RGB8A1/RGBA8 and EAC R11/RG11 decoders with renderer cache wiring, host tests and status-doc updates. Signed EAC and BPTC remain open; target rendering is unverified.
 - Wired BC1-BC5 and ETC1 decoders into the 2D, 3D and particle texture caches before `Image::decompress()`, and added an ETC1 block/image decoder with host tests. ETC2, BPTC and platform formats remain open; target rendering is unverified.
 - Added S3TC/RGTC block decoders for BC2 (DXT3), BC3 (DXT5), BC4 and BC5, plus image-level decoders for partial blocks, alongside the existing BC1 decoder. Host tests cover colour, alpha and partial-image decoding. Texture caches still use `Image::decompress()` first; ETC/ETC2, BPTC and platform formats remain open; target rendering is unverified.
