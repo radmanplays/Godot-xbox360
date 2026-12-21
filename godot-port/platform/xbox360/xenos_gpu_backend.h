@@ -5,6 +5,7 @@
 
 #include "software_3d.h"
 #include "xenos_frame_plan.h"
+#include "xenos_fence_guard.h"
 #include "xsdk/gpu.h"
 #include "xsdk/shader.h"
 
@@ -40,8 +41,7 @@ private:
     bool vertex_shader_loaded;
     bool pixel_shader_loaded;
     Xbox360XenosFramePlan frame_plan;
-    bool pending_gpu_work;
-    uint32_t pending_fence;
+    Xbox360XenosFenceGuard fence_guard;
 
     XsdkDepthStencilState background_depth_state;
     XsdkDepthStencilState scene_depth_state;
