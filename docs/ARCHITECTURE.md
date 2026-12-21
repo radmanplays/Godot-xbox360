@@ -19,11 +19,17 @@ Godot project scripts / scenes / resources
         |                       |
  CanvasItem subset       Scene / mesh subset
         |                       |
-       CPU ARGB framebuffer + z-buffer
-                       |
-      xsdk texture upload / present
-                      |
-                 xsdk_present
+ software CPU canvas    CPU transforms / clipping / lighting
+        |                       |
+        |               +-------+-------------------+
+        |               |                           |
+        |        CPU reference raster       eligible opaque triangles
+        |               |                           |
+        |        CPU ARGB framebuffer         xSDK Xenos draw/depth
+        |               |                           |
+        +-- software texture upload          eDRAM resolve
+                         \                         /
+                          +------ xsdk_present ----+
                       |
                 Xbox 360 display
                       |
