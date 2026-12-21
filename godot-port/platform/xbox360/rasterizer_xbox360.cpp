@@ -1,10 +1,9 @@
 /**************************************************************************/
 /*  rasterizer_xbox360.cpp                                                */
 /**************************************************************************/
-/* Restricted Godot 3.5 software renderer for xsdk/Xbox 360.               */
-/* CPU 2D CanvasItem subset plus basic CPU 3D mesh rasterization.          */
-/* It is a CPU renderer; it does not use or pretend to implement Xenos    */
-/* shader/GPU acceleration.                                               */
+/* Restricted Godot 3.5 renderer for xsdk/Xbox 360.                     */
+/* CPU CanvasItem and CPU-prepared 3D geometry, with an experimental       */
+/* Xenos opaque-triangle raster path and software fallback.                */
 /**************************************************************************/
 
 #include "rasterizer_xbox360.h"
