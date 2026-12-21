@@ -63,25 +63,24 @@ vertex/texture uploads, synchronization, tiling and resolve costs.
 
 ## Staging plan
 
-1. **Probe**: the bootstrap source now compiles a minimal xsdk GPU draw path
-   using the pinned xsdk triangle shader containers. Host source tests assert the
-   shader load, vertex-layout patch, draw, resolve and fence calls. A
-   `powerpc-xsdk-elf` build and compatible-target run are still required to
-   verify ABI assumptions and actual hardware output.
-2. **Safe frame preflight and command recording**: determine support for the
-   entire frame before submission, record a bounded command list, and only then
-   skip duplicate CPU rasterization. Preserve deterministic software fallback.
-3. **Basic mesh expansion**: add indexed vertex/index buffers, GPU texture
-   sampling and material state, then depth-sorted transparent passes with
-   correct blending and lifetime tracking.
-4. **CanvasItem**: submit solid/textured quads and triangles with the existing
-   blend equations, using the same geometry preparation as `software_canvas.h`.
-5. **Environment and targets**: add fog, sky/background, tonemap/color-adjust
-   and render-target composition passes using CPU helper formulas as reference.
-6. **Target parity and profiling**: compare deterministic reference scenes
-   against CPU digests, test console teardown/resource pressure, and record CPU
-   time, GPU time, frame latency and memory traffic. Do not claim parity or a
-   performance win until target comparisons and measurements pass.
+The itemized implementation plan, dependency order and acceptance criteria now live in
+[\`XENOS_GPU_RENDERER_ROADMAP.md\`](XENOS_GPU_RENDERER_ROADMAP.md). In summary:
+
+1. Harden the bounded frame-recording contract and verify GPU/CPU fallback decisions.
+2. Add whole-frame preflight and complete deferred CPU fallback before skipping CPU raster work.
+3. Move mesh geometry into revisioned GPU vertex/index resources.
+4. Add GPU texture uploads, samplers and a narrow material shader subset.
+5. Add ordered CanvasItem draws and then GPU Viewport/eDRAM target composition.
+6. Expand lighting, skinning, particles and shader support one verified feature at a time.
+7. Prove image parity, lifetime safety and end-to-end performance on physical hardware.
+
+Milestone 0 now has a host-testable \`Xbox360XenosFramePlan\` that tracks device readiness,
+scene ordering, sticky rejection reasons, vertex capacity and triangle-list completeness.
+The Xenos backend preflights capacity for the background quad and each triangle before
+recording. This prevents a malformed or over-capacity partial list from being submitted.
+It does **not** yet perform whole-frame preflight: the CPU renderer still rasterizes eligible
+triangles, and a later CanvasItem or other unsupported operation can still force CPU
+presentation. Do not remove that CPU work until Milestone 1 is complete.
 
 ## Verification gates
 
