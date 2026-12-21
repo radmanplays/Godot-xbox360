@@ -1,10 +1,11 @@
 # Xenos GPU renderer roadmap
 
-**Status:** active implementation plan
-**Backend choice:** direct xsdk Xenos command API; Vulkan4xenon is not a dependency
+**Status:** legacy direct-Xenos bring-up plan; retained as a reference and test target
+**Strategic renderer direction:** prototype Vulkan4xenon behind the API-neutral backend described in [GPU_RENDERER_BACKEND_DECISION.md](GPU_RENDERER_BACKEND_DECISION.md)
+**Role of this code:** keep the existing direct-xsdk triangle path for hardware bring-up and diagnostics; do not extend it as the primary renderer until the Vulkan4xenon feasibility gates have been evaluated
 **Compatibility policy:** retain the CPU renderer as the reference and fallback until a complete frame can be accepted by the GPU backend.
 
-This roadmap supersedes the renderer portion of the general implementation checklist. It is intentionally incremental: every milestone has a concrete code deliverable, host tests, a pinned PowerPC build gate and, where visual behavior is involved, a physical-console verification gate.
+This document records the staged work for the existing direct-Xenos path. It does not supersede the strategic backend decision in [GPU_RENDERER_BACKEND_DECISION.md](GPU_RENDERER_BACKEND_DECISION.md). It is intentionally incremental: every milestone has a concrete code deliverable, host tests, a pinned PowerPC build gate and, where visual behavior is involved, a physical-console verification gate.
 
 ## Current baseline
 
