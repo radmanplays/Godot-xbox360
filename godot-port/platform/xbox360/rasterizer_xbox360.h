@@ -704,7 +704,10 @@ private:
             int forced_surface = -1, int material_pass = 0,
             bool material_overlay_pass = false, const RID *material_history = NULL,
             RID p_sky = RID(), const Basis &p_sky_orientation = Basis(),
-            float p_ambient_sky_contribution = 0.0f);
+            float p_ambient_sky_contribution = 0.0f,
+            float p_background_energy = 1.0f, float p_ambient_energy = 1.0f,
+            float p_sky_average_r = 0.0f, float p_sky_average_g = 0.0f,
+            float p_sky_average_b = 0.0f, bool p_has_sky_average = false);
 
 public:
     void configure(uint32_t *p_pixels, float *p_depth, int p_width, int p_height);
