@@ -47,7 +47,7 @@ private:
     XsdkRasterState raster_state;
     XsdkBlendState blend_state;
 
-    bool append_vertex(float x, float y, float z, uint32_t argb);
+    bool append_vertex(float x, float y, float z, float w, uint32_t argb);
     bool append_background(uint32_t argb);
     bool append_screen_vertex(const Xbox360Software3DVertex &vertex,
             bool p_perspective, float p_near, float p_far);
