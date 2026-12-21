@@ -47,8 +47,6 @@ Xbox360XenosGpuBackend::Xbox360XenosGpuBackend() {
     initialized = false;
     vertex_shader_loaded = false;
     pixel_shader_loaded = false;
-    pending_gpu_work = false;
-    pending_fence = 0;
 }
 
 bool Xbox360XenosGpuBackend::initialize(uint32_t p_width, uint32_t p_height) {
@@ -160,7 +158,7 @@ void Xbox360XenosGpuBackend::mark_unsupported() {
 
 bool Xbox360XenosGpuBackend::append_vertex(
         float p_x, float p_y, float p_z, float p_w, uint32_t p_argb) {
-    if (!vertex_buffer || !frame_plan.can_append(1)) {
+    if (!vertex_buffer || fence_guard.blocks_gpu_buffer_writes() || !frame_plan.can_append(1)) {
         frame_plan.reject(XBOX360_XENOS_REJECT_VERTEX_CAPACITY);
         return false;
     }
@@ -274,13 +272,13 @@ bool Xbox360XenosGpuBackend::present(uint32_t p_front_buffer_address) {
     /* A previous resolve may have timed out without stopping the GPU. Do not
      * let the CPU fallback write a possibly shared present surface until its
      * exact submission fence has completed. */
-    if (pending_gpu_work) {
-        const NTSTATUS pending_status = xsdk_gpu_wait(pending_fence, GPU_FRAME_WAIT_MS);
+    if (fence_guard.is_pending()) {
+        const NTSTATUS pending_status = xsdk_gpu_wait(fence_guard.fence(), GPU_FRAME_WAIT_MS);
         if (!NT_SUCCESS(pending_status)) {
-            return true;
+            /* The previous resolve may still own the present buffer. */
+            return fence_guard.blocks_cpu_fallback_upload();
         }
-        pending_gpu_work = false;
-        pending_fence = 0;
+        fence_guard.complete();
     }
     if (!initialized || !frame_plan.can_submit(GPU_BACKGROUND_VERTICES) || !vertex_buffer) {
         return false;
@@ -316,12 +314,16 @@ bool Xbox360XenosGpuBackend::present(uint32_t p_front_buffer_address) {
     }
 
     xsdk_gpu_resolve(p_front_buffer_address, width, height, clear_color);
-    pending_fence = xsdk_gpu_fence();
-    pending_gpu_work = true;
-    const NTSTATUS status = xsdk_gpu_wait(pending_fence, GPU_FRAME_WAIT_MS);
+    const uint32_t submitted_fence = xsdk_gpu_fence();
+    if (!fence_guard.begin(submitted_fence)) {
+        xsdk_log_write("godot xenos: could not track submitted frame fence %u", (unsigned)submitted_fence);
+        initialized = false;
+        frame_plan.reject(XBOX360_XENOS_REJECT_SUBMISSION_FAILURE);
+        return true;
+    }
+    const NTSTATUS status = xsdk_gpu_wait(fence_guard.fence(), GPU_FRAME_WAIT_MS);
     if (NT_SUCCESS(status)) {
-        pending_gpu_work = false;
-        pending_fence = 0;
+        fence_guard.complete();
     } else {
         xsdk_log_write("godot xenos: frame resolve fence failed: 0x%08X; disabling GPU draws",
                 (unsigned)status);
@@ -338,13 +340,15 @@ bool Xbox360XenosGpuBackend::present(uint32_t p_front_buffer_address) {
 
 void Xbox360XenosGpuBackend::finalize() {
     bool can_release_resources = true;
-    if (pending_gpu_work) {
+    if (fence_guard.is_pending()) {
         /* A frame wait may have timed out while resolve was still in flight.
          * Drain the command stream before releasing memory referenced by it. */
-        const NTSTATUS drain_status = xsdk_gpu_wait(pending_fence,
+        const NTSTATUS drain_status = xsdk_gpu_wait(fence_guard.fence(),
                 GPU_FRAME_WAIT_MS * 5u);
         can_release_resources = NT_SUCCESS(drain_status);
-        if (!can_release_resources) {
+        if (can_release_resources) {
+            fence_guard.complete();
+        } else {
             xsdk_log_write("godot xenos: final GPU drain failed: 0x%08X; leaving allocations for device close",
                     (unsigned)drain_status);
         }
@@ -360,8 +364,7 @@ void Xbox360XenosGpuBackend::finalize() {
     vertex_buffer = NULL;
     pixel_shader_loaded = false;
     vertex_shader_loaded = false;
-    pending_gpu_work = false;
-    pending_fence = 0;
+    fence_guard.reset_after_device_close();
     initialized = false;
     frame_plan.begin_frame(false, 0);
     width = 0;
