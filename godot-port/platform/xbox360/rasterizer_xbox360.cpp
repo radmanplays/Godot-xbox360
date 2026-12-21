@@ -4833,7 +4833,6 @@ void RasterizerSceneXbox360::render_scene(const Transform &p_cam_transform,
      * rings approximate Godot's two SSAO radii; this is an 8-sample CPU
      * approximation, not the GLES3 multi-pass blur. */
     if (environment && environment->ssao_enabled && depth_buffer) {
-        const size_t pixel_count = (size_t)width * (size_t)height;
         const int step = environment->ssao_quality <= 0 ? 2 :
                 (environment->ssao_quality == 1 ? 3 : 4);
         static const int sample_offsets[8][2] = {
