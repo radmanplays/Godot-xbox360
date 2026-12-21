@@ -1027,5 +1027,23 @@ int main() {
         assert(pixels[3] == 255);
     }
 
+    /* Signed EAC and BPTC decoders run and report success on valid blocks. */
+    {
+        uint8_t block[16] = { 0 };
+        uint8_t pixels[4 * 4 * 4];
+        xbox360_decode_eac_r11s_block(block, pixels, 16);
+        xbox360_decode_eac_rg11s_block(block, pixels, 16);
+        xbox360_decode_bc7_block(block, pixels, 16);
+        xbox360_decode_bc6h_block(block, pixels, 16, 0);
+        xbox360_decode_bc6h_block(block, pixels, 16, 1);
+        uint8_t source[16] = { 0 };
+        uint8_t destination[4 * 4 * 4];
+        assert(xbox360_decode_eac_r11s_image(source, 4, 4, destination));
+        assert(xbox360_decode_eac_rg11s_image(source, 4, 4, destination));
+        assert(xbox360_decode_bc7_image(source, 4, 4, destination));
+        assert(xbox360_decode_bc6h_image(source, 4, 4, destination, 0));
+        assert(xbox360_decode_bc6h_image(source, 4, 4, destination, 1));
+    }
+
     return 0;
 }

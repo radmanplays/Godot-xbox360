@@ -1,5 +1,7 @@
 # Changelog
 
+## 0.7.0-experimental — 21 December 2026
+- Added signed EAC R11S/RG11S and BPTC BC6H/BC7 decoders with renderer cache wiring, host tests and status-doc updates. Platform formats remain open; target rendering is unverified.
 ## 0.7.0-experimental — 20 December 2026
 - Added ETC2 RGB8/RGB8A1/RGBA8 and EAC R11/RG11 decoders with renderer cache wiring, host tests and status-doc updates. Signed EAC and BPTC remain open; target rendering is unverified.
 - Wired BC1-BC5 and ETC1 decoders into the 2D, 3D and particle texture caches before `Image::decompress()`, and added an ETC1 block/image decoder with host tests. ETC2, BPTC and platform formats remain open; target rendering is unverified.

@@ -5,6 +5,12 @@
 #include <stdint.h>
 #include <string.h>
 #include "texture_helpers.h"
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wunused-function"
+#define BCDEC_STATIC
+#define BCDEC_IMPLEMENTATION
+#include "bcdec.h"
+#pragma GCC diagnostic pop
 
 /* Host-testable CPU rendering helpers for features that extend the basic
  * software rasterizer. Values mirror Godot 3.5.3 enums (VisualServer,
@@ -2601,4 +2607,201 @@ static inline bool xbox360_decode_eac_rg11_image(const uint8_t *source, int widt
     return true;
 }
 
+
+/* EAC signed R11 (ETC2_R11S) block decoder. Base value is signed; the
+ * modifier/multiplier logic matches unsigned EAC, but the result is a
+ * signed 11-bit value remapped to 0..255 for RGBA8 storage. */
+static inline void xbox360_decode_eac_r11s_block(const uint8_t *block, uint8_t *rgba,
+        int stride_bytes) {
+    if (!block || !rgba || stride_bytes < 16) return;
+    unsigned long long bits = 0;
+    for (int i = 0; i < 8; ++i) bits = (bits << 8) | block[i];
+    static const signed char modifier_table[16][8] = {
+        { -3, -6,  -9, -15, 2, 5, 8, 14 }, { -3, -7, -10, -13, 2, 6, 9, 12 },
+        { -2, -5,  -8, -13, 1, 4, 7, 12 }, { -2, -4,  -6, -13, 1, 3, 5, 12 },
+        { -3, -6,  -8, -12, 2, 5, 7, 11 }, { -3, -7,  -9, -11, 2, 6, 8, 10 },
+        { -4, -7,  -8, -11, 3, 6, 7, 10 }, { -3, -5,  -8, -11, 2, 4, 7, 10 },
+        { -2, -6,  -8, -10, 1, 5, 7,  9 }, { -2, -5,  -8, -10, 1, 4, 7,  9 },
+        { -2, -4,  -8, -10, 1, 3, 7,  9 }, { -2, -5,  -7, -10, 1, 4, 6,  9 },
+        { -3, -4,  -7, -10, 2, 3, 6,  9 }, { -1, -2,  -3, -10, 0, 1, 2,  9 },
+        { -4, -6,  -8,  -9, 3, 5, 7,  8 }, { -3, -5,  -7,  -9, 2, 4, 6,  8 }
+    };
+    const int base = (signed char)((bits >> 56) & 0xFF);
+    const int mult = (int)((bits >> 52) & 0xF);
+    const int table_index = (int)((bits >> 48) & 0xF);
+    for (int i = 0; i < 4; ++i) {
+        for (int j = 0; j < 4; ++j) {
+            const int idx = (int)((bits >> ((15 - (j * 4 + i)) * 3)) & 0x7);
+            const int modifier = modifier_table[table_index][idx];
+            int k = (base * 8 + 4) + (modifier * (mult ? mult * 8 : 1));
+            if (k < -1023) k = -1023;
+            if (k > 1023) k = 1023;
+            const int value8 = (k >> 3) + 128;
+            int v = value8;
+            if (v < 0) v = 0;
+            if (v > 255) v = 255;
+            uint8_t *p = rgba + (size_t)i * (size_t)stride_bytes + (size_t)j * 4;
+            p[0] = (uint8_t)v; p[1] = 0; p[2] = 0; p[3] = 255;
+        }
+    }
+}
+
+static inline void xbox360_decode_eac_rg11s_block(const uint8_t *block, uint8_t *rgba,
+        int stride_bytes) {
+    if (!block || !rgba || stride_bytes < 16) return;
+    uint8_t rtmp[4 * 4 * 4];
+    uint8_t gtmp[4 * 4 * 4];
+    xbox360_decode_eac_r11s_block(block, rtmp, 16);
+    xbox360_decode_eac_r11s_block(block + 8, gtmp, 16);
+    for (int y = 0; y < 4; ++y) {
+        for (int x = 0; x < 4; ++x) {
+            uint8_t *p = rgba + (size_t)y * (size_t)stride_bytes + (size_t)x * 4;
+            p[0] = rtmp[((size_t)y * 4 + (size_t)x) * 4 + 0];
+            p[1] = gtmp[((size_t)y * 4 + (size_t)x) * 4 + 0];
+            p[2] = 0;
+            p[3] = 255;
+        }
+    }
+}
+
+static inline bool xbox360_decode_eac_r11s_image(const uint8_t *source, int width, int height,
+        uint8_t *destination) {
+    if (!source || !destination || width <= 0 || height <= 0) return false;
+    const int blocks_x = (width + 3) / 4;
+    const int blocks_y = (height + 3) / 4;
+    for (int by = 0; by < blocks_y; ++by) {
+        for (int bx = 0; bx < blocks_x; ++bx) {
+            uint8_t block_pixels[4 * 4 * 4];
+            xbox360_decode_eac_r11s_block(source + ((size_t)by * (size_t)blocks_x + (size_t)bx) * 8,
+                    block_pixels, 16);
+            for (int y = 0; y < 4; ++y) {
+                const int image_y = by * 4 + y;
+                if (image_y >= height) break;
+                for (int x = 0; x < 4; ++x) {
+                    const int image_x = bx * 4 + x;
+                    if (image_x >= width) break;
+                    for (int channel = 0; channel < 4; ++channel)
+                        destination[((size_t)image_y * (size_t)width + (size_t)image_x) * 4 + channel] =
+                                block_pixels[((size_t)y * 4 + (size_t)x) * 4 + channel];
+                }
+            }
+        }
+    }
+    return true;
+}
+
+static inline bool xbox360_decode_eac_rg11s_image(const uint8_t *source, int width, int height,
+        uint8_t *destination) {
+    if (!source || !destination || width <= 0 || height <= 0) return false;
+    const int blocks_x = (width + 3) / 4;
+    const int blocks_y = (height + 3) / 4;
+    for (int by = 0; by < blocks_y; ++by) {
+        for (int bx = 0; bx < blocks_x; ++bx) {
+            uint8_t block_pixels[4 * 4 * 4];
+            xbox360_decode_eac_rg11s_block(source + ((size_t)by * (size_t)blocks_x + (size_t)bx) * 16,
+                    block_pixels, 16);
+            for (int y = 0; y < 4; ++y) {
+                const int image_y = by * 4 + y;
+                if (image_y >= height) break;
+                for (int x = 0; x < 4; ++x) {
+                    const int image_x = bx * 4 + x;
+                    if (image_x >= width) break;
+                    for (int channel = 0; channel < 4; ++channel)
+                        destination[((size_t)image_y * (size_t)width + (size_t)image_x) * 4 + channel] =
+                                block_pixels[((size_t)y * 4 + (size_t)x) * 4 + channel];
+                }
+            }
+        }
+    }
+    return true;
+}
+
+/* BC7 (BPTC_RGBA) block/image decoders via the vendored bcdec header. */
+static inline void xbox360_decode_bc7_block(const uint8_t *block, uint8_t *rgba,
+        int stride_bytes) {
+    if (!block || !rgba || stride_bytes < 16) return;
+    uint8_t tmp[4 * 4 * 4];
+    bcdec_bc7(block, tmp, 16);
+    for (int y = 0; y < 4; ++y)
+        memcpy(rgba + (size_t)y * (size_t)stride_bytes, tmp + (size_t)y * 16, 16);
+}
+
+static inline bool xbox360_decode_bc7_image(const uint8_t *source, int width, int height,
+        uint8_t *destination) {
+    if (!source || !destination || width <= 0 || height <= 0) return false;
+    const int blocks_x = (width + 3) / 4;
+    const int blocks_y = (height + 3) / 4;
+    for (int by = 0; by < blocks_y; ++by) {
+        for (int bx = 0; bx < blocks_x; ++bx) {
+            uint8_t block_pixels[4 * 4 * 4];
+            xbox360_decode_bc7_block(source + ((size_t)by * (size_t)blocks_x + (size_t)bx) * 16,
+                    block_pixels, 16);
+            for (int y = 0; y < 4; ++y) {
+                const int image_y = by * 4 + y;
+                if (image_y >= height) break;
+                for (int x = 0; x < 4; ++x) {
+                    const int image_x = bx * 4 + x;
+                    if (image_x >= width) break;
+                    for (int channel = 0; channel < 4; ++channel)
+                        destination[((size_t)image_y * (size_t)width + (size_t)image_x) * 4 + channel] =
+                                block_pixels[((size_t)y * 4 + (size_t)x) * 4 + channel];
+                }
+            }
+        }
+    }
+    return true;
+}
+
+/* BC6H (BPTC_RGBF/RGBFU) block/image decoders: decode to float RGB, then
+ * clamp to [0,1] and convert to 8-bit RGBA (alpha opaque). */
+static inline void xbox360_decode_bc6h_block(const uint8_t *block, uint8_t *rgba,
+        int stride_bytes, int is_signed) {
+    if (!block || !rgba || stride_bytes < 16) return;
+    float tmp[4 * 4 * 3];
+    bcdec_bc6h_float(block, tmp, 12, is_signed);
+    for (int y = 0; y < 4; ++y) {
+        for (int x = 0; x < 4; ++x) {
+            float r = tmp[((size_t)y * 4 + (size_t)x) * 3 + 0];
+            float g = tmp[((size_t)y * 4 + (size_t)x) * 3 + 1];
+            float b = tmp[((size_t)y * 4 + (size_t)x) * 3 + 2];
+            if (r < 0.0f) r = 0.0f;
+            if (r > 1.0f) r = 1.0f;
+            if (g < 0.0f) g = 0.0f;
+            if (g > 1.0f) g = 1.0f;
+            if (b < 0.0f) b = 0.0f;
+            if (b > 1.0f) b = 1.0f;
+            uint8_t *p = rgba + (size_t)y * (size_t)stride_bytes + (size_t)x * 4;
+            p[0] = (uint8_t)(r * 255.0f + 0.5f);
+            p[1] = (uint8_t)(g * 255.0f + 0.5f);
+            p[2] = (uint8_t)(b * 255.0f + 0.5f);
+            p[3] = 255;
+        }
+    }
+}
+
+static inline bool xbox360_decode_bc6h_image(const uint8_t *source, int width, int height,
+        uint8_t *destination, int is_signed) {
+    if (!source || !destination || width <= 0 || height <= 0) return false;
+    const int blocks_x = (width + 3) / 4;
+    const int blocks_y = (height + 3) / 4;
+    for (int by = 0; by < blocks_y; ++by) {
+        for (int bx = 0; bx < blocks_x; ++bx) {
+            uint8_t block_pixels[4 * 4 * 4];
+            xbox360_decode_bc6h_block(source + ((size_t)by * (size_t)blocks_x + (size_t)bx) * 16,
+                    block_pixels, 16, is_signed);
+            for (int y = 0; y < 4; ++y) {
+                const int image_y = by * 4 + y;
+                if (image_y >= height) break;
+                for (int x = 0; x < 4; ++x) {
+                    const int image_x = bx * 4 + x;
+                    if (image_x >= width) break;
+                    for (int channel = 0; channel < 4; ++channel)
+                        destination[((size_t)image_y * (size_t)width + (size_t)image_x) * 4 + channel] =
+                                block_pixels[((size_t)y * 4 + (size_t)x) * 4 + channel];
+                }
+            }
+        }
+    }
+    return true;
+}
 #endif

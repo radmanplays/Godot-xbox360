@@ -424,8 +424,16 @@ static bool xbox360_decode_compressed_image_to_rgba8(Image *image) {
     else if (format == Image::FORMAT_ETC2_RGB8A1) block_bytes = 8;
     else if (format == Image::FORMAT_ETC2_RGBA8) block_bytes = 16;
     else if (format == Image::FORMAT_ETC2_R11) block_bytes = 8;
+    else if (format == Image::FORMAT_ETC2_R11S) block_bytes = 8;
     else if (format == Image::FORMAT_ETC2_RG11) block_bytes = 16;
-    else return false;
+    else if (format == Image::FORMAT_ETC2_RG11S) block_bytes = 16;
+    else if (format == Image::FORMAT_BPTC_RGBA) block_bytes = 16;
+    else if (format == Image::FORMAT_BPTC_RGBF) block_bytes = 16;
+    else if (format == Image::FORMAT_BPTC_RGBFU) block_bytes = 16;
+    else {
+        xsdk_log_write("godot texture cache: compressed format %d has no CPU decoder; falling back to Image::decompress", (int)format);
+        return false;
+    }
 
     const int blocks_x = (width + 3) / 4;
     const int blocks_y = (height + 3) / 4;
@@ -457,8 +465,18 @@ static bool xbox360_decode_compressed_image_to_rgba8(Image *image) {
             ok = xbox360_decode_etc2_rgba8_image(source.ptr(), width, height, writer.ptr());
         else if (format == Image::FORMAT_ETC2_R11)
             ok = xbox360_decode_eac_r11_image(source.ptr(), width, height, writer.ptr());
+        else if (format == Image::FORMAT_ETC2_R11S)
+            ok = xbox360_decode_eac_r11s_image(source.ptr(), width, height, writer.ptr());
         else if (format == Image::FORMAT_ETC2_RG11)
             ok = xbox360_decode_eac_rg11_image(source.ptr(), width, height, writer.ptr());
+        else if (format == Image::FORMAT_ETC2_RG11S)
+            ok = xbox360_decode_eac_rg11s_image(source.ptr(), width, height, writer.ptr());
+        else if (format == Image::FORMAT_BPTC_RGBA)
+            ok = xbox360_decode_bc7_image(source.ptr(), width, height, writer.ptr());
+        else if (format == Image::FORMAT_BPTC_RGBF)
+            ok = xbox360_decode_bc6h_image(source.ptr(), width, height, writer.ptr(), 1);
+        else if (format == Image::FORMAT_BPTC_RGBFU)
+            ok = xbox360_decode_bc6h_image(source.ptr(), width, height, writer.ptr(), 0);
         writer.release();
         if (!ok) return false;
     }
