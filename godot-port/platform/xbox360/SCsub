@@ -10,6 +10,7 @@ files = [
     "godot_xbox360.cpp",
     "os_xbox360.cpp",
     "rasterizer_xbox360.cpp",
+    "xenos_gpu_backend.cpp",
     "audio_driver_xsdk.cpp",
 ]
 prog = env.add_program("#bin/godot_xbox360", files)
