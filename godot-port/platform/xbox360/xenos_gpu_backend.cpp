@@ -43,13 +43,10 @@ Xbox360XenosGpuBackend::Xbox360XenosGpuBackend() {
     vertex_buffer = NULL;
     width = 0;
     height = 0;
-    vertex_count = 0;
     clear_color = 0xFF000000u;
     initialized = false;
     vertex_shader_loaded = false;
     pixel_shader_loaded = false;
-    frame_supported = false;
-    scene_started = false;
     pending_gpu_work = false;
     pending_fence = 0;
 }
@@ -146,27 +143,29 @@ bool Xbox360XenosGpuBackend::initialize(uint32_t p_width, uint32_t p_height) {
 }
 
 void Xbox360XenosGpuBackend::begin_frame() {
-    vertex_count = 0;
-    frame_supported = initialized;
-    scene_started = false;
+    frame_plan.begin_frame(initialized, GPU_VERTEX_CAPACITY);
     clear_color = 0xFF000000u;
 }
 
 void Xbox360XenosGpuBackend::set_clear_color(uint32_t p_argb) {
-    if (scene_started || vertex_count > 0) frame_supported = false;
+    if (frame_plan.scene_started() || frame_plan.vertex_count() > 0)
+        frame_plan.reject(XBOX360_XENOS_REJECT_INVALID_ORDER);
     clear_color = p_argb;
 }
 
 void Xbox360XenosGpuBackend::mark_unsupported() {
-    frame_supported = false;
+    frame_plan.reject(XBOX360_XENOS_REJECT_UNSUPPORTED_FEATURE);
 }
 
 bool Xbox360XenosGpuBackend::append_vertex(
         float p_x, float p_y, float p_z, float p_w, uint32_t p_argb) {
-    if (!frame_supported || !vertex_buffer || vertex_count >= GPU_VERTEX_CAPACITY ||
-            !xenos_float_is_finite(p_x) || !xenos_float_is_finite(p_y) ||
+    if (!vertex_buffer || !frame_plan.can_append(1)) {
+        frame_plan.reject(XBOX360_XENOS_REJECT_VERTEX_CAPACITY);
+        return false;
+    }
+    if (!xenos_float_is_finite(p_x) || !xenos_float_is_finite(p_y) ||
             !xenos_float_is_finite(p_z) || !xenos_float_is_finite(p_w) || p_w <= 0.0f) {
-        frame_supported = false;
+        frame_plan.reject(XBOX360_XENOS_REJECT_INVALID_VERTEX);
         return false;
     }
 
@@ -175,12 +174,14 @@ bool Xbox360XenosGpuBackend::append_vertex(
     const float clip_z = p_z * p_w;
     if (!xenos_float_is_finite(clip_x) || !xenos_float_is_finite(clip_y) ||
             !xenos_float_is_finite(clip_z)) {
-        frame_supported = false;
+        frame_plan.reject(XBOX360_XENOS_REJECT_INVALID_VERTEX);
         return false;
     }
 
+    const uint32_t vertex_index = frame_plan.vertex_count();
+    if (!frame_plan.record_vertices(1)) return false;
     volatile GpuVertex *vertices = (volatile GpuVertex *)vertex_buffer;
-    volatile GpuVertex &vertex = vertices[vertex_count++];
+    volatile GpuVertex &vertex = vertices[vertex_index];
     vertex.position[0] = clip_x;
     vertex.position[1] = clip_y;
     vertex.position[2] = clip_z;
@@ -193,6 +194,11 @@ bool Xbox360XenosGpuBackend::append_vertex(
 }
 
 bool Xbox360XenosGpuBackend::append_background(uint32_t p_argb) {
+    /* Reserve the whole clear quad logically before writing any vertices. */
+    if (!frame_plan.can_append(GPU_BACKGROUND_VERTICES)) {
+        frame_plan.reject(XBOX360_XENOS_REJECT_VERTEX_CAPACITY);
+        return false;
+    }
     /* The first two triangles clear colour and depth without depending on the
      * contents left in eDRAM by XAM or an earlier application frame. */
     return append_vertex(-1.0f,  1.0f, 1.0f, 1.0f, p_argb) &&
@@ -204,16 +210,8 @@ bool Xbox360XenosGpuBackend::append_background(uint32_t p_argb) {
 }
 
 bool Xbox360XenosGpuBackend::begin_scene(uint32_t p_background_argb, bool p_supported) {
-    if (!frame_supported) return false;
-    if (scene_started) {
-        mark_unsupported();
-        return false;
-    }
-    scene_started = true;
-    if (!p_supported || (p_background_argb >> 24) != 0xFFu) {
-        mark_unsupported();
-        return false;
-    }
+    const bool opaque_background = (p_background_argb >> 24) == 0xFFu;
+    if (!frame_plan.begin_scene(p_supported && opaque_background)) return false;
     return append_background(p_background_argb);
 }
 
@@ -257,7 +255,13 @@ bool Xbox360XenosGpuBackend::append_screen_vertex(
 void Xbox360XenosGpuBackend::submit_triangle(const Xbox360Software3DVertex &a,
         const Xbox360Software3DVertex &b, const Xbox360Software3DVertex &c,
         bool p_perspective_correct, float p_near, float p_far) {
-    if (!frame_supported || !scene_started) return;
+    if (!frame_plan.is_supported() || !frame_plan.scene_started()) return;
+    /* Preflight capacity for the entire triangle before writing its first
+     * vertex, so capacity exhaustion cannot leave a partial primitive. */
+    if (!frame_plan.can_append(3)) {
+        frame_plan.reject(XBOX360_XENOS_REJECT_VERTEX_CAPACITY);
+        return;
+    }
     if (!append_screen_vertex(a, p_perspective_correct, p_near, p_far) ||
             !append_screen_vertex(b, p_perspective_correct, p_near, p_far) ||
             !append_screen_vertex(c, p_perspective_correct, p_near, p_far)) {
@@ -277,12 +281,11 @@ bool Xbox360XenosGpuBackend::present(uint32_t p_front_buffer_address) {
         pending_gpu_work = false;
         pending_fence = 0;
     }
-    if (!initialized || !frame_supported || !scene_started ||
-            vertex_count < GPU_BACKGROUND_VERTICES ||
-            (vertex_count % 3u) != 0u || !vertex_buffer) {
+    if (!initialized || !frame_plan.can_submit(GPU_BACKGROUND_VERTICES) || !vertex_buffer) {
         return false;
     }
 
+    const uint32_t vertex_count = frame_plan.vertex_count();
     const uint32_t vertex_bytes = vertex_count * XENOS_VERTEX_STRIDE;
     __asm__ volatile("sync" ::: "memory");
     xsdk_gpu_invalidate(xsdk_gpu_address(vertex_buffer), vertex_bytes);
@@ -325,7 +328,7 @@ bool Xbox360XenosGpuBackend::present(uint32_t p_front_buffer_address) {
          * a vertex buffer that the GPU may still be reading. Future frames
          * take the software path. */
         initialized = false;
-        frame_supported = false;
+        frame_plan.reject(XBOX360_XENOS_REJECT_SUBMISSION_FAILURE);
     }
     /* A submitted frame must not be overwritten by the CPU fallback while a
      * timed-out resolve may still be writing to the same display buffer. */
@@ -359,9 +362,7 @@ void Xbox360XenosGpuBackend::finalize() {
     pending_gpu_work = false;
     pending_fence = 0;
     initialized = false;
-    frame_supported = false;
-    scene_started = false;
-    vertex_count = 0;
+    frame_plan.begin_frame(false, 0);
     width = 0;
     height = 0;
 }
