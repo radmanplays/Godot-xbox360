@@ -42,6 +42,7 @@ private:
     bool frame_supported;
     bool scene_started;
     bool pending_gpu_work;
+    uint32_t pending_fence;
 
     XsdkDepthStencilState background_depth_state;
     XsdkDepthStencilState scene_depth_state;
