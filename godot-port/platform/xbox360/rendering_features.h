@@ -2096,7 +2096,7 @@ static inline bool xbox360_decode_bc5_image(const uint8_t *source, int width, in
  * kept opaque because ETC1 stores colour only. */
 static inline void xbox360_decode_etc1_block(const uint8_t *block, uint8_t *rgba,
         int stride_bytes) {
-    if (!block || !rgba || stride_bytes < 12) return;
+    if (!block || !rgba || stride_bytes < 16) return;
     static const int modifier_table[8][4] = {
         { 2, 8, -2, -8 }, { 5, 17, -5, -17 }, { 9, 29, -9, -29 },
         { 13, 42, -13, -42 }, { 18, 60, -18, -60 }, { 24, 80, -24, -80 },
@@ -2187,6 +2187,188 @@ static inline bool xbox360_decode_etc1_image(const uint8_t *source, int width, i
         for (int bx = 0; bx < blocks_x; ++bx) {
             uint8_t block_pixels[4 * 4 * 4];
             xbox360_decode_etc1_block(source + ((size_t)by * (size_t)blocks_x + (size_t)bx) * 8,
+                    block_pixels, 16);
+            for (int y = 0; y < 4; ++y) {
+                const int image_y = by * 4 + y;
+                if (image_y >= height) break;
+                for (int x = 0; x < 4; ++x) {
+                    const int image_x = bx * 4 + x;
+                    if (image_x >= width) break;
+                    for (int channel = 0; channel < 4; ++channel)
+                        destination[((size_t)image_y * (size_t)width + (size_t)image_x) * 4 + channel] =
+                                block_pixels[((size_t)y * 4 + (size_t)x) * 4 + channel];
+                }
+            }
+        }
+    }
+    return true;
+}
+
+
+static inline void xbox360_decode_etc2_rgb8_block(const uint8_t *block, uint8_t *rgba,
+        int stride_bytes) {
+    if (!block || !rgba || stride_bytes < 16) return;
+
+    unsigned long long bits = 0;
+    for (int i = 0; i < 8; ++i) bits = (bits << 8) | block[i];
+
+    auto clamp255 = [](int value) { return value < 0 ? 0 : (value > 255 ? 255 : value); };
+    auto extend_sign = [](int value, int bits) { return (value << (32 - bits)) >> (32 - bits); };
+
+    const int diff_bit = (bits & 0x200000000ull) != 0;
+    int r0 = 0, g0 = 0, b0 = 0, r1 = 0, g1 = 0, b1 = 0;
+    int new_mode = 0;
+
+    if (!diff_bit) {
+        r0 = (int)((bits >> 60) & 0xF); r1 = (int)((bits >> 56) & 0xF);
+        g0 = (int)((bits >> 52) & 0xF); g1 = (int)((bits >> 48) & 0xF);
+        b0 = (int)((bits >> 44) & 0xF); b1 = (int)((bits >> 40) & 0xF);
+        r0 = (r0 << 4) | r0; g0 = (g0 << 4) | g0; b0 = (b0 << 4) | b0;
+        r1 = (r1 << 4) | r1; g1 = (g1 << 4) | g1; b1 = (b1 << 4) | b1;
+    } else {
+        r0 = (int)((bits >> 59) & 0x1F);
+        r1 = r0 + extend_sign((int)((bits >> 56) & 0x7), 3);
+        g0 = (int)((bits >> 51) & 0x1F);
+        g1 = g0 + extend_sign((int)((bits >> 48) & 0x7), 3);
+        b0 = (int)((bits >> 43) & 0x1F);
+        b1 = b0 + extend_sign((int)((bits >> 40) & 0x7), 3);
+        if (r1 < 0 || r1 > 31) new_mode = 1;
+        else if (g1 < 0 || g1 > 31) new_mode = 2;
+        else if (b1 < 0 || b1 > 31) new_mode = 3;
+        else {
+            r0 = (r0 << 3) | (r0 >> 2); g0 = (g0 << 3) | (g0 >> 2); b0 = (b0 << 3) | (b0 >> 2);
+            r1 = (r1 << 3) | (r1 >> 2); g1 = (g1 << 3) | (g1 >> 2); b1 = (b1 << 3) | (b1 >> 2);
+        }
+    }
+
+    if (new_mode == 0) {
+        static const int opaque_mods[8][4] = {
+            { 2, 8, -2, -8 }, { 5, 17, -5, -17 }, { 9, 29, -9, -29 },
+            { 13, 42, -13, -42 }, { 18, 60, -18, -60 }, { 24, 80, -24, -80 },
+            { 33, 106, -33, -106 }, { 47, 183, -47, -183 }
+        };
+        const int flip = (bits & 0x100000000ull) != 0;
+        const int cw0 = (int)((bits >> 37) & 0x7);
+        const int cw1 = (int)((bits >> 34) & 0x7);
+        for (int i = 0; i < 2; ++i) {
+            for (int j = 0; j < 4; ++j) {
+                int x0 = flip ? i : j;
+                int y0 = flip ? j : i;
+                int x1 = flip ? (i + 2) : j;
+                int y1 = flip ? j : (i + 2);
+
+                int m = x0 + y0 * 4;
+                int idx = (int)((((bits >> (m + 16)) & 1) << 1) | ((bits >> m) & 1));
+                m = x0 * stride_bytes + y0 * 4;
+                rgba[m + 0] = (uint8_t)clamp255(r0 + opaque_mods[cw0][idx]);
+                rgba[m + 1] = (uint8_t)clamp255(g0 + opaque_mods[cw0][idx]);
+                rgba[m + 2] = (uint8_t)clamp255(b0 + opaque_mods[cw0][idx]);
+                rgba[m + 3] = 255;
+
+                m = x1 + y1 * 4;
+                idx = (int)((((bits >> (m + 16)) & 1) << 1) | ((bits >> m) & 1));
+                m = x1 * stride_bytes + y1 * 4;
+                rgba[m + 0] = (uint8_t)clamp255(r1 + opaque_mods[cw1][idx]);
+                rgba[m + 1] = (uint8_t)clamp255(g1 + opaque_mods[cw1][idx]);
+                rgba[m + 2] = (uint8_t)clamp255(b1 + opaque_mods[cw1][idx]);
+                rgba[m + 3] = 255;
+            }
+        }
+    } else if (new_mode < 3) {
+        int mode = new_mode; // 1 T, 2 H
+        int ra, rb, ga, gb, ba, bb, da, db, dist;
+        int pr[4], pg[4], pb[4];
+        if (mode == 1) {
+            ra = (int)((bits >> 59) & 0x3); rb = (int)((bits >> 56) & 0x3);
+            ga = (int)((bits >> 52) & 0xF); ba = (int)((bits >> 48) & 0xF);
+            int r1v = (int)((bits >> 44) & 0xF); int g1v = (int)((bits >> 40) & 0xF); int b1v = (int)((bits >> 36) & 0xF);
+            da = (int)((bits >> 34) & 0x3); db = (int)((bits >> 32) & 0x1);
+            r0 = (ra << 2) | rb;
+            g0 = ga; b0 = ba;
+            r1 = r1v; g1 = g1v; b1 = b1v;
+            r0 = (r0 << 4) | r0; g0 = (g0 << 4) | g0; b0 = (b0 << 4) | b0;
+            r1 = (r1 << 4) | r1; g1 = (g1 << 4) | g1; b1 = (b1 << 4) | b1;
+            dist = (da << 1) | db;
+            static const int dt[8] = { 3, 6, 11, 16, 23, 32, 41, 64 };
+            dist = dt[dist];
+            pr[0] = r0; pg[0] = g0; pb[0] = b0;
+            pr[2] = r1; pg[2] = g1; pb[2] = b1;
+            pr[1] = clamp255(r1 + dist); pg[1] = clamp255(g1 + dist); pb[1] = clamp255(b1 + dist);
+            pr[3] = clamp255(r1 - dist); pg[3] = clamp255(g1 - dist); pb[3] = clamp255(b1 - dist);
+        } else {
+            r0 = (int)((bits >> 59) & 0xF);
+            ga = (int)((bits >> 56) & 0x7); gb = (int)((bits >> 52) & 0x1);
+            ba = (int)((bits >> 51) & 0x1); bb = (int)((bits >> 47) & 0x7);
+            r1 = (int)((bits >> 43) & 0xF); g1 = (int)((bits >> 39) & 0xF); b1 = (int)((bits >> 35) & 0xF);
+            da = (int)((bits >> 34) & 0x1); db = (int)((bits >> 32) & 0x1);
+            g0 = (ga << 1) | gb;
+            b0 = (ba << 3) | bb;
+            r0 = (r0 << 4) | r0; g0 = (g0 << 4) | g0; b0 = (b0 << 4) | b0;
+            r1 = (r1 << 4) | r1; g1 = (g1 << 4) | g1; b1 = (b1 << 4) | b1;
+            int cmp0 = (r0 << 16) | (g0 << 8) | b0;
+            int cmp1 = (r1 << 16) | (g1 << 8) | b1;
+            dist = (cmp0 >= cmp1) ? 1 : 0;
+            static const int dt[8] = { 3, 6, 11, 16, 23, 32, 41, 64 };
+            dist |= (da << 2) | (db << 1);
+            dist = dt[dist];
+            pr[0] = clamp255(r0 + dist); pg[0] = clamp255(g0 + dist); pb[0] = clamp255(b0 + dist);
+            pr[1] = clamp255(r0 - dist); pg[1] = clamp255(g0 - dist); pb[1] = clamp255(b0 - dist);
+            pr[2] = clamp255(r1 + dist); pg[2] = clamp255(g1 + dist); pb[2] = clamp255(b1 + dist);
+            pr[3] = clamp255(r1 - dist); pg[3] = clamp255(g1 - dist); pb[3] = clamp255(b1 - dist);
+        }
+        for (int i = 0; i < 4; ++i) {
+            for (int j = 0; j < 4; ++j) {
+                int k = i + j * 4;
+                int idx = (int)((((bits >> (k + 16)) & 1) << 1) | ((bits >> k) & 1));
+                uint8_t *p = rgba + (size_t)i * (size_t)stride_bytes + (size_t)j * 4;
+                p[0] = (uint8_t)pr[idx];
+                p[1] = (uint8_t)pg[idx];
+                p[2] = (uint8_t)pb[idx];
+                p[3] = 255;
+            }
+        }
+    } else {
+        int RO = (int)((block[0] & 0x7E) >> 1);
+        int GO = ((block[0] & 0x01) << 6) | ((block[1] & 0x7E) >> 1);
+        int BO = ((block[1] & 0x01) << 5) | (block[2] & 0x18) | ((block[2] & 0x03) << 1) | ((block[3] & 0x80) >> 7);
+        int RH = ((block[3] & 0x7B) >> 1) | (block[3] & 0x01);
+        int GH = (block[4] & 0xFE) >> 1;
+        int BH = ((block[4] & 0x01) << 5) | ((block[5] & 0xF8) >> 3);
+        int RV = ((block[5] & 0x07) << 3) | ((block[6] & 0xE0) >> 5);
+        int GV = ((block[6] & 0x1F) << 2) | ((block[7] & 0xC0) >> 6);
+        int BV = block[7] & 0x3F;
+
+        RO = (RO << 2) | ((RO & 0x30) >> 4);
+        GO = (GO << 1) | ((GO & 0x40) >> 6);
+        BO = (BO << 2) | ((BO & 0x30) >> 4);
+        RH = (RH << 2) | ((RH & 0x30) >> 4);
+        GH = (GH << 1) | ((GH & 0x40) >> 6);
+        BH = (BH << 2) | ((BH & 0x30) >> 4);
+        RV = (RV << 2) | ((RV & 0x30) >> 4);
+        GV = (GV << 1) | ((GV & 0x40) >> 6);
+        BV = (BV << 2) | ((BV & 0x30) >> 4);
+
+        for (int y = 0; y < 4; ++y) {
+            for (int x = 0; x < 4; ++x) {
+                int r = clamp255((x * (RH - RO) + y * (RV - RO) + (RO << 2) + 2) >> 2);
+                int g = clamp255((x * (GH - GO) + y * (GV - GO) + (GO << 2) + 2) >> 2);
+                int b = clamp255((x * (BH - BO) + y * (BV - BO) + (BO << 2) + 2) >> 2);
+                uint8_t *p = rgba + (size_t)y * (size_t)stride_bytes + (size_t)x * 4;
+                p[0] = (uint8_t)r; p[1] = (uint8_t)g; p[2] = (uint8_t)b; p[3] = 255;
+            }
+        }
+    }
+}
+
+static inline bool xbox360_decode_etc2_rgb8_image(const uint8_t *source, int width, int height,
+        uint8_t *destination) {
+    if (!source || !destination || width <= 0 || height <= 0) return false;
+    const int blocks_x = (width + 3) / 4;
+    const int blocks_y = (height + 3) / 4;
+    for (int by = 0; by < blocks_y; ++by) {
+        for (int bx = 0; bx < blocks_x; ++bx) {
+            uint8_t block_pixels[4 * 4 * 4];
+            xbox360_decode_etc2_rgb8_block(source + ((size_t)by * (size_t)blocks_x + (size_t)bx) * 8,
                     block_pixels, 16);
             for (int y = 0; y < 4; ++y) {
                 const int image_y = by * 4 + y;

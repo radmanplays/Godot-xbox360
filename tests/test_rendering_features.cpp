@@ -982,6 +982,28 @@ int main() {
     }
 
 
+    /* ETC2 RGB8 legacy individual mode decodes a known color. */
+    {
+        const uint8_t block[8] = { 0x88, 0x44, 0x22, 0x00, 0, 0, 0, 0 };
+        uint8_t pixels[4 * 4 * 4];
+        xbox360_decode_etc2_rgb8_block(block, pixels, 16);
+        assert(pixels[0] == 138);
+        assert(pixels[1] == 70);
+        assert(pixels[2] == 36);
+        assert(pixels[3] == 255);
+    }
+
+    /* ETC1 individual-mode block decodes a known color. */
+    {
+        const uint8_t block[8] = { 0x88, 0x44, 0x22, 0x00, 0, 0, 0, 0 };
+        uint8_t pixels[4 * 4 * 4];
+        xbox360_decode_etc1_block(block, pixels, 16);
+        assert(pixels[0] == 138);
+        assert(pixels[1] == 70);
+        assert(pixels[2] == 36);
+        assert(pixels[3] == 255);
+    }
+
     /* ETC1 block decoding keeps alpha opaque. */
     {
         const uint8_t block[8] = { 0xFF, 0xFF, 0xFF, 0x00, 0, 0, 0, 0 };
