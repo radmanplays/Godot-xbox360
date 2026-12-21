@@ -700,8 +700,38 @@ class PortTests(unittest.TestCase):
         self.assertIn("xbox360_sort_transparent_back_to_front(transparent_depths.ptrw()", renderer)
         self.assertNotIn("TransparentTriangleSort", header)
         self.assertIn("alpha_scissor", header)
-        self.assertIn("software 2D/3D display initialized", renderer)
+        self.assertIn("software fallback and Xenos scene path initialized", renderer)
         self.assertIn('("disable_3d", False)', detector)
+
+    def test_xenos_gpu_backend_is_linked_and_falls_back_for_unsupported_frames(self):
+        header = (PORT / "xenos_gpu_backend.h").read_text(encoding="utf-8")
+        backend = (PORT / "xenos_gpu_backend.cpp").read_text(encoding="utf-8")
+        renderer = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
+        canvas_header = (PORT / "rasterizer_xbox360.h").read_text(encoding="utf-8")
+        scsub = (PORT / "SCsub").read_text(encoding="utf-8")
+        self.assertIn('"xenos_gpu_backend.cpp"', scsub)
+        self.assertIn("xsdk_shader_load", backend)
+        self.assertIn("xsdk_shader_set_vertex_layout", backend)
+        self.assertIn("xsdk_gpu_alloc", backend)
+        self.assertIn("xsdk_gpu_draw(XSDK_PRIMITIVE_TRIANGLE_LIST", backend)
+        self.assertIn("xsdk_gpu_resolve(p_front_buffer_address", backend)
+        self.assertIn("xsdk_gpu_fence()", backend)
+        self.assertIn("xsdk_gpu_wait(fence, GPU_FRAME_WAIT_MS)", backend)
+        self.assertIn("GPU_VERTEX_CAPACITY = 32768", header)
+        self.assertIn("gpu_backend->submit_triangle", renderer)
+        self.assertIn("gpu_backend.present(address)", renderer)
+        self.assertIn("gpu_backend.finalize()", renderer)
+        self.assertIn("gpu_backend->mark_unsupported()", renderer)
+        self.assertIn("gpu_backend->mark_unsupported()", canvas_header)
+        self.assertIn("use_texture", renderer)
+        self.assertIn("surface_transparent", renderer)
+        self.assertIn("use_alpha_scissor", renderer)
+        self.assertIn("texture_albedo", renderer)
+        self.assertIn("XSDK_COMPARE_LESS", backend)
+        # Shader/material/texture/viewport/CanvasItem frames must keep the
+        # CPU renderer as the reference fallback rather than silently drop draws.
+        self.assertIn("xsdk_texture_upload_rows", renderer)
+        self.assertIn("if (gpu_backend.present(address))", renderer)
 
     def test_sidecar_pck_path_host_unit_test(self):
         with tempfile.TemporaryDirectory() as temp_dir:
