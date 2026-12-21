@@ -703,6 +703,15 @@ class PortTests(unittest.TestCase):
         self.assertIn("software fallback and Xenos scene path initialized", renderer)
         self.assertIn('("disable_3d", False)', detector)
 
+    def test_exporter_uses_owned_file_access_pointers(self):
+        exporter = (PORT / "export/export.cpp").read_text(encoding="utf-8")
+        self.assertIn("FileAccess *file = FileAccess::open(p_path, FileAccess::READ)", exporter)
+        self.assertIn("FileAccess *file = FileAccess::open(p_path, FileAccess::WRITE)", exporter)
+        self.assertIn("FileAccess *verify = FileAccess::open(p_path, FileAccess::READ)", exporter)
+        self.assertEqual(exporter.count("memdelete(file)"), 3)
+        self.assertEqual(exporter.count("memdelete(verify)"), 1)
+        self.assertNotIn("Ref<FileAccess>", exporter)
+
     def test_xenos_gpu_backend_is_linked_and_falls_back_for_unsupported_frames(self):
         header = (PORT / "xenos_gpu_backend.h").read_text(encoding="utf-8")
         backend = (PORT / "xenos_gpu_backend.cpp").read_text(encoding="utf-8")
