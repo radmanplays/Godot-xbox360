@@ -804,7 +804,7 @@ public:
     void set_frame_delta(float p_delta) { frame_delta = p_delta; }
     void begin_frame();
     explicit RasterizerCanvasXbox360(RasterizerStorageXbox360 *p_storage = NULL) :
-            storage(p_storage), cache_frame(0), frame_delta(0.0f), unsupported_command_mask(0),
+            storage(p_storage), gpu_backend(NULL), cache_frame(0), frame_delta(0.0f), unsupported_command_mask(0),
             unsupported_unknown_logged(false),
             unsupported_canvas_material_logged(false), unsupported_canvas_normal_map_logged(false),
             unsupported_canvas_antialias_logged(false),
