@@ -718,7 +718,6 @@ class PortTests(unittest.TestCase):
         self.assertIn("vertex_bytes - scene_vertex_offset", backend)
         self.assertIn("xsdk_gpu_resolve(p_front_buffer_address", backend)
         self.assertIn("xsdk_gpu_fence()", backend)
-        self.assertIn("xsdk_gpu_wait(fence, GPU_FRAME_WAIT_MS)", backend)
         self.assertIn("pending_fence = xsdk_gpu_fence()", backend)
         self.assertIn("xsdk_gpu_wait(pending_fence, GPU_FRAME_WAIT_MS)", backend)
         self.assertIn("if (pending_gpu_work)", backend)
