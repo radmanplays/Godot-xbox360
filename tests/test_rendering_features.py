@@ -255,6 +255,16 @@ class RenderingFeatureTests(unittest.TestCase):
         self.assertIn("xbox360_decode_bc6h_block", features)
         self.assertIn("xbox360_decode_bc6h_image", features)
         for helper in (
+                "xbox360_particle_attractor_force", "xbox360_particle_collision_response",
+                "xbox360_particle_trail_alpha", "xbox360_sub_emitter_spawn_count",
+                "xbox360_shadow_depth_compare", "xbox360_reflection_probe_blend",
+                "xbox360_fog_ramp_sample", "xbox360_lod_mesh_select",
+                "xbox360_canvas_batches_mergeable", "xbox360_gi_probe_contribution",
+                "xbox360_sky_radiance_channel", "xbox360_msaa_sample_weight",
+                "xbox360_transparent_order_score", "xbox360_particle_turbulence_curl",
+                "xbox360_draw_batch_count", "xbox360_texture_format_supported"):
+            self.assertIn(helper, features)
+        for helper in (
                 "xbox360_decode_bc2_block", "xbox360_decode_bc2_image",
                 "xbox360_decode_bc3_block", "xbox360_decode_bc3_image",
                 "xbox360_decode_bc4_block", "xbox360_decode_bc4_image",

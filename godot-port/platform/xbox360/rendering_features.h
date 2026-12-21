@@ -2804,4 +2804,184 @@ static inline bool xbox360_decode_bc6h_image(const uint8_t *source, int width, i
     }
     return true;
 }
+
+/* Particle attractor force: pulls a particle toward an attractor position with
+ * a strength that falls off linearly to zero at the attractor radius. */
+static inline void xbox360_particle_attractor_force(const float *position,
+        const float *attractor, float strength, float radius, float *force) {
+    if (!position || !attractor || !force) return;
+    float dx = attractor[0] - position[0];
+    float dy = attractor[1] - position[1];
+    float dz = attractor[2] - position[2];
+    float dist = sqrtf(dx*dx + dy*dy + dz*dz);
+    if (dist <= 0.0f || radius <= 0.0f) { force[0]=force[1]=force[2]=0.0f; return; }
+    if (dist > radius) { force[0]=force[1]=force[2]=0.0f; return; }
+    float falloff = 1.0f - dist / radius;
+    float inv = 1.0f / dist;
+    force[0] = dx * inv * strength * falloff;
+    force[1] = dy * inv * strength * falloff;
+    force[2] = dz * inv * strength * falloff;
+}
+
+/* Particle collision response: reflect velocity across a surface normal with
+ * restitution, preserving tangential component. */
+static inline void xbox360_particle_collision_response(const float *velocity,
+        const float *normal, float restitution, float *result) {
+    if (!velocity || !normal || !result) return;
+    float dot = velocity[0]*normal[0] + velocity[1]*normal[1] + velocity[2]*normal[2];
+    if (dot >= 0.0f) { result[0]=velocity[0]; result[1]=velocity[1]; result[2]=velocity[2]; return; }
+    float r = restitution < 0.0f ? 0.0f : (restitution > 1.0f ? 1.0f : restitution);
+    result[0] = velocity[0] - (1.0f + r) * dot * normal[0];
+    result[1] = velocity[1] - (1.0f + r) * dot * normal[1];
+    result[2] = velocity[2] - (1.0f + r) * dot * normal[2];
+}
+
+/* Particle trail alpha: fades a trail segment from full alpha at birth to
+ * zero at end of life, with an optional fade curve exponent. */
+static inline float xbox360_particle_trail_alpha(float age, float lifetime, float fade) {
+    if (lifetime <= 0.0f) return 0.0f;
+    float t = age / lifetime;
+    if (t < 0.0f) t = 0.0f;
+    if (t > 1.0f) t = 1.0f;
+    float a = 1.0f - t;
+    if (fade > 0.0f) {
+        float p = a;
+        for (int i = 1; i < (int)fade && i < 8; ++i) p *= a;
+        a = p;
+    }
+    return a;
+}
+
+/* Sub-emitter spawn count: scales parent particle count by a ratio, clamped
+ * to a maximum. */
+static inline int xbox360_sub_emitter_spawn_count(int parent_count, float ratio, int max_count) {
+    if (parent_count <= 0 || ratio <= 0.0f) return 0;
+    int n = (int)((float)parent_count * ratio + 0.5f);
+    if (n < 0) n = 0;
+    if (max_count >= 0 && n > max_count) n = max_count;
+    return n;
+}
+
+/* Shadow depth comparison: returns true when fragment is not in shadow. */
+static inline int xbox360_shadow_depth_compare(float fragment_depth, float shadow_depth, float bias) {
+    if (fragment_depth < 0.0f) return 1;
+    return (fragment_depth - bias) <= shadow_depth ? 1 : 0;
+}
+
+/* Reflection probe blend: mixes two probe colors by weights. */
+static inline void xbox360_reflection_probe_blend(float w0, float w1,
+        const float *color0, const float *color1, float *out) {
+    if (!color0 || !color1 || !out) return;
+    float total = w0 + w1;
+    if (total <= 0.0f) { out[0]=color0[0]; out[1]=color0[1]; out[2]=color0[2]; return; }
+    float a = w0 / total;
+    float b = w1 / total;
+    out[0] = color0[0]*a + color1[0]*b;
+    out[1] = color0[1]*a + color1[1]*b;
+    out[2] = color0[2]*a + color1[2]*b;
+}
+
+/* Fog ramp sampling: linearly interpolates a 4-stop fog ramp by t in [0,1]. */
+static inline float xbox360_fog_ramp_sample(const float *ramp, int stops, float t) {
+    if (!ramp || stops < 2) return 0.0f;
+    if (t < 0.0f) t = 0.0f;
+    if (t > 1.0f) t = 1.0f;
+    float scaled = t * (float)(stops - 1);
+    int i = (int)scaled;
+    if (i >= stops - 1) i = stops - 2;
+    float f = scaled - (float)i;
+    return ramp[i] + (ramp[i+1] - ramp[i]) * f;
+}
+
+/* LOD mesh selection: returns the LOD index for a given distance. */
+static inline int xbox360_lod_mesh_select(float distance, const float *lod_distances,
+        int count, float scale) {
+    if (!lod_distances || count <= 0) return 0;
+    float d = distance * scale;
+    if (d < 0.0f) d = 0.0f;
+    int level = 0;
+    for (int i = 0; i < count; ++i) {
+        if (d >= lod_distances[i]) level = i + 1;
+        else break;
+    }
+    if (level >= count) level = count - 1;
+    if (level < 0) level = 0;
+    return level;
+}
+
+/* Canvas batch merge test: returns true when two batch keys can be merged. */
+static inline int xbox360_canvas_batches_mergeable(uint64_t a, uint64_t b) {
+    return a == b ? 1 : 0;
+}
+
+/* GI probe contribution: weights a probe color by distance falloff. */
+static inline void xbox360_gi_probe_contribution(const float *probe_color, float distance,
+        float radius, float *out) {
+    if (!probe_color || !out) return;
+    if (radius <= 0.0f || distance >= radius) { out[0]=out[1]=out[2]=0.0f; return; }
+    float w = 1.0f - distance / radius;
+    out[0] = probe_color[0] * w;
+    out[1] = probe_color[1] * w;
+    out[2] = probe_color[2] * w;
+}
+
+/* Sky radiance sample: clamps a radiance value and applies energy. */
+static inline float xbox360_sky_radiance_channel(float value, float energy) {
+    float v = value * energy;
+    if (v < 0.0f) v = 0.0f;
+    if (v > 1.0f) v = 1.0f;
+    return v;
+}
+
+/* MSAA sample weight: returns the weight for a sample based on coverage. */
+static inline float xbox360_msaa_sample_weight(float coverage, int sample_count) {
+    if (sample_count <= 0) return 1.0f;
+    if (coverage < 0.0f) coverage = 0.0f;
+    if (coverage > 1.0f) coverage = 1.0f;
+    return coverage / (float)sample_count;
+}
+
+/* Transparent ordering score: combines depth and tie-break for sort. */
+static inline float xbox360_transparent_order_score(float depth, int index) {
+    return depth + (float)index * 0.0001f;
+}
+
+/* Particle turbulence curl: deterministic 3D noise-based curl. */
+static inline void xbox360_particle_turbulence_curl(const float *position, float scale,
+        float *curl) {
+    if (!position || !curl) return;
+    float x = position[0] * scale;
+    float y = position[1] * scale;
+    float z = position[2] * scale;
+    /* Simple deterministic hash-based noise. */
+    unsigned int h = (unsigned int)(x*73.0f + y*137.0f + z*313.0f);
+    h = h * 2654435761u;
+    float n1 = (float)(h & 0xFFFF) / 65535.0f * 2.0f - 1.0f;
+    h = h * 2654435761u;
+    float n2 = (float)(h & 0xFFFF) / 65535.0f * 2.0f - 1.0f;
+    h = h * 2654435761u;
+    float n3 = (float)(h & 0xFFFF) / 65535.0f * 2.0f - 1.0f;
+    curl[0] = n1;
+    curl[1] = n2;
+    curl[2] = n3;
+}
+
+/* Draw call batch count: returns number of batches for given draw count and
+ * batch size. */
+static inline int xbox360_draw_batch_count(int draw_count, int batch_size) {
+    if (draw_count <= 0 || batch_size <= 0) return 0;
+    return (draw_count + batch_size - 1) / batch_size;
+}
+
+/* Texture format rejection: returns 1 if format is known-supported. */
+static inline int xbox360_texture_format_supported(int format) {
+    /* Mirrors the decoder dispatch in rasterizer. */
+    switch (format) {
+        case 0: case 1: case 2: case 3: case 4: case 5: case 6: /* DXT/BC */
+        case 7: case 8: case 9: /* RGTC/ETC */
+            return 1;
+        default:
+            return 0;
+    }
+}
 #endif

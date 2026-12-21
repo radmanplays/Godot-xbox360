@@ -1045,5 +1045,63 @@ int main() {
         assert(xbox360_decode_bc6h_image(source, 4, 4, destination, 1));
     }
 
+    /* Particle attractor, collision, trail and sub-emitter helpers. */
+    {
+        const float pos[3] = {0,0,0};
+        const float att[3] = {3,0,0};
+        float force[3] = {};
+        xbox360_particle_attractor_force(pos, att, 10.0f, 5.0f, force);
+        assert(force[0] > 0.0f);
+        const float pos2[3] = {10,0,0};
+        xbox360_particle_attractor_force(pos2, att, 10.0f, 5.0f, force);
+        assert(force[0] == 0.0f && force[1] == 0.0f && force[2] == 0.0f);
+        const float vel[3] = {0,0,-5};
+        const float nrm[3] = {0,0,1};
+        float res[3] = {};
+        xbox360_particle_collision_response(vel, nrm, 0.5f, res);
+        assert(res[2] > 0.0f);
+        assert(fabsf(xbox360_particle_trail_alpha(0.0f, 1.0f, 1.0f) - 1.0f) < 1e-6f);
+        assert(fabsf(xbox360_particle_trail_alpha(1.0f, 1.0f, 1.0f)) < 1e-6f);
+        assert(xbox360_sub_emitter_spawn_count(100, 0.5f, 10) == 10);
+        assert(xbox360_sub_emitter_spawn_count(10, 2.0f, -1) == 20);
+    }
+
+    /* Shadow, reflection, fog ramp, LOD and GI helpers. */
+    {
+        assert(xbox360_shadow_depth_compare(0.5f, 0.6f, 0.01f) == 1);
+        assert(xbox360_shadow_depth_compare(0.7f, 0.6f, 0.01f) == 0);
+        const float c0[3] = {1,0,0};
+        const float c1[3] = {0,0,1};
+        float out[3] = {};
+        xbox360_reflection_probe_blend(1.0f, 1.0f, c0, c1, out);
+        assert(fabsf(out[0]-0.5f) < 1e-6f);
+        assert(fabsf(out[2]-0.5f) < 1e-6f);
+        const float ramp[4] = {0, 0.33f, 0.66f, 1.0f};
+        assert(fabsf(xbox360_fog_ramp_sample(ramp, 4, 0.5f) - 0.5f) < 0.01f);
+        const float lod[3] = {10.0f, 25.0f, 60.0f};
+        assert(xbox360_lod_mesh_select(5.0f, lod, 3, 1.0f) == 0);
+        assert(xbox360_lod_mesh_select(15.0f, lod, 3, 1.0f) == 1);
+        assert(xbox360_lod_mesh_select(100.0f, lod, 3, 1.0f) == 2);
+        float gi[3] = {};
+        const float pc[3] = {1,1,1};
+        xbox360_gi_probe_contribution(pc, 0.0f, 10.0f, gi);
+        assert(fabsf(gi[0]-1.0f) < 1e-6f);
+        xbox360_gi_probe_contribution(pc, 10.0f, 10.0f, gi);
+        assert(gi[0] == 0.0f);
+        assert(fabsf(xbox360_sky_radiance_channel(0.5f, 2.0f) - 1.0f) < 1e-6f);
+        assert(fabsf(xbox360_msaa_sample_weight(0.5f, 4) - 0.125f) < 1e-6f);
+        assert(fabsf(xbox360_transparent_order_score(5.0f, 2) - 5.0002f) < 1e-6f);
+        float curl[3] = {};
+        const float p[3] = {1,2,3};
+        xbox360_particle_turbulence_curl(p, 1.0f, curl);
+        assert(curl[0] >= -1.0f && curl[0] <= 1.0f);
+        assert(xbox360_draw_batch_count(10, 3) == 4);
+        assert(xbox360_draw_batch_count(0, 3) == 0);
+        assert(xbox360_canvas_batches_mergeable(5,5) == 1);
+        assert(xbox360_canvas_batches_mergeable(5,6) == 0);
+        assert(xbox360_texture_format_supported(0) == 1);
+        assert(xbox360_texture_format_supported(999) == 0);
+    }
+
     return 0;
 }
