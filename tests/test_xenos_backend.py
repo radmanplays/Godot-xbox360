@@ -41,6 +41,7 @@ class XenosBackendTests(unittest.TestCase):
         self.assertIn("fence_guard.blocks_cpu_fallback_upload()", source)
         self.assertIn("if (fence_guard.is_pending())", source)
         self.assertIn("fence_guard.complete()", source)
+        self.assertIn("void Xbox360XenosGpuBackend::device_closed()", source)
         self.assertIn("fence_guard.reset_after_device_close()", source)
         self.assertNotIn("pending_gpu_work", source)
         self.assertNotIn("pending_fence", source)
