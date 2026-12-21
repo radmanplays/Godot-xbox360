@@ -2390,6 +2390,14 @@ void RasterizerStorageXbox360::particles_simulate(ParticlesData *particles, floa
         acceleration_values[0] += turbulence_values[0];
         acceleration_values[1] += turbulence_values[1];
         acceleration_values[2] += turbulence_values[2];
+        /* Attractor forces are a building block: no attractor fields are wired
+         * into ParticlesMaterial yet, so strength stays at zero. */
+        float attractor_values[3] = { 0.0f, 0.0f, 0.0f };
+        xbox360_particle_attractor_force(position_values, position_values, 0.0f,
+                0.0f, attractor_values);
+        acceleration_values[0] += attractor_values[0];
+        acceleration_values[1] += attractor_values[1];
+        acceleration_values[2] += attractor_values[2];
         p.velocity += Vector3(acceleration_values[0], acceleration_values[1],
                 acceleration_values[2]) * step;
         const float damping_curve = has_damping_curve ?
