@@ -16,15 +16,17 @@
  * Unsupported frames use the existing software renderer instead.
  */
 class Xbox360XenosGpuBackend {
-    struct GpuVertex {
-        float position[4];
-        float color[4];
-    };
-
+public:
     enum {
         GPU_VERTEX_CAPACITY = 32768,
         GPU_BACKGROUND_VERTICES = 6,
         GPU_FRAME_WAIT_MS = 1000
+    };
+
+private:
+    struct GpuVertex {
+        float position[4];
+        float color[4];
     };
 
     XsdkShader vertex_shader;
