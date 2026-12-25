@@ -86,6 +86,15 @@ class RasterizerStorageXbox360 : public RasterizerStorageDummy {
             bool valid;
             ParticleTextureCache() : revision(0), width(0), height(0), valid(false) {}
         };
+        struct ParticlePointTextureCache {
+            RID texture;
+            uint32_t revision;
+            int width;
+            int height;
+            Vector<Color> pixels;
+            bool valid;
+            ParticlePointTextureCache() : revision(0), width(0), height(0), valid(false) {}
+        };
         struct Particle {
             Vector3 position;
             Vector3 velocity;
@@ -148,6 +157,11 @@ class RasterizerStorageXbox360 : public RasterizerStorageDummy {
         ParticleTextureCache radial_accel_curve_cache;
         ParticleTextureCache tangential_accel_curve_cache;
         ParticleTextureCache damping_curve_cache;
+        ParticlePointTextureCache emission_points_cache;
+        ParticlePointTextureCache emission_normals_cache;
+        ParticlePointTextureCache emission_colors_cache;
+        bool missing_emission_points_logged;
+        bool missing_emission_normals_logged;
         VS::ParticlesDrawOrder draw_order;
         Vector<RID> draw_passes;
         Transform emission_transform;
@@ -159,6 +173,7 @@ class RasterizerStorageXbox360 : public RasterizerStorageDummy {
                 lifetime(1.0f), pre_process_time(0.0f), explosiveness(0.0f), randomness(0.0f),
                 speed_scale(1.0f), frame_remainder(0.0f), time(0.0f), fixed_fps(0),
                 fractional_delta(false), custom_aabb_set(false),
+                missing_emission_points_logged(false), missing_emission_normals_logged(false),
                 draw_order(VS::PARTICLES_DRAW_ORDER_INDEX), random_state(0x1234567u),
                 last_update_frame(UINT64_MAX) {}
     };
