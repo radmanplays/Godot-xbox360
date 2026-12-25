@@ -75,5 +75,47 @@ int main() {
     plan.begin_frame(true, 32);
     assert(!plan.record_vertices(1));
     assert((plan.rejection_mask_value() & XBOX360_XENOS_REJECT_INVALID_ORDER) != 0);
-    return 0;
+    
+    /* A cleared scene with no geometry must not submit. */
+    plan.begin_frame(true, 32);
+    assert(plan.record_clear());
+    assert(plan.begin_scene(true));
+    assert(!plan.can_submit(0));
+    assert(!plan.can_submit(3));
+    assert(plan.is_supported());
+    assert(plan.record_vertices(0));
+    assert(plan.vertex_count() == 0);
+
+    /* A zero-vertex-capacity frame is rejected at begin. */
+    plan.begin_frame(true, 0);
+    assert(!plan.is_supported());
+    assert((plan.rejection_mask_value() & XBOX360_XENOS_REJECT_VERTEX_CAPACITY) != 0);
+    assert(!plan.record_clear());
+
+    /* A clear after the scene started is an ordering error. */
+    plan.begin_frame(true, 9);
+    assert(plan.record_clear());
+    assert(plan.begin_scene(true));
+    assert(plan.record_vertices(9));
+    assert(!plan.record_clear());
+    assert((plan.rejection_mask_value() & XBOX360_XENOS_REJECT_INVALID_ORDER) != 0);
+    assert(!plan.can_submit(9));
+
+    /* All vertices may be background when the list is complete. */
+    plan.begin_frame(true, 9);
+    assert(plan.record_clear());
+    assert(plan.begin_scene(true));
+    assert(plan.record_vertices(9));
+    assert(plan.can_submit(9));
+    assert(plan.can_submit(6));
+    assert(!plan.can_submit(12));
+
+    /* reject(0) falls back to the unsupported-feature reason. */
+    plan.begin_frame(true, 9);
+    assert(plan.record_clear());
+    assert(plan.begin_scene(true));
+    plan.reject(0);
+    assert((plan.rejection_mask_value() & XBOX360_XENOS_REJECT_UNSUPPORTED_FEATURE) != 0);
+    assert(!plan.can_append(3));
+return 0;
 }

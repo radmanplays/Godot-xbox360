@@ -80,5 +80,24 @@ int main() {
     assert(scaled_segments[2].source_begin == 32.0f);
     assert(scaled_segments[2].source_end == 40.0f);
 
-    return 0;
+    
+    /* Border margins are clamped to the source extent and invalid values
+     * become zero, so border and center source rectangles never overlap. */
+    float margins[4] = { 10.0f, 20.0f, 9.0f, 13.0f };
+    float clamped[4];
+    assert(!xbox360_nine_patch_clamp_margins(margins, 100.0f, 80.0f, clamped));
+    assert(clamped[0] == 10.0f && clamped[1] == 20.0f && clamped[2] == 9.0f && clamped[3] == 13.0f);
+    float overlapping[4] = { 80.0f, 50.0f, 80.0f, 50.0f };
+    assert(xbox360_nine_patch_clamp_margins(overlapping, 100.0f, 80.0f, clamped));
+    assert(fabsf(clamped[0] + clamped[2] - 100.0f) < 0.001f);
+    assert(fabsf(clamped[1] + clamped[3] - 80.0f) < 0.001f);
+    assert(fabsf(clamped[0] - 50.0f) < 0.001f && fabsf(clamped[1] - 40.0f) < 0.001f);
+    float invalid[4] = { -5.0f, NAN, INFINITY, 7.0f };
+    assert(xbox360_nine_patch_clamp_margins(invalid, 32.0f, 32.0f, clamped));
+    assert(clamped[0] == 0.0f && clamped[1] == 0.0f && clamped[2] == 0.0f && clamped[3] == 7.0f);
+    float zero_source[4] = { 4.0f, 4.0f, 4.0f, 4.0f };
+    assert(xbox360_nine_patch_clamp_margins(zero_source, 0.0f, 0.0f, clamped));
+    assert(clamped[0] == 0.0f && clamped[1] == 0.0f && clamped[2] == 0.0f && clamped[3] == 0.0f);
+    assert(!xbox360_nine_patch_clamp_margins(nullptr, 32.0f, 32.0f, clamped));
+return 0;
 }

@@ -17,4 +17,11 @@ assert(xbox360_canvas_light_mode_from_shader_source("shader_type canvas_item; re
 assert(xbox360_canvas_light_mode_from_shader_source("shader_type spatial; render_mode unshaded;") == XBOX360_CANVAS_LIGHT_MODE_SHADED);
 assert(xbox360_canvas_light_mode_from_shader_source("shader_type canvas_item; render_mode blend_add, /* unshaded */ light_only;") == XBOX360_CANVAS_LIGHT_MODE_LIGHT_ONLY);
 assert(xbox360_canvas_light_mode_from_shader_source("// render_mode unshaded;\nshader_type canvas_item; render_mode blend_mix;") == XBOX360_CANVAS_LIGHT_MODE_SHADED);
+assert(!xbox360_shader_has_custom_code("shader_type canvas_item;"));
+assert(!xbox360_shader_has_custom_code("shader_type canvas_item; render_mode blend_add, unshaded;"));
+assert(!xbox360_shader_has_custom_code("// uniform vec4 x;\nshader_type canvas_item; render_mode blend_mix;"));
+assert(xbox360_shader_has_custom_code("shader_type canvas_item; uniform vec4 tint; void fragment() {}"));
+assert(xbox360_shader_has_custom_code("shader_type canvas_item; void fragment() { COLOR = vec4(1.0); }"));
+assert(xbox360_shader_has_custom_code("shader_type canvas_item; vertex();"));
+assert(!xbox360_shader_has_custom_code(nullptr));
 return 0;}

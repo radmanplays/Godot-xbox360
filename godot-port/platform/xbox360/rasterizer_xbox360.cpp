@@ -358,10 +358,14 @@ static void draw_nine_patch(Xbox360SoftwareCanvas &canvas, const Transform2D &tr
     const float scale_ratio = ninepatch_mode == 1 ?
             xbox360_nine_patch_scale_ratio(source.size.x, source.size.y,
                     rect.size.x, rect.size.y) : 1.0f;
+    /* Clamp borders to the source extent so the center and border source
+     * rectangles stay inside the texture region. */
+    float patch_margins[4];
+    xbox360_nine_patch_clamp_margins(margins, source.size.x, source.size.y, patch_margins);
     const int x_count = xbox360_nine_patch_build_axis(rect.size.x, source.size.x,
-            margins[0], margins[2], axis_x, x_segments, max_segments, scale_ratio);
+            patch_margins[0], patch_margins[2], axis_x, x_segments, max_segments, scale_ratio);
     const int y_count = xbox360_nine_patch_build_axis(rect.size.y, source.size.y,
-            margins[1], margins[3], axis_y, y_segments, max_segments, scale_ratio);
+            patch_margins[1], patch_margins[3], axis_y, y_segments, max_segments, scale_ratio);
     if (x_count <= 0 || y_count <= 0) {
         memdelete_arr(x_segments);
         memdelete_arr(y_segments);
@@ -685,8 +689,21 @@ void RasterizerCanvasXbox360::canvas_render_items(Item *item, int p_z, const Col
                 storage->material_get_canvas_light_mode(item_material) :
                 (int)XBOX360_CANVAS_LIGHT_MODE_SHADED;
         if (ci->material.is_valid() || ci->material_owner) {
-            log_canvas_unsupported_once(unsupported_canvas_material_logged,
-                    "CanvasItem shader pixel execution and custom parameters");
+            /* Header-only materials contribute blend/light render modes, which
+             * this path implements. Only a real shader body needs the
+             * unsupported diagnostic. */
+            bool custom_shader_code = false;
+            if (storage && item_material.is_valid()) {
+                const RID item_shader = storage->material_get_shader(item_material);
+                if (item_shader.is_valid()) {
+                    const CharString shader_utf8 = storage->shader_get_code(item_shader).utf8();
+                    custom_shader_code = xbox360_shader_has_custom_code(shader_utf8.get_data());
+                }
+            }
+            if (custom_shader_code) {
+                log_canvas_unsupported_once(unsupported_canvas_material_logged,
+                        "CanvasItem shader pixel execution and custom parameters");
+            }
         }
         Vector<float> canvas_skeleton_matrices;
         float canvas_skeleton_base[6] = { 1.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f };
@@ -2288,20 +2305,20 @@ void RasterizerStorageXbox360::particles_simulate(ParticlesData *particles, floa
                 xbox360_particles_random01(particles->random_state));
         if (p.lifetime < 0.01f) p.lifetime = 0.01f;
         Vector3 emission_position;
-        if (emission_shape == 1) {
-            const float theta = xbox360_particles_random01(particles->random_state) *
-                    6.28318530717958647692f;
-            const float z = xbox360_particles_random01(particles->random_state) * 2.0f - 1.0f;
-            const float radial = sqrtf(MAX(0.0f, 1.0f - z * z));
-            const float radius = sphere_radius * powf(xbox360_particles_random01(
-                    particles->random_state), 1.0f / 3.0f);
-            emission_position = Vector3(cosf(theta) * radial, sinf(theta) * radial, z) * radius;
-        } else if (emission_shape == 2) {
+        if (emission_shape == XBOX360_PARTICLE_EMISSION_SPHERE) {
+            /* The pinned 3.5.3 shader spawns on the sphere surface, not in the
+             * volume, so the same two uniforms are mapped to the shell. */
+            float sphere_position[3];
+            xbox360_particle_sphere_shell_position(sphere_radius,
+                    xbox360_particles_random01(particles->random_state),
+                    xbox360_particles_random01(particles->random_state), sphere_position);
+            emission_position = Vector3(sphere_position[0], sphere_position[1], sphere_position[2]);
+        } else if (emission_shape == XBOX360_PARTICLE_EMISSION_BOX) {
             emission_position = Vector3(
                     (xbox360_particles_random01(particles->random_state) * 2.0f - 1.0f) * box_extents.x,
                     (xbox360_particles_random01(particles->random_state) * 2.0f - 1.0f) * box_extents.y,
                     (xbox360_particles_random01(particles->random_state) * 2.0f - 1.0f) * box_extents.z);
-        } else if (emission_shape == 5) {
+        } else if (emission_shape == XBOX360_PARTICLE_EMISSION_RING) {
             const float axis[3] = { ring_axis.x, ring_axis.y, ring_axis.z };
             float ring_position[3] = { 0.0f, 0.0f, 0.0f };
             xbox360_particle_ring_position(axis, ring_inner_radius, ring_radius, ring_height,
@@ -2309,6 +2326,17 @@ void RasterizerStorageXbox360::particles_simulate(ParticlesData *particles, floa
                     xbox360_particles_random01(particles->random_state),
                     xbox360_particles_random01(particles->random_state), ring_position);
             emission_position = Vector3(ring_position[0], ring_position[1], ring_position[2]);
+        } else if (!xbox360_particle_emission_shape_supported(emission_shape)) {
+            /* POINTS and DIRECTED_POINTS need the emission point texture, which
+             * this CPU path does not sample. Report each shape once instead of
+             * silently spawning every particle at the emitter origin. */
+            const uint32_t shape_bit = (emission_shape >= 0 && emission_shape < 32) ?
+                    (1u << emission_shape) : 0x80000000u;
+            if ((unsupported_particle_emission_shapes_logged & shape_bit) == 0) {
+                unsupported_particle_emission_shapes_logged |= shape_bit;
+                xsdk_log_write("godot particles: emission shape %d is unsupported; particles spawn at the emitter origin",
+                        emission_shape);
+            }
         }
         p.position = emission_position;
         Vector3 direction = base_direction.length_squared() > 1.0e-8f ?

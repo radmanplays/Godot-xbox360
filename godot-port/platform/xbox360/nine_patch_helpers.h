@@ -38,6 +38,38 @@ static inline float xbox360_nine_patch_scale_ratio(float source_width, float sou
     return ratio > 1.0f ? ratio : 1.0f;
 }
 
+/* Clamp nine-patch margins to the source extent. Negative, NaN and infinite
+ * margins become 0; when both borders on an axis do not fit, they keep their
+ * ratio but are scaled to the source size so the center and border source
+ * rectangles can never overlap or sample outside the texture. Returns true
+ * when the output differs from the input. */
+static inline bool xbox360_nine_patch_clamp_margins(const float margins[4],
+        float source_width, float source_height, float out[4]) {
+    if (!margins || !out) return false;
+    for (int i = 0; i < 4; ++i) {
+        out[i] = (margins[i] == margins[i] && margins[i] > 0.0f &&
+                margins[i] < FLT_MAX) ? margins[i] : 0.0f;
+    }
+    if (!(source_width > 0.0f)) { out[0] = out[2] = 0.0f; }
+    if (!(source_height > 0.0f)) { out[1] = out[3] = 0.0f; }
+    const float horizontal = out[0] + out[2];
+    if (source_width > 0.0f && horizontal > source_width) {
+        const float scale = source_width / horizontal;
+        out[0] *= scale;
+        out[2] *= scale;
+    }
+    const float vertical = out[1] + out[3];
+    if (source_height > 0.0f && vertical > source_height) {
+        const float scale = source_height / vertical;
+        out[1] *= scale;
+        out[3] *= scale;
+    }
+    for (int i = 0; i < 4; ++i) {
+        if (out[i] != margins[i]) return true;
+    }
+    return false;
+}
+
 /* Returns -1 for invalid arguments or capacity overflow, otherwise the number
  * of non-empty segments written. The center band follows Godot 3.5's canvas
  * shader semantics: stretch, source-sized tiles, or rounded tile-fit count. */

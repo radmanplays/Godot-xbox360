@@ -256,6 +256,7 @@ class RasterizerStorageXbox360 : public RasterizerStorageDummy {
         UNSUPPORTED_RT_ALLOCATION = 1u << 8
     };
     mutable uint32_t unsupported_render_target_effects_logged = 0;
+    mutable uint32_t unsupported_particle_emission_shapes_logged = 0;
     mutable RID_Owner<LightData> light_owner;
     mutable RID_Owner<SkyData> sky_owner;
     mutable RID_Owner<ImmediateData> immediate_owner;

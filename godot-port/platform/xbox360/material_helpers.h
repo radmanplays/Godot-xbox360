@@ -96,6 +96,19 @@ static inline bool xbox360_shader_source_has_token(const char *begin, const char
     return xbox360_shader_find_token(begin, end, token) != NULL;
 }
 
+/* True when a shader body carries uniforms or functions beyond the
+ * `shader_type`/`render_mode` header. Those bodies are not executed by the CPU
+ * renderer, while a header-only shader only contributes render-mode metadata
+ * that the CPU path does implement. */
+static inline bool xbox360_shader_has_custom_code(const char *source) {
+    if (!source) return false;
+    const char *source_end = source + strlen(source);
+    return xbox360_shader_source_has_token(source, source_end, "uniform") ||
+            xbox360_shader_source_has_token(source, source_end, "void") ||
+            xbox360_shader_source_has_token(source, source_end, "fragment") ||
+            xbox360_shader_source_has_token(source, source_end, "vertex");
+}
+
 static inline int xbox360_material_cull_mode_from_shader_source(const char *source) {
     if (!source) return XBOX360_MATERIAL_CULL_BACK;
     const char *source_end = source + strlen(source);

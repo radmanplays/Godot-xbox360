@@ -1376,6 +1376,44 @@ static inline float xbox360_ssr_weight(float step_fraction, float roughness,
     return xbox360_clampf(weight * (0.05f + 0.95f * fresnel), 0.0f, 1.0f);
 }
 
+/* Pinned Godot 3.5.3 ParticlesMaterial emission shapes. The POINTS and
+ * DIRECTED_POINTS shapes need the emission point texture, which this CPU path
+ * does not sample, so they are rejected and documented instead of silently
+ * spawning every particle at the emitter origin. */
+enum Xbox360ParticleEmissionShape {
+    XBOX360_PARTICLE_EMISSION_POINT = 0,
+    XBOX360_PARTICLE_EMISSION_SPHERE = 1,
+    XBOX360_PARTICLE_EMISSION_BOX = 2,
+    XBOX360_PARTICLE_EMISSION_POINTS = 3,
+    XBOX360_PARTICLE_EMISSION_DIRECTED_POINTS = 4,
+    XBOX360_PARTICLE_EMISSION_RING = 5
+};
+
+static inline bool xbox360_particle_emission_shape_supported(int shape) {
+    return shape == XBOX360_PARTICLE_EMISSION_POINT ||
+            shape == XBOX360_PARTICLE_EMISSION_SPHERE ||
+            shape == XBOX360_PARTICLE_EMISSION_BOX ||
+            shape == XBOX360_PARTICLE_EMISSION_RING;
+}
+
+/* Sample the sphere emission shell exactly like the pinned 3.5.3 particle
+ * shader: two uniforms map to a point on the surface, not inside the volume. */
+static inline void xbox360_particle_sphere_shell_position(float radius, float random_a,
+        float random_b, float out[3]) {
+    if (!out) return;
+    if (!(radius > 0.0f) || radius != radius) radius = 0.0f;
+    if (!(random_a >= 0.0f)) random_a = 0.0f;
+    if (!(random_b >= 0.0f)) random_b = 0.0f;
+    if (random_a > 1.0f) random_a = 1.0f;
+    if (random_b > 1.0f) random_b = 1.0f;
+    const float s = random_a * 2.0f - 1.0f;
+    const float t = random_b * 6.28318530717958647692f;
+    const float radial = radius * sqrtf(xbox360_clampf(1.0f - s * s, 0.0f, 1.0f));
+    out[0] = radial * cosf(t);
+    out[1] = radial * sinf(t);
+    out[2] = radius * s;
+}
+
 /* Small deterministic random generator for CPU particle simulation. The
  * sequence is identical on the host and on PowerPC. */
 static inline uint32_t xbox360_particles_random_u32(uint32_t &state) {

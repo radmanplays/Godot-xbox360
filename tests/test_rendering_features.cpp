@@ -1078,6 +1078,36 @@ int main() {
         assert(!xbox360_decode_eac_rg11s_image(rg_block, 0, 3, cropped));
     }
 
+    /* Particle emission-shape contract: the pinned 3.5.3 enum, shell sampling
+     * and rejection of the point-texture shapes. */
+    {
+        assert(xbox360_particle_emission_shape_supported(XBOX360_PARTICLE_EMISSION_POINT));
+        assert(xbox360_particle_emission_shape_supported(XBOX360_PARTICLE_EMISSION_SPHERE));
+        assert(xbox360_particle_emission_shape_supported(XBOX360_PARTICLE_EMISSION_BOX));
+        assert(xbox360_particle_emission_shape_supported(XBOX360_PARTICLE_EMISSION_RING));
+        assert(!xbox360_particle_emission_shape_supported(XBOX360_PARTICLE_EMISSION_POINTS));
+        assert(!xbox360_particle_emission_shape_supported(XBOX360_PARTICLE_EMISSION_DIRECTED_POINTS));
+        assert(!xbox360_particle_emission_shape_supported(6));
+        assert(!xbox360_particle_emission_shape_supported(-1));
+
+        float position[3];
+        for (int i = 0; i <= 10; ++i) {
+            for (int j = 0; j <= 10; ++j) {
+                xbox360_particle_sphere_shell_position(2.0f, (float)i / 10.0f,
+                        (float)j / 10.0f, position);
+                const float length = sqrtf(position[0] * position[0] +
+                        position[1] * position[1] + position[2] * position[2]);
+                assert(fabsf(length - 2.0f) < 1.0e-4f);
+                assert(fabsf(position[2]) <= 2.0f + 1.0e-4f);
+            }
+        }
+        xbox360_particle_sphere_shell_position(0.0f, 0.5f, 0.5f, position);
+        assert(position[0] == 0.0f && position[1] == 0.0f && position[2] == 0.0f);
+        xbox360_particle_sphere_shell_position(3.0f, NAN, -1.0f, position);
+        assert(fabsf(position[0]) < 1.0e-6f && fabsf(position[1]) < 1.0e-6f);
+        assert(fabsf(position[2] + 3.0f) < 1.0e-6f);
+    }
+
     /* BC7 / BPTC RGBA: one reference block per mode, the reserved mode, row
      * stride handling and a cropped 5x3 image made of two blocks. Expected
      * pixels were produced by an independent BC7 decoder. */
@@ -1223,6 +1253,41 @@ int main() {
         assert(!xbox360_decode_bptc_bc7_image(nullptr, 5, 3, bc7_image));
         assert(!xbox360_decode_bptc_bc7_image(bc7_image_source, 0, 3, bc7_image));
         assert(!xbox360_decode_bptc_bc7_image(bc7_image_source, 5, -1, bc7_image));
+    }
+
+
+    /* Glyph atlas fixture: one atlas cell is sampled through a textured quad,
+     * modulation tints it and the clip rectangle cuts the glyph. */
+    {
+        const int glyph_width = 16;
+        const int glyph_height = 8;
+        uint32_t glyph_pixels[16 * 8];
+        for (int i = 0; i < glyph_width * glyph_height; ++i) glyph_pixels[i] = 0xFF101010u;
+        uint8_t atlas[8 * 8 * 4];
+        for (int y = 0; y < 8; ++y) {
+            for (int x = 0; x < 8; ++x) {
+                uint8_t *texel = atlas + (y * 8 + x) * 4;
+                texel[0] = 255;
+                texel[1] = 255;
+                texel[2] = 255;
+                texel[3] = x < 4 ? 255 : 0;
+            }
+        }
+        Xbox360SoftwareCanvas glyph_canvas;
+        glyph_canvas.configure(glyph_pixels, glyph_width, glyph_height);
+        glyph_canvas.set_clip(0, 0, 4, glyph_height);
+        const Xbox360Point quad_a(2.0f, 1.0f), quad_b(8.0f, 1.0f);
+        const Xbox360Point quad_c(8.0f, 5.0f), quad_d(2.0f, 5.0f);
+        glyph_canvas.fill_textured_triangle(quad_a, quad_b, quad_c,
+                Xbox360Point(0.0f, 0.0f), Xbox360Point(0.5f, 0.0f), Xbox360Point(0.5f, 0.5f),
+                atlas, 8, 8, 0xFF00FF00u);
+        glyph_canvas.fill_textured_triangle(quad_a, quad_c, quad_d,
+                Xbox360Point(0.0f, 0.0f), Xbox360Point(0.5f, 0.5f), Xbox360Point(0.0f, 0.5f),
+                atlas, 8, 8, 0xFF00FF00u);
+        assert(glyph_pixels[2 * glyph_width + 3] == 0xFF00FF00u);
+        assert(glyph_pixels[2 * glyph_width + 5] == 0xFF101010u);
+        assert(glyph_pixels[7 * glyph_width + 2] == 0xFF101010u);
+        assert(glyph_pixels[1 * glyph_width + 10] == 0xFF101010u);
     }
 
     return 0;

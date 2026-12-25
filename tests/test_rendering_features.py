@@ -198,7 +198,7 @@ class RenderingFeatureTests(unittest.TestCase):
         self.assertIn("xbox360_particle_acceleration(position_values, velocity_values", renderer)
         self.assertIn('get_real("emission_ring_radius"', renderer)
         self.assertIn('get_real("emission_ring_inner_radius"', renderer)
-        self.assertIn("emission_shape == 5", renderer)
+        self.assertIn("emission_shape == XBOX360_PARTICLE_EMISSION_RING", renderer)
         self.assertIn('get_rid("color_initial_ramp")', renderer)
         self.assertIn('get_rid("color_ramp")', renderer)
         self.assertIn('get_rid("scale_curve")', renderer)
@@ -284,6 +284,12 @@ class RenderingFeatureTests(unittest.TestCase):
         self.assertIn("log_compressed_texture_failure(\"scene\"", renderer)
         self.assertIn("unsupported compressed image format", renderer)
         self.assertIn("xbox360_texture_format_support", renderer)
+        self.assertIn("xbox360_shader_has_custom_code(shader_utf8.get_data())", renderer)
+        self.assertIn("xbox360_nine_patch_clamp_margins(margins, source.size.x, source.size.y, patch_margins)", renderer)
+        self.assertIn("particles spawn at the emitter origin", renderer)
+        self.assertIn("xbox360_particle_sphere_shell_position(sphere_radius", renderer)
+        self.assertIn("xbox360_particle_emission_shape_supported", features)
+        self.assertIn("xbox360_particle_sphere_shell_position", features)
         for helper in (
                 "xbox360_decode_bc2_block", "xbox360_decode_bc2_image",
                 "xbox360_decode_bc3_block", "xbox360_decode_bc3_image",
