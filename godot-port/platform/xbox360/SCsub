@@ -10,6 +10,7 @@ files = [
     "godot_xbox360.cpp",
     "os_xbox360.cpp",
     "rasterizer_xbox360.cpp",
+    "xenos_gpu_backend.cpp",
     "audio_driver_xsdk.cpp",
 ]
 prog = env.add_program("#bin/godot_xbox360", files)
@@ -18,11 +19,28 @@ xsdk_root = env["XSDK_ROOT"]
 title_id = os.environ.get("XBOX360_TITLE_ID", "474F4432")
 title_name = os.environ.get("XBOX360_TITLE_NAME", "Godot Xbox 360")
 title_version = os.environ.get("XBOX360_TITLE_VERSION", "0.1.0.0")
+# SConscript files have no Python script-file global. Resolve paths through
+# SCons so both source-tree and overlay builds find the validator module.
+metadata_dir = env.Dir("#platform/xbox360").abspath
+if metadata_dir not in sys.path:
+    sys.path.insert(0, metadata_dir)
+from title_metadata import validate_title_metadata
+
+try:
+    title_id, title_name, title_version = validate_title_metadata(
+        title_id, title_name, title_version
+    )
+except ValueError as error:
+    raise ValueError("Invalid Xbox 360 XEX title metadata: %s" % error)
+
 
 elf2xex = os.path.join(xsdk_root, "tools", "elf2xex.py")
 xsdk_linker_script = os.path.join(xsdk_root, "src", "xsdk.ld")
 xsdk_library = os.path.join(xsdk_root, "build", "libxsdk.a")
-xex_target = "#bin/godot_xbox360.xex"
+xex_name = os.environ.get("XBOX360_XEX_NAME", "godot_xbox360.xex")
+if os.path.basename(xex_name) != xex_name or not xex_name.endswith(".xex"):
+    raise ValueError("XBOX360_XEX_NAME must be a plain .xex filename")
+xex_target = "#bin/" + xex_name
 command = " ".join([
     shlex.quote(sys.executable),
     shlex.quote(elf2xex),
@@ -34,6 +52,7 @@ command = " ".join([
 ])
 xex = env.Command(xex_target, prog, command)
 env.Depends(xex, elf2xex)
+env.Depends(xex, env.File("#platform/xbox360/title_metadata.py"))
 # SCons does not infer dependencies from the custom LINKCOM string. Re-link
 # when xsdk's linker script or static runtime library changes.
 env.Depends(prog, [xsdk_linker_script, xsdk_library])

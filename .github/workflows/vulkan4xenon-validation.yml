@@ -1,0 +1,139 @@
+name: Vulkan4xenon Xbox 360 compatibility build
+
+on:
+  pull_request:
+    paths:
+      - "docs/GPU_RENDERER_BACKEND_DECISION.md"
+      - "docs/XENOS_BACKEND_DESIGN.md"
+      - "docs/XENOS_GPU_RENDERER_ROADMAP.md"
+      - "godot-port/platform/xbox360/**"
+      - ".github/workflows/vulkan4xenon-validation.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vulkan4xenon-validation-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build Vulkan4xenon library and Xbox 360 test titles
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      XSDK_COMMIT: 9e6de98f6b5d737bce0fecd2864edae94bdd2637
+      V4X_COMMIT: 077b5e2a6e1d2944922e1402c712b5e50bcc3740
+      XSDK_ROOT: /tmp/xsdk
+      XSDK_TOOLCHAIN: /tmp/xsdk-gcc
+      V4X_ROOT: /tmp/vulkan4xenon
+      JOBS: "4"
+
+    steps:
+      - name: Check out port repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install xsdk host build dependencies
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
+          sudo apt-get update
+          sudo apt-get install --yes \
+            build-essential bison flex texinfo \
+            libgmp-dev libmpfr-dev libmpc-dev \
+            curl xz-utils patch python3 git scons cmake ninja-build
+
+      - name: Restore pinned xsdk source cache
+        uses: actions/cache@v4
+        with:
+          path: /tmp/xsdk-src-cache
+          key: xsdk-src-${{ runner.os }}-${{ env.XSDK_COMMIT }}-v1
+
+      - name: Prepare pinned xsdk source
+        run: |
+          set -euo pipefail
+          rm -rf "$XSDK_ROOT"
+          if [ -d /tmp/xsdk-src-cache/.git ]; then
+            cp -a /tmp/xsdk-src-cache "$XSDK_ROOT"
+            git -C "$XSDK_ROOT" checkout --detach "$XSDK_COMMIT" || true
+            git -C "$XSDK_ROOT" reset --hard "$XSDK_COMMIT" || true
+            git -C "$XSDK_ROOT" clean -fdx >/dev/null 2>&1 || true
+          fi
+          if [ "$(git -C "$XSDK_ROOT" rev-parse HEAD 2>/dev/null || true)" != "$XSDK_COMMIT" ] || \
+              [ ! -f "$XSDK_ROOT/src/audio.c" ] || [ ! -f "$XSDK_ROOT/tools/toolchain/build.sh" ]; then
+            rm -rf "$XSDK_ROOT" /tmp/xsdk-src-cache
+            git clone --filter=blob:none https://github.com/xenosworks/xsdk.git "$XSDK_ROOT"
+            git -C "$XSDK_ROOT" checkout --detach "$XSDK_COMMIT"
+          fi
+          test "$(git -C "$XSDK_ROOT" rev-parse HEAD)" = "$XSDK_COMMIT"
+          rm -rf /tmp/xsdk-src-cache
+          mkdir -p /tmp/xsdk-src-cache
+          cp -a "$XSDK_ROOT/.git" /tmp/xsdk-src-cache/
+
+      - name: Restore xsdk PowerPC toolchain cache
+        id: xsdk_cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            /tmp/xsdk-gcc
+            /tmp/xsdk-gcc-work
+          key: xsdk-toolchain-${{ runner.os }}-${{ env.XSDK_COMMIT }}-gcc15.3-newlib4.6-v1
+
+      - name: Build or verify xsdk PowerPC toolchain
+        run: |
+          set -euo pipefail
+          if [ ! -x "$XSDK_TOOLCHAIN/bin/powerpc-xsdk-elf-gcc" ]; then
+            PREFIX="$XSDK_TOOLCHAIN" WORK=/tmp/xsdk-gcc-work JOBS="$JOBS" \
+              bash "$XSDK_ROOT/tools/toolchain/build.sh"
+          fi
+          "$XSDK_TOOLCHAIN/bin/powerpc-xsdk-elf-gcc" -dumpmachine | grep -Fx powerpc-xsdk-elf
+          "$XSDK_TOOLCHAIN/bin/powerpc-xsdk-elf-objdump" --version >/dev/null
+
+      - name: Patch and build pinned xsdk runtime
+        run: |
+          set -euo pipefail
+          python3 scripts/patch_xsdk_audio.py --root "$XSDK_ROOT"
+          python3 scripts/patch_xsdk_fatx_paths.py --root "$XSDK_ROOT"
+          make -C "$XSDK_ROOT" -j"$JOBS" build/libxsdk.a \
+            TOOLCHAIN="$XSDK_TOOLCHAIN/bin/powerpc-xsdk-elf-"
+          test -s "$XSDK_ROOT/build/libxsdk.a"
+          test -s "$XSDK_ROOT/tools/elf2xex.py"
+
+      - name: Fetch pinned Vulkan4xenon source
+        run: |
+          set -euo pipefail
+          rm -rf "$V4X_ROOT"
+          git clone --filter=blob:none https://github.com/xenosworks/vulkan4xenon.git "$V4X_ROOT"
+          git -C "$V4X_ROOT" checkout --detach "$V4X_COMMIT"
+          test "$(git -C "$V4X_ROOT" rev-parse HEAD)" = "$V4X_COMMIT"
+
+      - name: Build Vulkan4xenon library, console test and benchmark
+        run: |
+          set -euo pipefail
+          make -C "$V4X_ROOT" -j"$JOBS" \
+            XSDK="$XSDK_ROOT" \
+            TOOLCHAIN="$XSDK_TOOLCHAIN/bin/powerpc-xsdk-elf-" \
+            PYTHON=python3 all
+          test -s "$V4X_ROOT/build/libvulkan4xenon.a"
+          test -s "$V4X_ROOT/build/vulkan4xenon_test.xex"
+          test -s "$V4X_ROOT/build/vkbench.xex"
+          sha256sum \
+            "$V4X_ROOT/build/libvulkan4xenon.a" \
+            "$V4X_ROOT/build/vulkan4xenon_test.xex" \
+            "$V4X_ROOT/build/vkbench.xex" \
+            > "$V4X_ROOT/build/SHA256SUMS"
+          (cd "$V4X_ROOT/build" && sha256sum -c SHA256SUMS)
+
+      - name: Upload Vulkan4xenon validation outputs
+        uses: actions/upload-artifact@v4
+        with:
+          name: vulkan4xenon-${{ env.V4X_COMMIT }}
+          path: |
+            /tmp/vulkan4xenon/build/libvulkan4xenon.a
+            /tmp/vulkan4xenon/build/vulkan4xenon_test.xex
+            /tmp/vulkan4xenon/build/vkbench.xex
+            /tmp/vulkan4xenon/build/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 14

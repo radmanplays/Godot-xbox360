@@ -2,18 +2,20 @@
 
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <stdint.h>
 #include <vector>
 
 /* Host-only software rasterizer microbenchmark. This deliberately measures a
  * 720p perspective-correct textured quad and depth clear, not a complete
  * Godot frame and not Xbox 360/PowerPC performance. Build with -O3. */
-int main() {
+int main(int argc, char **argv) {
     const int width = 1280;
     const int height = 720;
     const int texture_width = 512;
     const int texture_height = 512;
-    const int frames = 60;
+    const int frames = argc > 1 ? std::atoi(argv[1]) : 60;
+    if (frames <= 0) return 2;
 
     std::vector<uint32_t> pixels((size_t)width * (size_t)height);
     std::vector<float> depth((size_t)width * (size_t)height);

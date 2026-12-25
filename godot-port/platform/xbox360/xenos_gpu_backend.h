@@ -1,0 +1,80 @@
+#ifndef XENOS_GPU_BACKEND_H
+#define XENOS_GPU_BACKEND_H
+
+#include <stdint.h>
+
+#include "software_3d.h"
+#include "xenos_frame_plan.h"
+#include "xenos_fence_guard.h"
+#include "xsdk/gpu.h"
+#include "xsdk/shader.h"
+
+/*
+ * Early Xenos hardware rasterizer for a deliberately narrow Godot 3D subset.
+ *
+ * The scene renderer still performs Godot transforms, clipping and vertex
+ * lighting on the CPU. This backend uploads the resulting screen-space
+ * vertices and lets Xenos perform triangle rasterization and depth testing.
+ * Unsupported frames use the existing software renderer instead.
+ */
+class Xbox360XenosGpuBackend {
+public:
+    enum {
+        GPU_VERTEX_CAPACITY = 32768,
+        GPU_BACKGROUND_VERTICES = 6,
+        GPU_FRAME_WAIT_MS = 1000
+    };
+
+private:
+    struct GpuVertex {
+        float position[4];
+        float color[4];
+    };
+
+    XsdkShader vertex_shader;
+    XsdkShader pixel_shader;
+    volatile uint32_t *vertex_buffer;
+    uint32_t width;
+    uint32_t height;
+    uint32_t clear_color;
+    bool initialized;
+    bool vertex_shader_loaded;
+    bool pixel_shader_loaded;
+    Xbox360XenosFramePlan frame_plan;
+    Xbox360XenosFenceGuard fence_guard;
+
+    XsdkDepthStencilState background_depth_state;
+    XsdkDepthStencilState scene_depth_state;
+    XsdkRasterState raster_state;
+    XsdkBlendState blend_state;
+
+    bool append_vertex(float x, float y, float z, float w, uint32_t argb);
+    bool append_background(uint32_t argb);
+    bool append_screen_vertex(const Xbox360Software3DVertex &vertex,
+            bool p_perspective, float p_near, float p_far);
+
+public:
+    Xbox360XenosGpuBackend();
+
+    bool initialize(uint32_t p_width, uint32_t p_height);
+    void begin_frame();
+    void set_clear_color(uint32_t p_argb);
+    uint32_t get_clear_color() const { return clear_color; }
+    void mark_unsupported();
+    bool begin_scene(uint32_t p_background_argb, bool p_supported);
+    void submit_triangle(const Xbox360Software3DVertex &a,
+            const Xbox360Software3DVertex &b, const Xbox360Software3DVertex &c,
+            bool p_perspective_correct, float p_near, float p_far);
+    // Returns true once the Xenos path has been attempted. False means the
+    // software presenter should be used; true means it must not overwrite a
+    // possibly in-flight GPU resolve with a CPU upload.
+    bool present(uint32_t p_front_buffer_address);
+    void finalize();
+    void device_closed();
+
+    bool is_initialized() const { return initialized; }
+    bool is_frame_supported() const { return frame_plan.is_supported(); }
+    uint32_t get_frame_rejection_mask() const { return frame_plan.rejection_mask_value(); }
+};
+
+#endif

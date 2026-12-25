@@ -8,18 +8,26 @@
 
 #include "main/main.h"
 #include "os_xbox360.h"
+#include "sidecar_path.h"
 
 int main(int argc, char *argv[]) {
     OS_Xbox360 os;
 
-    const char *executable = (argc > 0 && argv && argv[0]) ? argv[0] : "game:\\godot_xbox360.xex";
+    const CharString executable_path_utf8 = os.get_executable_path().utf8();
+    const char *executable = executable_path_utf8.get_data();
 
     // XAM's normal title launch does not supply desktop-style command-line
-    // options. Load the exported Godot PCK beside the title by default. A
-    // launch mechanism that does supply arguments can override this default.
+    // options. Godot's PC exporter writes the PCK beside the XEX using the
+    // same basename, so derive the sidecar path from the loaded XEX path. A launch
+    // mechanism that supplies arguments can still override this default.
+    char default_pack_path[260];
+    if (!xbox360_make_sidecar_pck_path(executable, default_pack_path, sizeof(default_pack_path))) {
+        return 255;
+    }
+
     char *default_arguments[] = {
         const_cast<char *>("--main-pack"),
-        const_cast<char *>("game:\\godot_xbox360.pck")
+        default_pack_path
     };
     const int setup_argc = argc > 1 ? argc - 1 : 2;
     char **setup_argv = argc > 1 ? &argv[1] : default_arguments;

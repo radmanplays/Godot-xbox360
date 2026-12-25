@@ -1,0 +1,129 @@
+name: Xbox 360 editor exporter validation
+
+on:
+  pull_request:
+    paths:
+      - "godot-port/platform/xbox360/**"
+      - "scripts/**"
+      - "tests/**"
+      - ".github/workflows/editor-export-validation.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: editor-export-validation-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  editor-exporter:
+    name: Build Godot editor with Xbox 360 exporter
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      GODOT_COMMIT: 6c814135b69d4e703956bacc2073b4b179ff5a00
+      GODOT_SOURCE: /tmp/godot-3.5.3
+      GODOT_EDITOR: /tmp/godot-3.5.3/bin/godot.x11.opt.tools.64
+      JOBS: "2"
+
+    steps:
+      - name: Check out port repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Read version metadata
+        run: |
+          VERSION="$(tr -d '\r\n' < VERSION)"
+          test -n "$VERSION"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "SHORT_SHA=${GITHUB_SHA::12}" >> "$GITHUB_ENV"
+
+      - name: Install Godot X11 editor dependencies
+        run: |
+          # These builds use Ubuntu packages only. Remove the runner's optional Microsoft feed,
+          # which can return 403 and otherwise make apt-get update fail before the build starts.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
+          sudo apt-get update
+          sudo apt-get install --yes \
+            build-essential pkg-config python3 scons git \
+            libx11-dev libxcursor-dev libxinerama-dev libxrandr-dev \
+            libxrender-dev libxi-dev libxfixes-dev libxext-dev \
+            libgl1-mesa-dev libglu1-mesa-dev libasound2-dev \
+            libpulse-dev libudev-dev xvfb
+
+      - name: Restore pinned Godot source cache
+        uses: actions/cache@v4
+        with:
+          path: /tmp/godot-src-cache
+          key: godot-src-${{ runner.os }}-${{ env.GODOT_COMMIT }}-v1
+
+      - name: Fetch pinned Godot 3.5.3 source
+        run: |
+          set -euo pipefail
+          # GitHub occasionally resets large filtered clones. Retry the complete
+          # clone-and-checkout transaction so a partial promisor clone is discarded.
+          for attempt in 1 2 3 4 5; do
+            rm -rf "$GODOT_SOURCE"
+            if [ -d /tmp/godot-src-cache/.git ]; then
+              cp -a /tmp/godot-src-cache "$GODOT_SOURCE"
+              git -C "$GODOT_SOURCE" checkout --detach "$GODOT_COMMIT" || true
+              # Cache contains .git only; restore working files from the object store.
+              git -C "$GODOT_SOURCE" reset --hard "$GODOT_COMMIT" || true
+            else
+              if git clone --filter=blob:none https://github.com/godotengine/godot.git "$GODOT_SOURCE"; then
+                git -C "$GODOT_SOURCE" checkout --detach "$GODOT_COMMIT" || true
+              fi
+            fi
+            if [ "$(git -C "$GODOT_SOURCE" rev-parse HEAD 2>/dev/null || true)" = "$GODOT_COMMIT" ] && \
+                [ -f "$GODOT_SOURCE/SConstruct" ] && [ -d "$GODOT_SOURCE/platform" ] && \
+                [ -f "$GODOT_SOURCE/drivers/SCsub" ]; then
+              rm -rf /tmp/godot-src-cache
+              mkdir -p /tmp/godot-src-cache
+              cp -a "$GODOT_SOURCE/.git" /tmp/godot-src-cache/
+              break
+            fi
+            rm -rf /tmp/godot-src-cache
+            if [ "$attempt" -eq 5 ]; then
+              echo "Failed to fetch pinned Godot source after $attempt attempts." >&2
+              exit 1
+            fi
+            echo "Pinned Godot fetch failed; retrying in $((attempt * 10)) seconds." >&2
+            sleep "$((attempt * 10))"
+          done
+
+      - name: Install Xbox 360 platform and editor exporter
+        env:
+          GODOT_SOURCE: /tmp/godot-3.5.3
+        run: bash scripts/install_godot_port.sh
+
+      - name: Build host editor with all discovered export platforms
+        working-directory: /tmp/godot-3.5.3
+        run: |
+          scons platform=x11 tools=yes target=release_debug -j"$JOBS"
+
+      - name: Verify Xbox 360 exporter is linked into the editor
+        run: |
+          test -x "$GODOT_EDITOR"
+          "$GODOT_EDITOR" --version
+          nm -C "$GODOT_EDITOR" | grep -F "register_xbox360_exporter()"
+
+      - name: Export fixture projects through Xbox 360 presets
+        run: bash scripts/validate_editor_export.sh
+
+      - name: Upload custom host editor
+        uses: actions/upload-artifact@v4
+        with:
+          name: godot-xbox360-editor-${{ env.VERSION }}-${{ env.SHORT_SHA }}
+          path: ${{ env.GODOT_EDITOR }}
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Package editor plus templates when templates are supplied
+        if: ${{ hashFiles('godot-port/xbox360_debug.xex', 'godot-port/xbox360_release.xex') != '' }}
+        run: |
+          python3 scripts/package_release.py dist --version "$VERSION" \
+            --templates-dir godot-port --editor "$GODOT_EDITOR"
+          (cd "dist/godot-xbox360-$VERSION" && sha256sum -c SHA256SUMS)
+          echo "Packaged custom editor bundle at dist/godot-xbox360-$VERSION.zip"

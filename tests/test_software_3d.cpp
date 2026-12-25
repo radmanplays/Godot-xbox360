@@ -10,6 +10,12 @@ static uint32_t pixel_at(const uint32_t *pixels, int width, int x, int y) {
 }
 
 int main() {
+    assert(!xbox360_software_3d_should_cull(1.0, XBOX360_SOFTWARE_3D_CULL_BACK));
+    assert(xbox360_software_3d_should_cull(-1.0, XBOX360_SOFTWARE_3D_CULL_BACK));
+    assert(xbox360_software_3d_should_cull(1.0, XBOX360_SOFTWARE_3D_CULL_FRONT));
+    assert(!xbox360_software_3d_should_cull(-1.0, XBOX360_SOFTWARE_3D_CULL_FRONT));
+    assert(!xbox360_software_3d_should_cull(1.0, XBOX360_SOFTWARE_3D_CULL_DISABLED));
+
     uint32_t pixels[16 * 16];
     float depth[16 * 16];
     Xbox360Software3D renderer;
@@ -105,6 +111,23 @@ int main() {
     renderer.clear_depth();
     assert(renderer.draw_triangle(ta, tb, tc, false, rgba, 2, 2, true));
     assert(pixel_at(pixels, 16, 3, 3) == 0xFFFF0000u); // wrapped to texel (0,0)
+
+    /* Mirrored repeat reflects u=1.25 to 0.75, selecting the green top-right texel. */
+    for (size_t i = 0; i < 16 * 16; ++i) pixels[i] = 0xFF000000u;
+    renderer.clear_depth();
+    assert(renderer.draw_triangle(ta, tb, tc, false, rgba, 2, 2, true, false, true));
+    assert(pixel_at(pixels, 16, 3, 3) == 0xFF00FF00u);
+
+    /* The 3D material sampler honors TEXTURE_FLAG_FILTER; the normalized
+     * center coordinate bilinearly averages all four 2x2 texels. */
+    for (size_t i = 0; i < 16 * 16; ++i) pixels[i] = 0xFF000000u;
+    renderer.clear_depth();
+    const Xbox360Software3DVertex center_uv_a(1, 1, 2, 0xFFFFFFFFu, 0.5f, 0.5f);
+    const Xbox360Software3DVertex center_uv_b(14, 1, 2, 0xFFFFFFFFu, 0.5f, 0.5f);
+    const Xbox360Software3DVertex center_uv_c(1, 14, 2, 0xFFFFFFFFu, 0.5f, 0.5f);
+    assert(renderer.draw_triangle(center_uv_a, center_uv_b, center_uv_c,
+            false, rgba, 2, 2, false, true));
+    assert(pixel_at(pixels, 16, 3, 3) == 0xFF808080u);
 
     /* Finite source UVs can overflow during perspective interpolation when
      * paired with a very near depth. The sampler must reject the resulting

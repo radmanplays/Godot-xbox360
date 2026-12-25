@@ -1,4 +1,5 @@
 #include "software_canvas.h"
+#include "multimesh_helpers.h"
 #include <assert.h>
 #include <stdint.h>
 #include <string.h>
@@ -12,6 +13,49 @@ int main() {
     assert(xbox360_argb_to_frontbuffer_word(0xA1B2C3D4u) == 0xD4C3B2A1u);
     assert(xbox360_argb_to_frontbuffer_word(0xFF000000u) == 0x000000FFu);
     assert(xbox360_argb_to_frontbuffer_word(0xFFFF0000u) == 0x0000FFFFu);
+
+    assert(xbox360_clamp_uv_component(-0.2f, 0.25f, 0.75f) == 0.25f);
+    assert(xbox360_clamp_uv_component(0.5f, 0.25f, 0.75f) == 0.5f);
+    assert(xbox360_clamp_uv_component(1.2f, 0.25f, 0.75f) == 0.75f);
+    assert(xbox360_clamp_uv_component(0.1f, 0.75f, 0.25f) == 0.25f);
+    const Xbox360Point clipped_uv = xbox360_clamp_uv(
+            Xbox360Point(-0.5f, 1.5f), 0.2f, 0.8f, 0.3f, 0.7f);
+    assert(clipped_uv.x == 0.2f && clipped_uv.y == 0.7f);
+
+    Xbox360MultiMeshLayout layout;
+    assert(xbox360_multimesh_compute_layout(XBOX360_MULTIMESH_TRANSFORM_2D,
+            XBOX360_MULTIMESH_COLOR_NONE, XBOX360_MULTIMESH_CUSTOM_NONE, layout));
+    assert(layout.transform_floats == 8 && layout.color_floats == 0 &&
+            layout.custom_floats == 0 && layout.stride_floats == 8);
+    assert(xbox360_multimesh_compute_layout(XBOX360_MULTIMESH_TRANSFORM_3D,
+            XBOX360_MULTIMESH_COLOR_8BIT, XBOX360_MULTIMESH_CUSTOM_FLOAT, layout));
+    assert(layout.transform_floats == 12 && layout.color_floats == 1 &&
+            layout.custom_floats == 4 && layout.stride_floats == 17);
+    assert(!xbox360_multimesh_compute_layout(99, 0, 0, layout));
+    assert(!xbox360_multimesh_compute_layout(0, 99, 0, layout));
+    assert(!xbox360_multimesh_compute_layout(0, 0, 99, layout));
+    const float multimesh_2d_storage[8] = {
+        2.0f, 3.0f, 0.0f, 11.0f,
+        5.0f, 7.0f, 0.0f, 13.0f
+    };
+    float multimesh_3d_rows[12] = {};
+    xbox360_multimesh_2d_to_3d_rows(multimesh_2d_storage, multimesh_3d_rows);
+    assert(multimesh_3d_rows[0] == 2.0f && multimesh_3d_rows[1] == 3.0f &&
+            multimesh_3d_rows[2] == 0.0f && multimesh_3d_rows[3] == 11.0f);
+    assert(multimesh_3d_rows[4] == 5.0f && multimesh_3d_rows[5] == 7.0f &&
+            multimesh_3d_rows[6] == 0.0f && multimesh_3d_rows[7] == 13.0f);
+    assert(multimesh_3d_rows[8] == 0.0f && multimesh_3d_rows[9] == 0.0f &&
+            multimesh_3d_rows[10] == 1.0f && multimesh_3d_rows[11] == 0.0f);
+    assert(xbox360_multimesh_visible_count(12, -1) == 12);
+    assert(xbox360_multimesh_visible_count(12, 4) == 4);
+    assert(xbox360_multimesh_visible_count(12, 99) == 12);
+    assert(xbox360_multimesh_visible_count(12, 0) == 0);
+    assert(xbox360_multimesh_visible_count(0, -1) == 0);
+    assert(xbox360_multimesh_component_to_u8(0.0f) == 0);
+    assert(xbox360_multimesh_component_to_u8(0.5f) == 128);
+    assert(xbox360_multimesh_component_to_u8(1.0f) == 255);
+    assert(xbox360_multimesh_component_to_u8(-1.0f) == 0);
+    assert(xbox360_multimesh_component_to_u8(NAN) == 0);
 
     uint32_t pixels[8 * 8];
     memset(pixels, 0, sizeof(pixels));
@@ -39,6 +83,28 @@ int main() {
     assert(triangle_a == 1 && triangle_b == 3 && triangle_c == 2);
     assert(!xbox360_get_triangle_indices(indexed_triangles, 7, 6, 4, 2,
             triangle_a, triangle_b, triangle_c));
+
+    /* Godot indexed/unindexed triangle lists, alternating-winding strips and fans. */
+    int mesh_a = -1, mesh_b = -1, mesh_c = -1;
+    const int mesh_indices[] = { 4, 2, 0, 1, 3 };
+    assert(xbox360_mesh_triangle_count(XBOX360_MESH_PRIMITIVE_TRIANGLES, 7) == 2);
+    assert(xbox360_mesh_triangle_count(XBOX360_MESH_PRIMITIVE_TRIANGLE_STRIP, 5) == 3);
+    assert(xbox360_mesh_triangle_count(XBOX360_MESH_PRIMITIVE_TRIANGLE_FAN, 5) == 3);
+    assert(xbox360_mesh_triangle_count(1, 5) == 0);
+    assert(xbox360_mesh_get_triangle_indices(XBOX360_MESH_PRIMITIVE_TRIANGLES,
+            mesh_indices, 3, 5, 0, mesh_a, mesh_b, mesh_c));
+    assert(mesh_a == 4 && mesh_b == 2 && mesh_c == 0);
+    assert(xbox360_mesh_get_triangle_indices(XBOX360_MESH_PRIMITIVE_TRIANGLE_STRIP,
+            NULL, 0, 5, 1, mesh_a, mesh_b, mesh_c));
+    assert(mesh_a == 1 && mesh_b == 3 && mesh_c == 2);
+    assert(xbox360_mesh_get_triangle_indices(XBOX360_MESH_PRIMITIVE_TRIANGLE_FAN,
+            NULL, 0, 5, 2, mesh_a, mesh_b, mesh_c));
+    assert(mesh_a == 0 && mesh_b == 3 && mesh_c == 4);
+    assert(!xbox360_mesh_get_triangle_indices(XBOX360_MESH_PRIMITIVE_TRIANGLES,
+            mesh_indices, 3, 5, 1, mesh_a, mesh_b, mesh_c));
+    const int bad_mesh_indices[] = { 0, 1, 8 };
+    assert(!xbox360_mesh_get_triangle_indices(XBOX360_MESH_PRIMITIVE_TRIANGLES,
+            bad_mesh_indices, 3, 5, 0, mesh_a, mesh_b, mesh_c));
 
     canvas.fill_rect(1, 1, 3, 2, 0xFFFF0000u);
     assert(pixel_at(pixels, 8, 1, 1) == 0xFFFF0000u);
@@ -99,6 +165,33 @@ int main() {
             Xbox360Point(0, 0), Xbox360Point(1, 0), Xbox360Point(0, 1), texture, 1, 1, 0xFFFFFFFFu);
     assert(pixel_at(pixels, 8, 1, 1) == 0xFFFF0000u);
 
+    /* Godot DynamicFont/BitmapFont glyph atlases are grayscale-alpha
+     * textures rendered through the same textured-region path. This
+     * fixture models an RGBA8-converted LA8 glyph and its colour modulation. */
+    const uint8_t glyph_texel[4] = { 255, 255, 255, 128 };
+    canvas.clear(0xFF000000u);
+    canvas.fill_textured_triangle(
+            Xbox360Point(1, 1), Xbox360Point(6, 1), Xbox360Point(1, 6),
+            Xbox360Point(0, 0), Xbox360Point(1, 0), Xbox360Point(0, 1),
+            glyph_texel, 1, 1, 0xFF80C0FFu);
+    assert(pixel_at(pixels, 8, 2, 2) == 0xFF406080u);
+
+    /* CANVAS_RECT_CLIP_UV clamps the interpolated fragment UV. Clamping
+     * vertices first would produce texel 3 (blue); per-fragment clamp at
+     * u=0.25 selects texel 2 (green). */
+    const uint8_t clip_texture[8 * 4] = {
+        255, 0, 0, 255, 255, 255, 0, 255,
+        0, 255, 0, 255, 0, 0, 255, 255,
+        255, 255, 255, 255, 0, 255, 255, 255,
+        255, 0, 255, 255, 0, 0, 0, 255
+    };
+    canvas.clear(0xFF000000u);
+    canvas.fill_textured_triangle(
+            Xbox360Point(0, 0), Xbox360Point(7, 0), Xbox360Point(0, 7),
+            Xbox360Point(-1.0f, 0.5f), Xbox360Point(1.0f, 0.5f), Xbox360Point(1.0f, 0.5f),
+            clip_texture, 8, 1, 0xFFFFFFFFu, false, false, false, true, 0.25f, 0.75f, 0.0f, 1.0f);
+    assert(pixel_at(pixels, 8, 1, 1) == 0xFF00FF00u);
+
     /* Repeated texture coordinates wrap like the CANVAS_RECT_TILE path;
      * ordinary texture coordinates clamp to the final texel. */
     const uint8_t stripe_texture[8] = { 255, 0, 0, 255, 0, 0, 255, 255 };
@@ -112,7 +205,19 @@ int main() {
             Xbox360Point(1.25f, 0.25f), Xbox360Point(1.25f, 0.25f), Xbox360Point(1.25f, 0.25f),
             stripe_texture, 2, 1, 0xFFFFFFFFu, false);
     assert(pixel_at(pixels, 8, 1, 1) == 0xFF0000FFu);
+    /* Mirrored repeat reflects the odd tile: 1.25 maps to 0.75 (blue). */
+    canvas.clear(0xFF000000u);
+    canvas.fill_textured_triangle(Xbox360Point(0, 0), Xbox360Point(7, 0), Xbox360Point(0, 7),
+            Xbox360Point(1.25f, 0.25f), Xbox360Point(1.25f, 0.25f), Xbox360Point(1.25f, 0.25f),
+            stripe_texture, 2, 1, 0xFFFFFFFFu, true, false, true);
+    assert(pixel_at(pixels, 8, 1, 1) == 0xFF0000FFu);
 
+    /* TEXTURE_FLAG_FILTER uses bilinear sampling at the half-texel midpoint. */
+    canvas.clear(0xFF000000u);
+    canvas.fill_textured_triangle(Xbox360Point(0, 0), Xbox360Point(7, 0), Xbox360Point(0, 7),
+            Xbox360Point(0.5f, 0.5f), Xbox360Point(0.5f, 0.5f), Xbox360Point(0.5f, 0.5f),
+            stripe_texture, 2, 1, 0xFFFFFFFFu, false, true);
+    assert(pixel_at(pixels, 8, 1, 1) == 0xFF800080u);
     /* Vertex colours interpolate across untextured and textured triangles. */
     canvas.clear(0xFF000000u);
     canvas.fill_colored_triangle(Xbox360Point(1, 1), Xbox360Point(6, 1), Xbox360Point(1, 6),
@@ -141,6 +246,130 @@ int main() {
     canvas.draw_line(-1000000.0f, 4.0f, 1000000.0f, 4.0f, 1.0f, 0xFFFFFFFFu);
     assert(pixel_at(pixels, 8, 0, 4) == 0xFFFFFFFFu);
     assert(pixel_at(pixels, 8, 7, 4) == 0xFFFFFFFFu);
+
+    /* Canvas lights: additive/subtractive/mix passes follow the GLES3 light
+     * pass (base colour without canvas modulate, light texture * colour *
+     * energy, light-pass blend equations). */
+    {
+        uint32_t light_pixels[4 * 4];
+        Xbox360SoftwareCanvas light_canvas;
+        light_canvas.configure(light_pixels, 4, 4);
+        light_canvas.clear(0xFF202020u);
+        const uint8_t white_light[4] = { 255, 255, 255, 255 };
+        Xbox360CanvasLightContext light;
+        light.rgba = white_light;
+        light.width = 1;
+        light.height = 1;
+        light.filter = false;
+        /* Light rect covers the left half: pixel x=3 is outside [0, 1). */
+        light.ux = 1.0f / 2.0f; light.uy = 0.0f; light.u0 = 0.0f;
+        light.vx = 0.0f; light.vy = 1.0f / 4.0f; light.v0 = 0.0f;
+        light.color[0] = 1.0f; light.color[1] = 0.5f; light.color[2] = 0.25f;
+        light.color[3] = 1.0f;
+        /* ADD over 0x202020 with opaque 0x808080 item: adds item*light. */
+        light.mode = XBOX360_CANVAS_LIGHT_ADD;
+        light_canvas.begin_light_pass(&light);
+        light_canvas.put_pixel(1, 1, 0xFF808080u);
+        light_canvas.end_light_pass();
+        assert(light_pixels[1 * 4 + 1] == 0xFFA06040u);
+        /* Outside the light UV rectangle the light pass stays unchanged. */
+        light_canvas.begin_light_pass(&light);
+        light_canvas.put_pixel(3, 1, 0xFF808080u);
+        light_canvas.end_light_pass();
+        assert(light_pixels[1 * 4 + 3] == 0xFF202020u);
+        /* ADD respects source alpha: alpha 0x80 halves the added light. */
+        light_canvas.clear(0xFF202020u);
+        light_canvas.begin_light_pass(&light);
+        light_canvas.put_pixel(1, 1, 0x80808080u);
+        light_canvas.end_light_pass();
+        assert(light_pixels[1 * 4 + 1] == 0xFF604030u);
+        /* SUB subtracts item*light and clamps at zero. */
+        light_canvas.clear(0xFF808080u);
+        light.mode = XBOX360_CANVAS_LIGHT_SUB;
+        light_canvas.begin_light_pass(&light);
+        light_canvas.put_pixel(1, 1, 0xFFFFFFFFu);
+        light_canvas.end_light_pass();
+        assert(light_pixels[1 * 4 + 1] == 0xFF000140u);
+        /* MIX replaces with lit item weighted by source alpha. */
+        light_canvas.clear(0xFF808080u);
+        light.mode = XBOX360_CANVAS_LIGHT_MIX;
+        light_canvas.begin_light_pass(&light);
+        light_canvas.put_pixel(1, 1, 0xFF808080u);
+        light_canvas.end_light_pass();
+        assert(light_pixels[1 * 4 + 1] == 0xFF804020u);
+        /* Light alpha (energy) attenuates the pass. */
+        light.mode = XBOX360_CANVAS_LIGHT_ADD;
+        light.color[3] = 0.5f;
+        light_canvas.clear(0xFF000000u);
+        light_canvas.begin_light_pass(&light);
+        light_canvas.put_pixel(1, 1, 0xFFFFFFFFu);
+        light_canvas.end_light_pass();
+        assert(light_pixels[1 * 4 + 1] == 0xFF804020u);
+        /* MASK follows the pinned GLES3 MIX blend path. */
+        light.color[3] = 1.0f;
+        light_canvas.clear(0xFF808080u);
+        light.mode = XBOX360_CANVAS_LIGHT_MASK;
+        light_canvas.begin_light_pass(&light);
+        light_canvas.put_pixel(1, 1, 0xFF808080u);
+        light_canvas.end_light_pass();
+        assert(light_pixels[1 * 4 + 1] == 0xFF804020u);
+    }
+
+    /* CanvasItemMaterial blend modes are tested against the CPU equations. */
+    canvas.configure(pixels, 8, 8);
+    canvas.set_transparent_target(false);
+    canvas.clear(0xFF202020u);
+    canvas.set_blend_mode(XBOX360_CANVAS_BLEND_ADD);
+    canvas.put_pixel(1, 1, 0x80402010u);
+    assert(pixel_at(pixels, 8, 1, 1) == 0xFF403028u);
+
+    canvas.clear(0xFF808080u);
+    canvas.set_blend_mode(XBOX360_CANVAS_BLEND_SUB);
+    canvas.put_pixel(1, 1, 0x80402010u);
+    assert(pixel_at(pixels, 8, 1, 1) == 0xFF607078u);
+
+    canvas.clear(0xFF808080u);
+    canvas.set_blend_mode(XBOX360_CANVAS_BLEND_MUL);
+    canvas.put_pixel(1, 1, 0x804080C0u);
+    assert(pixel_at(pixels, 8, 1, 1) == 0xFF204060u);
+
+    canvas.clear(0xFF202020u);
+    canvas.set_blend_mode(XBOX360_CANVAS_BLEND_PREMULTIPLIED_ALPHA);
+    canvas.put_pixel(1, 1, 0x80402010u);
+    assert(pixel_at(pixels, 8, 1, 1) == 0xFF302018u);
+
+    canvas.clear(0xFF000000u);
+    canvas.set_blend_mode(XBOX360_CANVAS_BLEND_DISABLED);
+    canvas.put_pixel(1, 1, 0x80FF0000u);
+    assert(pixel_at(pixels, 8, 1, 1) == 0xFF800000u);
+
+    canvas.set_transparent_target(true);
+    canvas.clear(0x40404040u);
+    canvas.set_blend_mode(XBOX360_CANVAS_BLEND_ADD);
+    canvas.put_pixel(1, 1, 0x80402010u);
+    assert(pixel_at(pixels, 8, 1, 1) == 0x80605048u);
+
+    canvas.clear(0x80808080u);
+    canvas.set_blend_mode(XBOX360_CANVAS_BLEND_SUB);
+    canvas.put_pixel(1, 1, 0x80402010u);
+    assert(pixel_at(pixels, 8, 1, 1) == 0x40607078u);
+
+    canvas.clear(0x80808080u);
+    canvas.set_blend_mode(XBOX360_CANVAS_BLEND_MUL);
+    canvas.put_pixel(1, 1, 0x804080C0u);
+    assert(pixel_at(pixels, 8, 1, 1) == 0x40204060u);
+
+    canvas.clear(0x40404040u);
+    canvas.set_blend_mode(XBOX360_CANVAS_BLEND_PREMULTIPLIED_ALPHA);
+    canvas.put_pixel(1, 1, 0x80402010u);
+    assert(pixel_at(pixels, 8, 1, 1) == 0xA0403028u);
+
+    canvas.clear(0xFFFFFFFFu);
+    canvas.set_blend_mode(XBOX360_CANVAS_BLEND_DISABLED);
+    canvas.put_pixel(1, 1, 0x00000000u);
+    assert(pixel_at(pixels, 8, 1, 1) == 0x00000000u);
+    canvas.set_blend_mode(XBOX360_CANVAS_BLEND_MIX);
+    canvas.set_transparent_target(false);
 
     canvas.configure(pixels, -1, 8);
     canvas.clear(0xFFFFFFFFu);
