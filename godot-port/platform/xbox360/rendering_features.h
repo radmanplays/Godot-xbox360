@@ -1423,6 +1423,16 @@ static inline void xbox360_particle_orient_to_emission_normal(
     result[2] = tangent[2] * direction[0] + bitangent[2] * direction[1] + n[2] * direction[2];
 }
 
+/* FLAG_DISABLE_Z uses the 2D normal texture's XY basis directly, matching
+ * ParticlesMaterial's mat2(normal.xy, normal.yx * vec2(1, -1)) transform. */
+static inline void xbox360_particle_orient_to_emission_normal_2d(
+        const float direction[3], const float normal[3], float result[3]) {
+    if (!direction || !normal || !result) return;
+    result[0] = normal[0] * direction[0] + normal[1] * direction[1];
+    result[1] = normal[1] * direction[0] - normal[0] * direction[1];
+    result[2] = 0.0f;
+}
+
 /* Godot ParticlesMaterial exposes angle and angular velocity in degrees. */
 static inline float xbox360_particle_degrees_to_radians(float degrees) {
     return degrees * 0.017453292519943295f;
