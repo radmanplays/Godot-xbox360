@@ -2601,4 +2601,108 @@ static inline bool xbox360_decode_eac_rg11_image(const uint8_t *source, int widt
     return true;
 }
 
+
+/* Signed EAC R11 stores a signed 8-bit base codeword and expands to the
+ * normalized [-1023, 1023] domain before mapping into the RGBA8 cache. */
+static inline void xbox360_decode_eac_r11s_block(const uint8_t *block, uint8_t *rgba,
+        int stride_bytes) {
+    if (!block || !rgba || stride_bytes < 16) return;
+    unsigned long long bits = 0;
+    for (int i = 0; i < 8; ++i) bits = (bits << 8) | block[i];
+    static const signed char modifier_table[16][8] = {
+        { -3, -6,  -9, -15, 2, 5, 8, 14 }, { -3, -7, -10, -13, 2, 6, 9, 12 },
+        { -2, -5,  -8, -13, 1, 4, 7, 12 }, { -2, -4,  -6, -13, 1, 3, 5, 12 },
+        { -3, -6,  -8, -12, 2, 5, 7, 11 }, { -3, -7,  -9, -11, 2, 6, 8, 10 },
+        { -4, -7,  -8, -11, 3, 6, 7, 10 }, { -3, -5,  -8, -11, 2, 4, 7, 10 },
+        { -2, -6,  -8, -10, 1, 5, 7,  9 }, { -2, -5,  -8, -10, 1, 4, 7,  9 },
+        { -2, -4,  -8, -10, 1, 3, 7,  9 }, { -2, -5,  -7, -10, 1, 4, 6,  9 },
+        { -3, -4,  -7, -10, 2, 3, 6,  9 }, { -1, -2,  -3, -10, 0, 1, 2,  9 },
+        { -4, -6,  -8,  -9, 3, 5, 7,  8 }, { -3, -5,  -7,  -9, 2, 4, 6,  8 }
+    };
+    const int raw_base = (int)((bits >> 56) & 0xFF);
+    int base = raw_base < 128 ? raw_base : raw_base - 256;
+    if (base == -128) base = -127;
+    const int multiplier = (int)((bits >> 52) & 0xF);
+    const int table_index = (int)((bits >> 48) & 0xF);
+    const int modifier_scale = multiplier ? multiplier * 8 : 1;
+    for (int y = 0; y < 4; ++y) {
+        for (int x = 0; x < 4; ++x) {
+            const int index = (int)((bits >> ((15 - (x * 4 + y)) * 3)) & 0x7);
+            int value = base * 8 + modifier_table[table_index][index] * modifier_scale;
+            if (value < -1023) value = -1023;
+            if (value > 1023) value = 1023;
+            const int biased = value + 1023;
+            const uint8_t value8 = (uint8_t)((biased * 255 + 1023) / 2046);
+            uint8_t *pixel = rgba + (size_t)y * (size_t)stride_bytes + (size_t)x * 4;
+            pixel[0] = value8;
+            pixel[1] = 0;
+            pixel[2] = 0;
+            pixel[3] = 255;
+        }
+    }
+}
+
+static inline void xbox360_decode_eac_rg11s_block(const uint8_t *block, uint8_t *rgba,
+        int stride_bytes) {
+    if (!block || !rgba || stride_bytes < 16) return;
+    uint8_t red[4 * 4 * 4];
+    uint8_t green[4 * 4 * 4];
+    xbox360_decode_eac_r11s_block(block, red, 16);
+    xbox360_decode_eac_r11s_block(block + 8, green, 16);
+    for (int y = 0; y < 4; ++y) {
+        for (int x = 0; x < 4; ++x) {
+            uint8_t *pixel = rgba + (size_t)y * (size_t)stride_bytes + (size_t)x * 4;
+            const size_t offset = ((size_t)y * 4 + (size_t)x) * 4;
+            pixel[0] = red[offset];
+            pixel[1] = green[offset];
+            pixel[2] = 0;
+            pixel[3] = 255;
+        }
+    }
+}
+
+static inline bool xbox360_decode_eac_r11s_image(const uint8_t *source, int width, int height,
+        uint8_t *destination) {
+    if (!source || !destination || width <= 0 || height <= 0) return false;
+    const int blocks_x = (width + 3) / 4;
+    const int blocks_y = (height + 3) / 4;
+    for (int by = 0; by < blocks_y; ++by) {
+        for (int bx = 0; bx < blocks_x; ++bx) {
+            uint8_t pixels[4 * 4 * 4];
+            xbox360_decode_eac_r11s_block(source + ((size_t)by * (size_t)blocks_x + (size_t)bx) * 8,
+                    pixels, 16);
+            for (int y = 0; y < 4 && by * 4 + y < height; ++y) {
+                for (int x = 0; x < 4 && bx * 4 + x < width; ++x) {
+                    const size_t dst = ((size_t)(by * 4 + y) * (size_t)width + (size_t)(bx * 4 + x)) * 4;
+                    const size_t src = ((size_t)y * 4 + (size_t)x) * 4;
+                    for (int channel = 0; channel < 4; ++channel) destination[dst + channel] = pixels[src + channel];
+                }
+            }
+        }
+    }
+    return true;
+}
+
+static inline bool xbox360_decode_eac_rg11s_image(const uint8_t *source, int width, int height,
+        uint8_t *destination) {
+    if (!source || !destination || width <= 0 || height <= 0) return false;
+    const int blocks_x = (width + 3) / 4;
+    const int blocks_y = (height + 3) / 4;
+    for (int by = 0; by < blocks_y; ++by) {
+        for (int bx = 0; bx < blocks_x; ++bx) {
+            uint8_t pixels[4 * 4 * 4];
+            xbox360_decode_eac_rg11s_block(source + ((size_t)by * (size_t)blocks_x + (size_t)bx) * 16,
+                    pixels, 16);
+            for (int y = 0; y < 4 && by * 4 + y < height; ++y) {
+                for (int x = 0; x < 4 && bx * 4 + x < width; ++x) {
+                    const size_t dst = ((size_t)(by * 4 + y) * (size_t)width + (size_t)(bx * 4 + x)) * 4;
+                    const size_t src = ((size_t)y * 4 + (size_t)x) * 4;
+                    for (int channel = 0; channel < 4; ++channel) destination[dst + channel] = pixels[src + channel];
+                }
+            }
+        }
+    }
+    return true;
+}
+
 #endif
