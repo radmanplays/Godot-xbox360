@@ -418,6 +418,7 @@ static bool xbox360_decode_compressed_image_to_rgba8(Image *image) {
     else if (format == Image::FORMAT_DXT5) block_bytes = 16;
     else if (format == Image::FORMAT_RGTC_R) block_bytes = 8;
     else if (format == Image::FORMAT_RGTC_RG) block_bytes = 16;
+    else if (format == Image::FORMAT_BPTC_RGBA) block_bytes = 16;
     else if (format == Image::FORMAT_ETC) block_bytes = 8;
     else if (format == Image::FORMAT_ETC2_RGB8) block_bytes = 8;
     else if (format == Image::FORMAT_ETC2_RGB8A1) block_bytes = 8;
@@ -451,6 +452,8 @@ static bool xbox360_decode_compressed_image_to_rgba8(Image *image) {
             ok = xbox360_decode_bc4_image(source_read.ptr(), width, height, writer.ptr());
         else if (format == Image::FORMAT_RGTC_RG)
             ok = xbox360_decode_bc5_image(source_read.ptr(), width, height, writer.ptr());
+        else if (format == Image::FORMAT_BPTC_RGBA)
+            ok = xbox360_decode_bptc_bc7_image(source_read.ptr(), width, height, writer.ptr());
         else if (format == Image::FORMAT_ETC)
             ok = xbox360_decode_etc1_image(source_read.ptr(), width, height, writer.ptr());
         else if (format == Image::FORMAT_ETC2_RGB8)

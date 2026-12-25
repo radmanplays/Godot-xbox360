@@ -2705,4 +2705,243 @@ static inline bool xbox360_decode_eac_rg11s_image(const uint8_t *source, int wid
     return true;
 }
 
+
+static const unsigned char xbox360_bc7_partition_bits[512] = {
+    80, 80, 80, 80, 64, 64, 64, 64, 84, 84, 84, 84, 64, 80, 80, 84, 0, 64, 64, 80, 80, 84, 84, 85, 64, 80, 84, 85, 0, 64, 80, 84,
+    0, 0, 64, 80, 80, 84, 85, 85, 0, 64, 84, 85, 0, 0, 64, 84, 64, 84, 85, 85, 0, 0, 85, 85, 0, 85, 85, 85, 0, 0, 0, 85,
+    0, 1, 21, 85, 84, 64, 0, 0, 0, 0, 1, 21, 84, 80, 64, 0, 80, 64, 0, 0, 0, 1, 5, 21, 0, 0, 1, 5, 84, 80, 80, 64,
+    80, 64, 64, 0, 0, 1, 1, 5, 20, 20, 20, 20, 80, 20, 20, 5, 64, 84, 21, 1, 0, 85, 85, 0, 84, 64, 1, 21, 80, 65, 65, 5,
+    68, 68, 68, 68, 0, 85, 0, 85, 68, 17, 68, 17, 80, 80, 5, 5, 80, 5, 80, 5, 68, 68, 17, 17, 20, 65, 20, 65, 68, 17, 17, 68,
+    84, 80, 5, 21, 64, 80, 5, 1, 80, 16, 4, 5, 80, 81, 69, 5, 20, 65, 65, 20, 80, 5, 5, 80, 20, 20, 65, 65, 0, 20, 20, 0,
+    4, 21, 4, 0, 16, 84, 16, 0, 0, 16, 84, 16, 0, 4, 21, 4, 20, 5, 65, 80, 80, 20, 5, 65, 20, 80, 65, 5, 80, 65, 5, 20,
+    20, 5, 5, 65, 20, 80, 80, 65, 84, 21, 1, 64, 64, 1, 21, 84, 0, 85, 80, 80, 80, 80, 85, 0, 16, 16, 21, 21, 4, 4, 84, 84,
+    80, 80, 104, 170, 64, 80, 90, 106, 0, 66, 90, 90, 168, 160, 80, 84, 0, 0, 165, 165, 80, 80, 160, 160, 160, 160, 85, 85, 80, 80, 90, 90,
+    0, 0, 85, 170, 0, 85, 85, 170, 0, 85, 170, 170, 144, 144, 144, 144, 148, 148, 148, 148, 164, 164, 164, 164, 80, 148, 165, 169, 80, 66, 10, 42,
+    64, 80, 148, 165, 84, 80, 66, 10, 0, 165, 165, 165, 160, 160, 160, 85, 84, 84, 168, 168, 64, 64, 106, 106, 0, 80, 164, 164, 0, 5, 26, 26,
+    164, 164, 80, 0, 144, 144, 165, 170, 20, 105, 105, 20, 0, 20, 105, 105, 160, 133, 133, 160, 20, 20, 130, 170, 80, 164, 164, 80, 0, 2, 90, 106,
+    0, 128, 165, 169, 168, 160, 144, 80, 80, 144, 160, 168, 36, 36, 36, 36, 0, 85, 170, 0, 36, 73, 146, 36, 36, 146, 73, 36, 80, 10, 165, 80,
+    80, 165, 10, 80, 68, 68, 170, 170, 0, 0, 102, 102, 160, 165, 160, 165, 160, 80, 160, 80, 40, 105, 40, 105, 68, 170, 170, 68, 0, 102, 102, 102,
+    68, 68, 68, 170, 168, 84, 168, 84, 128, 149, 128, 149, 0, 150, 150, 150, 168, 84, 84, 168, 128, 149, 149, 128, 20, 20, 20, 170, 0, 0, 150, 150,
+    20, 20, 170, 170, 160, 80, 80, 160, 160, 165, 165, 160, 0, 0, 0, 150, 128, 64, 128, 64, 168, 169, 168, 169, 68, 170, 170, 170, 84, 82, 74, 42,
+};
+
+/* First subset-1 anchor texel for each of the 64 two-subset partitions. */
+static const unsigned char xbox360_bc7_anchor2[64] = {
+    15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15,
+    15, 2, 8, 2, 2, 8, 8, 15, 2, 8, 2, 2, 8, 8, 2, 2,
+    15, 15, 6, 8, 2, 8, 15, 15, 2, 8, 2, 2, 2, 15, 15, 6,
+    6, 2, 6, 8, 15, 15, 2, 2, 15, 15, 15, 15, 15, 2, 2, 15,
+};
+
+/* Anchor texels for subsets 1 and 2 of each three-subset partition. */
+static const unsigned char xbox360_bc7_anchor3[64] = {
+    3, 3, 15, 15, 8, 3, 15, 15, 8, 8, 6, 6, 6, 5, 3, 3,
+    3, 3, 8, 15, 3, 3, 6, 10, 5, 8, 8, 6, 8, 5, 15, 15,
+    8, 15, 3, 5, 6, 10, 8, 15, 15, 3, 15, 5, 15, 15, 15, 15,
+    3, 15, 5, 5, 5, 8, 5, 10, 5, 10, 8, 13, 15, 12, 3, 3,
+};
+static const unsigned char xbox360_bc7_anchor3b[64] = {
+    15, 8, 8, 3, 15, 15, 3, 8, 15, 15, 15, 15, 15, 15, 15, 8,
+    15, 8, 15, 3, 15, 8, 15, 8, 3, 15, 6, 10, 15, 15, 10, 8,
+    15, 3, 15, 10, 10, 8, 9, 10, 6, 15, 8, 15, 3, 6, 6, 8,
+    15, 3, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 3, 15, 15, 8,
+};
+
+/* BC7 (BPTC RGBA) block decoding for the RGBA8 CPU texture cache.
+ * The partition shapes, anchor texels and weight tables are the standard BPTC
+ * tables; the bit unpacking follows the BPTC block layout (LLSB first). */
+struct Xbox360Bc7Stream {
+    uint64_t low;
+    uint64_t high;
+};
+
+static inline int xbox360_bc7_read_bits(Xbox360Bc7Stream &stream, int count) {
+    if (count <= 0) return 0;
+    const uint64_t mask = (count >= 64) ? ~(uint64_t)0 : ((uint64_t)1 << count) - 1;
+    const uint64_t bits = stream.low & mask;
+    stream.low = (stream.low >> count) | ((stream.high & mask) << (64 - count));
+    stream.high >>= count;
+    return (int)bits;
+}
+
+static inline int xbox360_bc7_partition_texel(int subsets, int partition, int texel) {
+    const int table = (subsets == 2) ? 0 : 1;
+    const int index = (table * 64 + (partition & 63)) * 4 + (texel >> 2);
+    return (xbox360_bc7_partition_bits[index] >> ((texel & 3) * 2)) & 3;
+}
+
+static inline int xbox360_bc7_anchor_texel(int subsets, int subset, int partition) {
+    if (subset == 0) return 0;
+    if (subsets == 2) return xbox360_bc7_anchor2[partition & 63];
+    return (subset == 1) ? xbox360_bc7_anchor3[partition & 63] : xbox360_bc7_anchor3b[partition & 63];
+}
+
+static inline int xbox360_bc7_interpolate(int a, int b, const int *weights, int index) {
+    return (a * (64 - weights[index]) + b * weights[index] + 32) >> 6;
+}
+
+static inline void xbox360_decode_bptc_bc7_block(const uint8_t *block, uint8_t *rgba,
+        int stride_bytes) {
+    if (!block || !rgba || stride_bytes < 16) return;
+    static const int weight2[4] = { 0, 21, 43, 64 };
+    static const int weight3[8] = { 0, 9, 18, 27, 37, 46, 55, 64 };
+    static const int weight4[16] = { 0, 4, 9, 13, 17, 21, 26, 30, 34, 38, 43, 47, 51, 55, 60, 64 };
+    static const unsigned char mode_has_pbits = 0xCB; /* modes 0, 1, 3, 6 and 7 */
+    static const unsigned char colour_bits[8] = { 4, 6, 5, 7, 5, 7, 7, 5 };
+    static const unsigned char alpha_bits[8] = { 0, 0, 0, 0, 6, 8, 7, 5 };
+
+    if (!block || !rgba) return;
+    Xbox360Bc7Stream stream;
+    stream.low = 0;
+    stream.high = 0;
+    for (int i = 7; i >= 0; --i) stream.low = (stream.low << 8) | block[i];
+    for (int i = 15; i >= 8; --i) stream.high = (stream.high << 8) | block[i];
+
+    int mode = 0;
+    while (mode < 8 && xbox360_bc7_read_bits(stream, 1) == 0) ++mode;
+    if (mode >= 8) {
+        /* Reserved mode: write transparent black, as the hardware decoders do. */
+        for (int y = 0; y < 4; ++y) {
+            for (int x = 0; x < 4; ++x) {
+                uint8_t *pixel = rgba + (size_t)y * (size_t)stride_bytes + (size_t)x * 4;
+                pixel[0] = pixel[1] = pixel[2] = pixel[3] = 0;
+            }
+        }
+        return;
+    }
+
+    const int subsets = (mode == 0 || mode == 2) ? 3
+            : ((mode == 1 || mode == 3 || mode == 7) ? 2 : 1);
+    const int partition = (subsets > 1) ? xbox360_bc7_read_bits(stream, mode == 0 ? 4 : 6) : 0;
+    const int endpoint_count = subsets * 2;
+    int rotation = 0;
+    int index_selection = 0;
+    if (mode == 4 || mode == 5) {
+        rotation = xbox360_bc7_read_bits(stream, 2);
+        if (mode == 4) index_selection = xbox360_bc7_read_bits(stream, 1);
+    }
+
+    int endpoints[6][4];
+    for (int channel = 0; channel < 3; ++channel)
+        for (int e = 0; e < endpoint_count; ++e)
+            endpoints[e][channel] = xbox360_bc7_read_bits(stream, colour_bits[mode]);
+    if (alpha_bits[mode] > 0)
+        for (int e = 0; e < endpoint_count; ++e)
+            endpoints[e][3] = xbox360_bc7_read_bits(stream, alpha_bits[mode]);
+
+    const int pbits = (mode_has_pbits >> mode) & 1;
+    if (pbits) {
+        for (int e = 0; e < endpoint_count; ++e)
+            for (int channel = 0; channel < 4; ++channel) endpoints[e][channel] <<= 1;
+        if (mode == 1) {
+            const int shared0 = xbox360_bc7_read_bits(stream, 1);
+            const int shared1 = xbox360_bc7_read_bits(stream, 1);
+            for (int channel = 0; channel < 3; ++channel) {
+                endpoints[0][channel] |= shared0;
+                endpoints[1][channel] |= shared0;
+                endpoints[2][channel] |= shared1;
+                endpoints[3][channel] |= shared1;
+            }
+        } else {
+            for (int e = 0; e < endpoint_count; ++e) {
+                const int bit = xbox360_bc7_read_bits(stream, 1);
+                for (int channel = 0; channel < 4; ++channel) endpoints[e][channel] |= bit;
+            }
+        }
+    }
+
+    for (int e = 0; e < endpoint_count; ++e) {
+        const int colour_precision = colour_bits[mode] + pbits;
+        for (int channel = 0; channel < 3; ++channel) {
+            endpoints[e][channel] <<= (8 - colour_precision);
+            endpoints[e][channel] |= endpoints[e][channel] >> colour_precision;
+        }
+        const int alpha_precision = alpha_bits[mode] + pbits;
+        endpoints[e][3] <<= (8 - alpha_precision);
+        endpoints[e][3] |= endpoints[e][3] >> alpha_precision;
+    }
+    if (alpha_bits[mode] == 0) {
+        for (int e = 0; e < endpoint_count; ++e) endpoints[e][3] = 255;
+    }
+
+    const int index_bits = (mode == 0 || mode == 1) ? 3 : ((mode == 6) ? 4 : 2);
+    const int index_bits2 = (mode == 4) ? 3 : ((mode == 5) ? 2 : 0);
+    const int *weights = (index_bits == 2) ? weight2 : ((index_bits == 3) ? weight3 : weight4);
+    const int *weights2 = (index_bits2 == 2) ? weight2 : weight3;
+
+    int indices[16];
+    for (int texel = 0; texel < 16; ++texel) {
+        const int subset = (subsets == 1) ? 0
+                : xbox360_bc7_partition_texel(subsets, partition, texel);
+        int bits = index_bits;
+        if (texel == xbox360_bc7_anchor_texel(subsets, subset, partition)) --bits;
+        indices[texel] = xbox360_bc7_read_bits(stream, bits);
+    }
+
+    for (int y = 0; y < 4; ++y) {
+        for (int x = 0; x < 4; ++x) {
+            const int texel = y * 4 + x;
+            const int subset = (subsets == 1) ? 0
+                    : xbox360_bc7_partition_texel(subsets, partition, texel);
+            const int index = indices[texel];
+            int red, green, blue, alpha;
+            if (index_bits2 == 0) {
+                red = xbox360_bc7_interpolate(endpoints[subset * 2][0], endpoints[subset * 2 + 1][0], weights, index);
+                green = xbox360_bc7_interpolate(endpoints[subset * 2][1], endpoints[subset * 2 + 1][1], weights, index);
+                blue = xbox360_bc7_interpolate(endpoints[subset * 2][2], endpoints[subset * 2 + 1][2], weights, index);
+                alpha = xbox360_bc7_interpolate(endpoints[subset * 2][3], endpoints[subset * 2 + 1][3], weights, index);
+            } else {
+                int bits2 = index_bits2;
+                if (texel == xbox360_bc7_anchor_texel(subsets, subset, partition)) --bits2;
+                const int index2 = xbox360_bc7_read_bits(stream, bits2);
+                if (!index_selection) {
+                    red = xbox360_bc7_interpolate(endpoints[subset * 2][0], endpoints[subset * 2 + 1][0], weights, index);
+                    green = xbox360_bc7_interpolate(endpoints[subset * 2][1], endpoints[subset * 2 + 1][1], weights, index);
+                    blue = xbox360_bc7_interpolate(endpoints[subset * 2][2], endpoints[subset * 2 + 1][2], weights, index);
+                    alpha = xbox360_bc7_interpolate(endpoints[subset * 2][3], endpoints[subset * 2 + 1][3], weights2, index2);
+                } else {
+                    red = xbox360_bc7_interpolate(endpoints[subset * 2][0], endpoints[subset * 2 + 1][0], weights2, index2);
+                    green = xbox360_bc7_interpolate(endpoints[subset * 2][1], endpoints[subset * 2 + 1][1], weights2, index2);
+                    blue = xbox360_bc7_interpolate(endpoints[subset * 2][2], endpoints[subset * 2 + 1][2], weights2, index2);
+                    alpha = xbox360_bc7_interpolate(endpoints[subset * 2][3], endpoints[subset * 2 + 1][3], weights, index);
+                }
+            }
+            if (rotation == 1) {
+                const int swap = alpha; alpha = red; red = swap;
+            } else if (rotation == 2) {
+                const int swap = alpha; alpha = green; green = swap;
+            } else if (rotation == 3) {
+                const int swap = alpha; alpha = blue; blue = swap;
+            }
+            uint8_t *pixel = rgba + (size_t)y * (size_t)stride_bytes + (size_t)x * 4;
+            pixel[0] = (uint8_t)red;
+            pixel[1] = (uint8_t)green;
+            pixel[2] = (uint8_t)blue;
+            pixel[3] = (uint8_t)alpha;
+        }
+    }
+}
+
+static inline bool xbox360_decode_bptc_bc7_image(const uint8_t *source, int width, int height,
+        uint8_t *destination) {
+    if (!source || !destination || width <= 0 || height <= 0) return false;
+    const int blocks_x = (width + 3) / 4;
+    const int blocks_y = (height + 3) / 4;
+    for (int by = 0; by < blocks_y; ++by) {
+        for (int bx = 0; bx < blocks_x; ++bx) {
+            uint8_t pixels[4 * 4 * 4];
+            xbox360_decode_bptc_bc7_block(source + ((size_t)by * (size_t)blocks_x + (size_t)bx) * 16,
+                    pixels, 16);
+            for (int y = 0; y < 4 && by * 4 + y < height; ++y) {
+                for (int x = 0; x < 4 && bx * 4 + x < width; ++x) {
+                    const size_t dst = ((size_t)(by * 4 + y) * (size_t)width + (size_t)(bx * 4 + x)) * 4;
+                    const size_t src = ((size_t)y * 4 + (size_t)x) * 4;
+                    for (int channel = 0; channel < 4; ++channel) destination[dst + channel] = pixels[src + channel];
+                }
+            }
+        }
+    }
+    return true;
+}
+
 #endif

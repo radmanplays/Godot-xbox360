@@ -1065,5 +1065,152 @@ int main() {
         assert(!xbox360_decode_eac_rg11s_image(rg_block, 0, 3, cropped));
     }
 
+    /* BC7 / BPTC RGBA: one reference block per mode, the reserved mode, row
+     * stride handling and a cropped 5x3 image made of two blocks. Expected
+     * pixels were produced by an independent BC7 decoder. */
+    {
+        static const uint8_t bc7_mode0[16] = {
+            0xf3, 0x6e, 0x90, 0x8d, 0xc5, 0x7b, 0xe8, 0xf4,
+            0xd6, 0x42, 0xe8, 0xd7, 0xa7, 0x3b, 0x5a, 0x5d
+        };
+        static const uint32_t bc7_mode0_pixels[16] = {
+            0xff74b07bu, 0xff7b29adu, 0xff7b29adu, 0xff759a83u,
+            0xff84d6b5u, 0xff54e08fu, 0xff48e286u, 0xff84d6b5u,
+            0xff48e286u, 0xff54e08fu, 0xff61dd99u, 0xff78d8acu,
+            0xffaa364cu, 0xff7f3d27u, 0xff9c3840u, 0xffb83357u
+        };
+        static const uint8_t bc7_mode1[16] = {
+            0xfa, 0x85, 0x71, 0xae, 0x00, 0x31, 0x0a, 0x65,
+            0x7c, 0xfa, 0xbd, 0xe7, 0x93, 0x7d, 0xed, 0x98
+        };
+        static const uint32_t bc7_mode1_pixels[16] = {
+            0xff1809abu, 0xff1809abu, 0xffa455c4u, 0xff1809abu,
+            0xff1910c0u, 0xff1a12c7u, 0xffa640d2u, 0xff180bb3u,
+            0xffa92ddfu, 0xffad08f9u, 0xffa92ddfu, 0xff1910c0u,
+            0xffab1becu, 0xff9f7aaau, 0xffab1becu, 0xff180bb3u
+        };
+        static const uint8_t bc7_mode2[16] = {
+            0x04, 0x53, 0xd1, 0x0f, 0x1e, 0x84, 0xb9, 0xb4,
+            0x1e, 0x5b, 0xfe, 0x4d, 0x99, 0x4f, 0x34, 0xfe
+        };
+        static const uint32_t bc7_mode2_pixels[16] = {
+            0xff3f6dc0u, 0xff3f6dc0u, 0xff349bbbu, 0xff29c6b5u,
+            0xff29c6b5u, 0xff4a42c6u, 0xff3f6dc0u, 0xff84b531u,
+            0xffb8ccefu, 0xff99aff7u, 0xff6bcb2eu, 0xff84b531u,
+            0xff7b94ffu, 0xff39f729u, 0xff39f729u, 0xff6bcb2eu
+        };
+        static const uint8_t bc7_mode3[16] = {
+            0xb8, 0x6b, 0x3f, 0xc4, 0x71, 0xea, 0xa2, 0x7b,
+            0xdc, 0x3f, 0xd2, 0xe9, 0xc9, 0x66, 0xc4, 0x83
+        };
+        static const uint32_t bc7_mode3_pixels[16] = {
+            0xffb553efu, 0xff8e47b5u, 0xff663b79u, 0xff9d58a5u,
+            0xffc61ea6u, 0xffb553efu, 0xff3f2f3fu, 0xffb553efu,
+            0xffb23ba6u, 0xff8975a5u, 0xffb23ba6u, 0xff3f2f3fu,
+            0xff8e47b5u, 0xff8975a5u, 0xff8975a5u, 0xff9d58a5u
+        };
+        static const uint8_t bc7_mode4[16] = {
+            0x30, 0xb5, 0x0b, 0x72, 0x04, 0x52, 0xf2, 0x8a,
+            0x2b, 0xd3, 0x34, 0x42, 0x04, 0xbd, 0x1d, 0xaf
+        };
+        static const uint32_t bc7_mode4_pixels[16] = {
+            0xad411039u, 0xd9851b1du, 0xef202110u, 0xc331162cu,
+            0xc364162cu, 0xc320162cu, 0xad311039u, 0xef202110u,
+            0xc375162cu, 0xc396162cu, 0xc385162cu, 0xd9851b1du,
+            0xc331162cu, 0xd9851b1du, 0xd9521b1du, 0xc375162cu
+        };
+        static const uint8_t bc7_mode5[16] = {
+            0x60, 0xdd, 0x3d, 0x65, 0x38, 0x13, 0xac, 0x26,
+            0xe8, 0x95, 0xca, 0xee, 0x46, 0xed, 0x29, 0xc3
+        };
+        static const uint32_t bc7_mode5_pixels[16] = {
+            0xbb762866u, 0xcf764746u, 0xf7ab8704u, 0xf7768704u,
+            0xe3766824u, 0xe3096824u, 0xbb3e2866u, 0xcf094746u,
+            0xcf764746u, 0xcf3e4746u, 0xe33e6824u, 0xcfab4746u,
+            0xf7098704u, 0xcfab4746u, 0xf7ab8704u, 0xcf094746u
+        };
+        static const uint8_t bc7_mode6[16] = {
+            0x40, 0x09, 0x03, 0xcf, 0x0c, 0xf3, 0x09, 0x69,
+            0x68, 0x53, 0x31, 0xbc, 0x71, 0x29, 0x38, 0x0d
+        };
+        static const uint32_t bc7_mode6_pixels[16] = {
+            0x3e21d9d0u, 0x5a1fccd8u, 0x3122decdu, 0x4a20d3d4u,
+            0x1523ebc5u, 0x3122decdu, 0xa91aaaedu, 0x9c1bafeau,
+            0x1523ebc5u, 0x671ec7dbu, 0x801dbce2u, 0x2422e4cau,
+            0x731ec1dfu, 0x3122decdu, 0xb61aa4f0u, 0x0824f0c2u
+        };
+        static const uint8_t bc7_mode7[16] = {
+            0x80, 0x4c, 0x5c, 0x67, 0x25, 0x53, 0xd3, 0x04,
+            0xc0, 0x2b, 0x06, 0xcc, 0xde, 0x8b, 0x49, 0x07
+        };
+        static const uint32_t bc7_mode7_pixels[16] = {
+            0x5a7e456bu, 0x655d3404u, 0x606d3c37u, 0x345d4df7u,
+            0x5a7e456bu, 0x11448b51u, 0x0038aa00u, 0x345d4df7u,
+            0x0038aa00u, 0x11448b51u, 0x23516ca6u, 0x23516ca6u,
+            0x345d4df7u, 0x0038aa00u, 0x0038aa00u, 0x0038aa00u
+        };
+        static const uint8_t bc7_reserved[16] = {
+            0x00, 0xde, 0x8c, 0xe3, 0x64, 0x32, 0x0a, 0xca,
+            0x22, 0xea, 0x62, 0xbe, 0x21, 0x96, 0x26, 0x93
+        };
+        static const uint8_t *const bc7_blocks[9] = {
+            bc7_mode0, bc7_mode1, bc7_mode2, bc7_mode3, bc7_mode4,
+            bc7_mode5, bc7_mode6, bc7_mode7, bc7_reserved
+        };
+        static const uint32_t *const bc7_expected[9] = {
+            bc7_mode0_pixels, bc7_mode1_pixels, bc7_mode2_pixels, bc7_mode3_pixels,
+            bc7_mode4_pixels, bc7_mode5_pixels, bc7_mode6_pixels, bc7_mode7_pixels,
+            nullptr
+        };
+        uint8_t bc7_pixels[4 * 4 * 4];
+        uint32_t argb = 0;
+        for (int i = 0; i < 9; ++i) {
+            xbox360_decode_bptc_bc7_block(bc7_blocks[i], bc7_pixels, 16);
+            if (i == 8) {
+                for (int p = 0; p < 16; ++p) assert(bc7_pixels[p * 4 + 3] == 0);
+                continue;
+            }
+            for (int p = 0; p < 16; ++p) {
+                argb = ((uint32_t)bc7_pixels[p * 4 + 3] << 24) |
+                        ((uint32_t)bc7_pixels[p * 4] << 16) |
+                        ((uint32_t)bc7_pixels[p * 4 + 1] << 8) |
+                        (uint32_t)bc7_pixels[p * 4 + 2];
+                assert(argb == bc7_expected[i][p]);
+            }
+        }
+
+        /* A destination stride larger than the block keeps rows separated. */
+        uint8_t wide[4 * 8 * 4];
+        memset(wide, 0x5A, sizeof(wide));
+        xbox360_decode_bptc_bc7_block(bc7_mode6, wide, 32);
+        argb = ((uint32_t)wide[32 + 3] << 24) | ((uint32_t)wide[32] << 16) |
+                ((uint32_t)wide[32 + 1] << 8) | (uint32_t)wide[32 + 2];
+        assert(argb == bc7_mode6_pixels[4]);
+        assert(wide[16] == 0x5A && wide[28] == 0x5A);
+
+        /* Two blocks make a 5x3 image; the right and bottom edges are cropped. */
+        uint8_t bc7_image_source[32];
+        memcpy(bc7_image_source, bc7_mode6, 16);
+        memcpy(bc7_image_source + 16, bc7_mode1, 16);
+        uint8_t bc7_image[5 * 3 * 4];
+        assert(xbox360_decode_bptc_bc7_image(bc7_image_source, 5, 3, bc7_image));
+        for (int y = 0; y < 3; ++y) {
+            for (int x = 0; x < 5; ++x) {
+                const int block = x < 4 ? 0 : 1;
+                const int texel = y * 4 + (x & 3);
+                const uint32_t expected = block == 0 ? bc7_mode6_pixels[texel] : bc7_mode1_pixels[texel];
+                const int offset = (y * 5 + x) * 4;
+                argb = ((uint32_t)bc7_image[offset + 3] << 24) |
+                        ((uint32_t)bc7_image[offset] << 16) |
+                        ((uint32_t)bc7_image[offset + 1] << 8) |
+                        (uint32_t)bc7_image[offset + 2];
+                assert(argb == expected);
+            }
+        }
+        assert(!xbox360_decode_bptc_bc7_image(nullptr, 5, 3, bc7_image));
+        assert(!xbox360_decode_bptc_bc7_image(bc7_image_source, 0, 3, bc7_image));
+        assert(!xbox360_decode_bptc_bc7_image(bc7_image_source, 5, -1, bc7_image));
+    }
+
     return 0;
 }
