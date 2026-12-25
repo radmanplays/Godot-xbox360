@@ -162,6 +162,8 @@ class RasterizerStorageXbox360 : public RasterizerStorageDummy {
         ParticlePointTextureCache emission_colors_cache;
         bool missing_emission_points_logged;
         bool missing_emission_normals_logged;
+        bool unsupported_process_shader_logged;
+        bool unsupported_trails_logged;
         VS::ParticlesDrawOrder draw_order;
         Vector<RID> draw_passes;
         Transform emission_transform;
@@ -174,6 +176,7 @@ class RasterizerStorageXbox360 : public RasterizerStorageDummy {
                 speed_scale(1.0f), frame_remainder(0.0f), time(0.0f), fixed_fps(0),
                 fractional_delta(false), custom_aabb_set(false),
                 missing_emission_points_logged(false), missing_emission_normals_logged(false),
+                unsupported_process_shader_logged(false), unsupported_trails_logged(false),
                 draw_order(VS::PARTICLES_DRAW_ORDER_INDEX), random_state(0x1234567u),
                 last_update_frame(UINT64_MAX) {}
     };
