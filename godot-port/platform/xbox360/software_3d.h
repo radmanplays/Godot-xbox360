@@ -326,19 +326,26 @@ public:
                             const uint32_t alpha = color >> 24;
                             const bool scissor_active = alpha_scissor >= 0.0f &&
                                     alpha_scissor == alpha_scissor;
-                            if (scissor_active && (float)alpha / 255.0f < alpha_scissor) continue;
+                            const bool scissor_rejected = scissor_active &&
+                                    (float)alpha / 255.0f < alpha_scissor;
+                            /* A rejected scissor fragment must fall through to the
+                             * incremental edge/weight steps at the end of the loop.
+                             * Skipping them with `continue` desynchronized the whole
+                             * row, so every later fragment used stale coverage. */
                             /* Alpha-scissor cutouts are opaque: write an opaque
                              * colour and depth regardless of the passing alpha.
                              * Other translucent fragments blend without writing
                              * depth; the scene adapter sorts them back-to-front. */
-                            if (scissor_active) {
-                                pixels[offset] = (color & 0x00FFFFFFu) | 0xFF000000u;
-                                depth_buffer[offset] = depth;
-                                wrote_pixel = true;
-                            } else if (alpha != 0u) {
-                                pixels[offset] = blend(color, pixels[offset]);
-                                if (alpha == 255u) depth_buffer[offset] = depth;
-                                wrote_pixel = true;
+                            if (!scissor_rejected) {
+                                if (scissor_active) {
+                                    pixels[offset] = (color & 0x00FFFFFFu) | 0xFF000000u;
+                                    depth_buffer[offset] = depth;
+                                    wrote_pixel = true;
+                                } else if (alpha != 0u) {
+                                    pixels[offset] = blend(color, pixels[offset]);
+                                    if (alpha == 255u) depth_buffer[offset] = depth;
+                                    wrote_pixel = true;
+                                }
                             }
                         }
                     }

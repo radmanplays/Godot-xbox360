@@ -348,12 +348,29 @@ static inline bool xbox360_alpha_scissor_pass(uint32_t color, float threshold, b
 }
 
 /* Blinn-Phong specular approximation driven by Godot's roughness/specular. */
-static inline float xbox360_specular_factor(float ndoth, float roughness, float specular) {
-    if (ndoth <= 0.0f || specular <= 0.0f || specular != specular) return 0.0f;
+/* GGX/Trowbridge-Reitz specular for the vertex-lit material path. `ndotl` and
+ * `ndotv` gate the lobe at grazing angles, `roughness` widens it and `specular`
+ * is the F0 reflectance. The result is the n·l-scaled lobe clamped to 1, so it
+ * stays below the light radiance for the white-furnace case. */
+static inline float xbox360_specular_factor(float ndoth, float ndotl, float ndotv,
+        float roughness, float specular) {
+    if (!(specular > 0.0f) || specular != specular) return 0.0f;
+    if (!(ndoth == ndoth) || !(ndotl == ndotl) || !(ndotv == ndotv)) return 0.0f;
     ndoth = xbox360_clampf(ndoth, 0.0f, 1.0f);
-    roughness = xbox360_clampf(roughness, 0.0f, 1.0f);
-    const float shininess = powf(2.0f, 10.0f * (1.0f - roughness) + 1.0f);
-    return xbox360_clampf(powf(ndoth, shininess) * specular, 0.0f, 1.0f);
+    ndotl = xbox360_clampf(ndotl, 0.0f, 1.0f);
+    ndotv = xbox360_clampf(ndotv, 0.0f, 1.0f);
+    if (ndoth <= 0.0f || ndotl <= 0.0f || ndotv <= 0.0f) return 0.0f;
+    roughness = xbox360_clampf(roughness, 0.05f, 1.0f);
+    const float alpha = roughness * roughness;
+    const float alpha_squared = alpha * alpha;
+    const float denominator = ndoth * ndoth * (alpha_squared - 1.0f) + 1.0f;
+    const float distribution = alpha_squared /
+            (3.14159265358979f * denominator * denominator + 1.0e-20f);
+    const float k = (roughness + 1.0f) * (roughness + 1.0f) * 0.125f;
+    const float lobe = distribution * ndotl /
+            (4.0f * (ndotl * (1.0f - k) + k) * (ndotv * (1.0f - k) + k));
+    const float fresnel = specular + (1.0f - specular) * powf(1.0f - ndoth, 5.0f);
+    return xbox360_clampf(lobe * fresnel, 0.0f, 1.0f);
 }
 
 /* Environment background gradient helpers. Model vertical position in

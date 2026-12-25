@@ -12,6 +12,7 @@
 #include "viewport_helpers.h"
 #include "material_helpers.h"
 #include "rendering_features.h"
+#include "texture_format_helpers.h"
 
 #include "core/print_string.h"
 #include "core/project_settings.h"
@@ -405,6 +406,16 @@ static void draw_nine_patch(Xbox360SoftwareCanvas &canvas, const Transform2D &tr
 }
 }
 
+static void log_compressed_texture_failure(const char *p_cache, int p_format) {
+    if (xbox360_texture_format_support(p_format) == XBOX360_TEXTURE_FORMAT_UNSUPPORTED) {
+        xsdk_log_write("godot %s texture cache: unsupported compressed image format %d (%s); texture skipped",
+                p_cache, p_format, xbox360_texture_format_name(p_format));
+        return;
+    }
+    xsdk_log_write("godot %s texture cache: compressed image decompression failed (format %d)",
+            p_cache, p_format);
+}
+
 static bool xbox360_decode_compressed_image_to_rgba8(Image *image) {
     if (!image || !image->is_compressed()) return false;
     const int width = image->get_width();
@@ -503,8 +514,7 @@ RasterizerCanvasXbox360::TextureCacheEntry *RasterizerCanvasXbox360::get_texture
     if (image->is_compressed()) {
         if (!xbox360_decode_compressed_image_to_rgba8(image.ptr()) &&
                 image->decompress() != OK) {
-            xsdk_log_write("godot texture cache: compressed image decompression failed (format %d)",
-                    (int)image->get_format());
+            log_compressed_texture_failure("canvas", (int)image->get_format());
             return NULL;
         }
     }
@@ -1318,7 +1328,8 @@ static Color xbox360_shade_vertex(const Color &base, const Vector3 &normal,
             Vector3 halfway = to_light + to_view;
             if (halfway.length_squared() > 1.0e-8f) halfway.normalize();
             const float specular = xbox360_specular_factor(normal.dot(halfway),
-                    material_roughness, 1.0f) * light.energy * attenuation;
+                    normal.dot(to_light), normal.dot(to_view), material_roughness, 1.0f) *
+                    light.energy * attenuation;
             specular_r += sign * light.color.r * specular * specular_tint_r;
             specular_g += sign * light.color.g * specular * specular_tint_g;
             specular_b += sign * light.color.b * specular * specular_tint_b;
@@ -2190,8 +2201,7 @@ void RasterizerStorageXbox360::particles_simulate(ParticlesData *particles, floa
         if (image->is_compressed()) {
             if (!xbox360_decode_compressed_image_to_rgba8(image.ptr()) &&
                     image->decompress() != OK) {
-                xsdk_log_write("godot particle texture cache: compressed image decompression failed (format %d)",
-                        (int)image->get_format());
+                log_compressed_texture_failure("particle", (int)image->get_format());
                 return false;
             }
         }
@@ -3483,8 +3493,7 @@ RasterizerSceneXbox360::TextureCacheEntry *RasterizerSceneXbox360::get_texture_c
         if (image->is_compressed()) {
             if (!xbox360_decode_compressed_image_to_rgba8(image.ptr()) &&
                     image->decompress() != OK) {
-                xsdk_log_write("godot texture cache: compressed image decompression failed (format %d)",
-                        (int)image->get_format());
+                log_compressed_texture_failure("scene", (int)image->get_format());
                 return NULL;
             }
         }

@@ -19,6 +19,24 @@ class RenderingFeatureTests(unittest.TestCase):
             ])
             subprocess.check_call([str(exe)])
 
+    def test_software_3d_reference_images(self):
+        with tempfile.TemporaryDirectory() as temp:
+            exe = Path(temp) / "software_3d_reference"
+            subprocess.check_call([
+                "c++", "-std=c++11", "-Wall", "-Wextra", "-Werror",
+                "-I", str(PORT), str(ROOT / "tests/test_software_3d_reference.cpp"), "-o", str(exe),
+            ])
+            subprocess.check_call([str(exe)])
+
+    def test_texture_format_classification(self):
+        with tempfile.TemporaryDirectory() as temp:
+            exe = Path(temp) / "texture_format_helpers"
+            subprocess.check_call([
+                "c++", "-std=c++11", "-Wall", "-Wextra", "-Werror",
+                "-I", str(PORT), str(ROOT / "tests/test_texture_format_helpers.cpp"), "-o", str(exe),
+            ])
+            subprocess.check_call([str(exe)])
+
     def test_rendering_helper_source_wiring(self):
         source = (PORT / "software_3d.h").read_text(encoding="utf-8")
         self.assertIn("alpha_scissor", source)
@@ -260,6 +278,12 @@ class RenderingFeatureTests(unittest.TestCase):
         self.assertIn("Image::FORMAT_ETC2_RG11S", renderer)
         self.assertIn("Image::FORMAT_BPTC_RGBA", renderer)
         self.assertIn("xbox360_decode_bptc_bc7_image(source_read.ptr(), width, height, writer.ptr())", renderer)
+        self.assertIn("#include \"texture_format_helpers.h\"", renderer)
+        self.assertIn("log_compressed_texture_failure(\"canvas\"", renderer)
+        self.assertIn("log_compressed_texture_failure(\"particle\"", renderer)
+        self.assertIn("log_compressed_texture_failure(\"scene\"", renderer)
+        self.assertIn("unsupported compressed image format", renderer)
+        self.assertIn("xbox360_texture_format_support", renderer)
         for helper in (
                 "xbox360_decode_bc2_block", "xbox360_decode_bc2_image",
                 "xbox360_decode_bc3_block", "xbox360_decode_bc3_image",

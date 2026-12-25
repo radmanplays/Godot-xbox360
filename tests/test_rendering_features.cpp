@@ -114,10 +114,23 @@ int main() {
     assert(!xbox360_alpha_scissor_pass(0xFFFFFFFFu, -1.0f, true));
 
     /* Specular/roughness approximation. */
-    assert(fabsf(xbox360_specular_factor(1.0f, 0.0f, 0.5f) - 0.5f) < 1.0e-6f);
-    assert(xbox360_specular_factor(1.0f, 0.5f, 0.5f) > xbox360_specular_factor(0.2f, 0.5f, 0.5f));
-    assert(xbox360_specular_factor(0.0f, 0.5f, 0.5f) == 0.0f);
-    assert(xbox360_specular_factor(1.0f, 0.5f, 0.0f) == 0.0f);
+    /* GGX lobe: peaks at n·h = 1, narrows with roughness, and stays inside
+     * [0, 1] so one light cannot exceed its own radiance. */
+    assert(xbox360_specular_factor(1.0f, 1.0f, 1.0f, 0.5f, 1.0f) == 1.0f);
+    assert(xbox360_specular_factor(0.9f, 1.0f, 1.0f, 0.5f, 1.0f) >
+            xbox360_specular_factor(0.5f, 1.0f, 1.0f, 0.5f, 1.0f));
+    /* A rougher lobe is wider, so it keeps more energy away from the peak. */
+    assert(xbox360_specular_factor(0.7f, 1.0f, 1.0f, 0.2f, 1.0f) <
+            xbox360_specular_factor(0.7f, 1.0f, 1.0f, 0.9f, 1.0f));
+    assert(xbox360_specular_factor(0.9f, 1.0f, 1.0f, 0.5f, 0.5f) <
+            xbox360_specular_factor(0.9f, 1.0f, 1.0f, 0.5f, 1.0f));
+    assert(xbox360_specular_factor(0.9f, 0.0f, 1.0f, 0.5f, 1.0f) == 0.0f);
+    assert(xbox360_specular_factor(0.9f, 1.0f, 0.0f, 0.5f, 1.0f) == 0.0f);
+    assert(xbox360_specular_factor(-1.0f, 1.0f, 1.0f, 0.5f, 1.0f) == 0.0f);
+    assert(xbox360_specular_factor(0.5f, 1.0f, 1.0f, 0.5f, 0.0f) == 0.0f);
+    assert(xbox360_specular_factor(NAN, 1.0f, 1.0f, 0.5f, 1.0f) == 0.0f);
+    assert(xbox360_specular_factor(0.5f, 1.0f, 1.0f, NAN, 1.0f) ==
+            xbox360_specular_factor(0.5f, 1.0f, 1.0f, 0.05f, 1.0f));
 
     /* Sky gradient, fog and water-vapor free environment helpers. */
     const float top[3] = {0.1f, 0.2f, 0.8f};
