@@ -11,11 +11,19 @@ Status is based on the source currently in this branch. A checked item means the
 - [x] Add version-checked Godot compatibility patches for the offline xsdk target.
 - [x] Detect the PowerPC xsdk toolchain and configure the SCons compiler/linker.
 - [x] Build the xsdk runtime library and ELF-to-XEX packaging tool in CI.
-- [x] Add the pinned PowerPC cross-build and XEX packaging target. A run for current HEAD remains required before marking the generated template verified.
+- [x] Add the pinned PowerPC cross-build and XEX packaging target. The current production source has passed the PowerPC Debug/Release template workflow and artifact packaging (run 51806039329); physical-console execution remains unverified.
 - [x] Make clean-checkout setup a single documented command with explicit dependency/version checks and useful failure messages. (`scripts/setup.sh` with `--check`/`--build`, version and pin checks, and host preflight tests.)
-- [x] Add CI caching and artifact naming/version metadata so debug/release outputs are reproducible and easy to consume. Workflows cache pinned Godot/xsdk sources and toolchain caches, run `scripts/ci_checks.sh`, and name artifacts with `VERSION` and commit metadata. `VERSION` is synchronized to `0.7.0-experimental` and checked against the newest CHANGELOG heading. The current-head CI run remains required.
-- [x] Fix the SCons overlay `SCsub` path lookup to use SCons nodes instead of Python's script-file global; host fixture executes the SConscript without that global. Actual PowerPC build verification remains required.
+- [x] Add CI caching and artifact naming/version metadata so debug/release outputs are reproducible and easy to consume. Workflows cache pinned Godot/xsdk sources and toolchain caches, run `scripts/ci_checks.sh`, and name artifacts with `VERSION` and commit metadata. `VERSION` is synchronized to `0.7.0-experimental` and checked against the newest CHANGELOG heading. Current production-source PowerPC and host runs passed (51806039329 and 51805507668); CI for this roadmap-only follow-up commit is running.
+- [x] Fix the SCons overlay `SCsub` path lookup to use SCons nodes instead of Python's script-file global; host fixture executes the SConscript without that global. The current production-source PowerPC build passed in run 51806039329.
 - [x] Make C++ and Python XEX title-version validators overflow-safe and range-checked before arithmetic overflow, with bidirectional accept/reject/value parity tests for boundaries, malformed components and 4096-digit inputs.
+
+### Subtasks: reproducibility and artifact verification
+
+- [x] Run the pinned PowerPC workflow against the current production source tree: both Debug and Release export-template builds, source-pinned manifest generation/verification, release-bundle packaging, checksums and artifact uploads passed in [workflow run 51806039329](https://github.com/radmanplays/Godot-xbox360/actions/runs/51806039329). Its only difference from current `main` was the roadmap documentation change; production sources were identical.
+- [x] Run host validation against current `main` and the documentation-only PR head; both passed in [51805507668](https://github.com/radmanplays/Godot-xbox360/actions/runs/51805507668) and [51806039310](https://github.com/radmanplays/Godot-xbox360/actions/runs/51806039310).
+- [ ] Download and independently inspect the produced Debug/Release XEX files and their embedded/sidecar metadata, then compare their recorded source pins, title fields, sizes and SHA-256 values with the workflow manifests. CI packaging/checksum steps passing is not the same as a human-readable artifact audit.
+- [ ] Repeat the clean-checkout setup/build path with caches disabled and no pre-existing Godot/xsdk directories; retain logs proving the documented bootstrap works from an empty workspace.
+- [ ] Exercise installer and patch failure paths against an existing platform directory, a mismatched Godot revision, partially applied patches and missing tools; verify failures are non-destructive and actionable.
 
 ## Stage 1 — Godot engine platform and operating-system services
 
@@ -47,7 +55,8 @@ Status is based on the source currently in this branch. A checked item means the
 - [x] Integrate Godot's POSIX TCP/UDP and IP/DNS sources behind Xbox-specific guards, with IPv4-only socket and datagram-destination validation, unsupported multicast rejection, null-address interface handling, an explicit no-`ioctl` byte-count fallback and an honest one-time verbose no-op for unsupported `SO_REUSEPORT`, and XAM's `SO_ERROR`/`POLLERR` mapping without stale `errno`, plus explicit `POLLNVAL` to `EBADF` handling for invalid descriptors. Mbed TLS per-socket waits use xsdk `poll()` rather than the pinned library's `FD_SETSIZE`-bounded `select()`. Monotonic remaining-time recomputation preserves finite deadlines across `EINTR` and long-timeout poll chunks while keeping each Mbed TLS API's different infinite-timeout sentinel. IPv6/System Link remain unsupported.
 - [x] Enable the Godot mbedTLS module in source and adapt its platform entropy poll to xsdk `getentropy()` in bounded 256-byte chunks; helper and installer regression tests added.
 - [x] Audit the retained POSIX nonblocking and close-on-exec fcntl paths against pinned xsdk: `O_NONBLOCK` maps through XAM `FIONBIO`, while `F_GETFD`/`F_SETFD` are documented no-ops for titles with no child executables.
-- [ ] Pass current-head PowerPC compilation of the Mbed TLS module and validate TLS stream/socket error mapping; a cross-build alone does not establish a successful TLS handshake. `tls_error_helpers.h` and host tests cover the 3.5.3 socket/Mbed TLS error classification; target compilation and a real handshake remain required.
+- [x] Compile the Mbed TLS module in the pinned current-source PowerPC build and validate the Godot 3.5.3 socket/Mbed TLS error-classification helpers with host tests. Evidence: current-source PowerPC workflow run [51806039329](https://github.com/radmanplays/Godot-xbox360/actions/runs/51806039329) passed both Debug and Release template builds, manifest verification and artifact packaging; current-main host validation [51805507668](https://github.com/radmanplays/Godot-xbox360/actions/runs/51805507668) also passed the host suite. A real TLS handshake remains a separate runtime gate below.
+- [ ] Validate an actual TLS handshake and runtime stream behavior on an Xbox 360 or supported emulator. Host error-classification fixtures and a successful PowerPC cross-build do not prove runtime TLS operation; this target-runtime check is outside the code/CI-only roadmap environment and remains unverified.
 - [x] Return empty paths for unsupported desktop system directories and map xsdk's console language to Godot locale tags with host tests.
 - [x] Implement nonblocking XAM message-box and text-input APIs with persistent UTF-16 buffers, zero-timeout overlapped polling in the rendered frame loop and deferred ObjectID-based callbacks; add host conversion and source-wiring regression tests.
 - [x] Keep the frame pump and XAM-owned buffers alive until an outstanding dialog completes before honoring Godot/OS exit requests.
@@ -58,6 +67,17 @@ Status is based on the source currently in this branch. A checked item means the
 - [x] Return `ERR_UNAVAILABLE` explicitly from `OS::move_to_trash()`; the pinned FATX filesystem has no recycle-bin or restore operation.
 - [x] Audit remaining registered OS services and inherited `OS_Unix` methods outside the process/dynamic-library/signal group; implement supported services or return explicit unsupported results. `OS_Xbox360` now overrides `shell_open`, `set_cwd`, screen/display queries, power state, virtual-keyboard APIs, native video, mouse mode/warp, window state, IME, icons, attention, model/unique-ID queries, keep-screen-on, handheld vibration and screen orientation with explicit console behavior or safe no-ops; host source/helper checks pass.
 - [x] Report `OS::is_userfs_persistent()` from the actual XAM save-mount state (`user_data_mounted`) instead of an inherited platform assumption; `tests/test_os_helpers.py` checks the declaration, definition and mount-state return.
+
+### Subtasks: platform-service behavior beyond source/host completion
+
+- [ ] Validate XAM save-package mount success/failure, flush/unmount ordering, title-ID isolation, `user://` write/read-back and `is_userfs_persistent()` on a console or validated emulator.
+- [ ] Run FATX integration cases for case-insensitive roots, slash normalization, maximum 42-byte components, long resolved paths, unsupported ANSI names, rename/remove failures and the non-persistent `game:/` fallback.
+- [ ] Validate all four controller slots under simultaneous input, hot-plug, transient XAM errors, disconnect cleanup, trigger/stick endpoints and vibration on target hardware.
+- [ ] Validate the XAudio queue worker on device: stereo and six-channel routing, sustained underrun/recovery, device closure, reinitialization, shutdown while callbacks are active and audible output.
+- [ ] Validate the CPU/GPU clock handoff, monotonicity, frame pacing and timezone/date behavior on target hardware; host arithmetic tests do not establish the xsdk clock rate.
+- [ ] Exercise XAM message-box/text-input success, cancellation, error, repeated dialogs and exit deferral on target hardware.
+- [x] Compile the Mbed TLS-enabled platform and pass the socket/error-classification host fixtures as recorded above; the current-source PowerPC Debug/Release workflow completed successfully.
+- [ ] Validate DNS, TCP/UDP connect/send/receive, nonblocking waits, timeout/EINTR behavior, close/error handling and a real TLS handshake on Xbox 360 or a supported emulator. The handshake is a runtime gate, not evidence supplied by host fixtures or cross-compilation.
 
 ## Stage 2 — 2D rendering
 
@@ -87,6 +107,17 @@ Status is based on the source currently in this branch. A checked item means the
 - [ ] Expand font, text, clipping and transform behavior to cover the common Godot 3.5 UI/control use cases.
 - [x] Add deterministic host image tests for representative 2D scenes and rendering edge cases. `tests/test_rendering_features.cpp` asserts fixed FNV-1a digests for a 2D canvas scene and a 3D triangle scene, plus alpha-scissor/ordering/helper cases. These are small deterministic reference images, not full Godot scene captures or console pixels.
 - [ ] Complete whole-frame preflight and bounded Xenos command recording before skipping CPU rasterization. The new frame-plan helper currently validates scene order, explicit clear state, sticky unsupported reasons, vertex capacity and triangle-list completeness. The Xenos backend still duplicates CPU rasterization; this is not yet a performance optimization. Follow [`XENOS_GPU_RENDERER_ROADMAP.md`](XENOS_GPU_RENDERER_ROADMAP.md) and profile CPU/GPU time, frame latency, upload/cache traffic, synchronization, tiling and resolve costs on physical hardware before enabling GPU rendering by default.
+
+### Subtasks: 2D feature completeness and end-to-end coverage
+
+- [ ] Add end-to-end Godot CanvasItem scene fixtures for every dispatched command type, including combinations of transforms, clipping, modulation, z/layer ordering, blend modes and mixed 2D/3D composition. Existing helper tests and the small deterministic canvas digest do not cover the full VisualServer-to-present path.
+- [ ] Complete the compressed-image audit with explicit decode or rejection coverage for BPTC, signed EAC and platform-specific formats; verify diagnostics include the original Godot image format in the main, particle and sky texture caches.
+- [ ] Implement actual CanvasItem command batching only after pixel-identical tests prove painter order, clip stacks, blend transitions and per-item light passes are preserved; the current batch-key helper alone is not batching.
+- [ ] Decide and implement the pinned Godot 3.5 particle feature boundary: active turbulence controls, attractors, collision/force fields, trails, sub-emitters and shader process materials, or explicit tested rejection for each unsupported feature. The turbulence helper is currently a zero-strength building block.
+- [ ] Add CanvasItem shader/custom-parameter execution or explicit diagnostics for shader type, uniforms, screen-copy effects, normal maps and light shadows; blend-mode metadata dispatch is not shader execution.
+- [ ] Expand font, text and Control fixtures to cover clipping, transforms, glyph modulation, theme/control drawing and unsupported interaction effects; glyph-atlas rectangles alone do not establish UI parity.
+- [ ] Test ViewportTexture read-after-write, nested targets, resize/reuse, transparent and vertical-flip flags, depth export semantics and allocation-budget failures in full scene fixtures; implement MSAA storage/resolve and external XR only with defined target semantics.
+- [ ] Complete whole-frame preflight tests for late CanvasItems, screen blits, nested Viewports, transparent draws, repeated clears, overflow and zero-draw frames before the CPU rasterizer can be skipped.
 
 ## Stage 3 — 3D rendering
 
@@ -126,6 +157,19 @@ Status is based on the source currently in this branch. A checked item means the
 
 - [x] Generate an atomic JSON sidecar for each XEX template with actual Godot/xsdk revisions, pin-match flags, build target, architecture, title metadata, byte size and SHA-256 digest; host manifest tests run in the repository suite.
 
+### Subtasks: 3D compatibility and GPU-backend completion
+
+- [ ] Add multi-feature CPU 3D golden scenes for material combinations, texture filtering, clipping, lights, transparency, skinning, blend shapes, MultiMesh, particles, sky and post-processing; the current fixed digest is a narrow reference, not a feature-matrix image suite.
+- [ ] Validate CPU skinning, blend shapes, MultiMesh interpolation, immediate geometry and 3D particle output in full Godot scenes; the current PowerPC build proves compilation, not visual correctness.
+- [ ] Implement per-fragment normal mapping and a documented PBR/material subset, or keep those requests explicitly rejected; vertex-lit mip-0 normal mapping and approximate metallic/specular are intentionally partial.
+- [ ] Resolve automatic mesh LOD support against the pinned Godot 3.5 surface API; the distance-threshold selector helper is not connected to per-surface LOD data.
+- [ ] Add shadow-map, reflection/GI probe, sky radiance/irradiance/reflection, fog-ramp and gradient-texture paths, or retain tested unsupported diagnostics for each.
+- [ ] Define and test a linear-light 3D pipeline through texture decode, lighting, fog, post-processing, tonemapping and final display encoding; the isolated channel-scaling helper does not establish pipeline correctness.
+- [ ] Add intersecting and cyclic transparent-geometry scenes and improve sorting beyond average/farthest-vertex depth where the CPU renderer can do so; depth-span/overlap helpers are not a complete ordering solution.
+- [x] Build the pinned Vulkan4xenon dependency/test/benchmark artifacts in the dedicated compatibility workflow [50867961176](https://github.com/radmanplays/Godot-xbox360/actions/runs/50867961176); this validates the dependency build only, not a Godot adapter.
+- [ ] Complete the Vulkan4xenon shader fixtures and host capability/resource-limit checks, implement the adapter behind `xbox360_gpu_device.h`, and validate the same smoke scene on physical hardware. Keep the direct-xsdk triangle path as a bring-up reference unless the backend decision is revisited with evidence.
+- [ ] Measure CPU/GPU time, frame latency, uploads, cache misses, fence waits, resolve costs and memory on physical hardware before claiming acceleration or enabling a GPU path by default.
+
 ## Stage 4 — deferred: native editor exporter and templates
 
 These tasks remain in the PR but should not displace engine-service or renderer work until Stages 1–3 reach their code/CI gates.
@@ -135,13 +179,22 @@ These tasks remain in the PR but should not displace engine-service or renderer 
 - [x] Compile the host editor and exporter source in CI; the build log includes `platform/xbox360/export/export.cpp` and generated exporter registration.
 - [x] Define the Xbox 360 preset as 32-bit PowerPC and hide desktop-only texture compression options.
 - [x] Inherit Godot's resource export pipeline to create a sidecar PCK beside the XEX template.
-- [x] Finish the editor CI smoke test: correct the output binary path and verify both debug/release exports using valid synthetic XEX fixtures plus generated PCK files. `scripts/validate_editor_export.sh` and the editor workflow are updated; the CI run itself remains pending.
+- [x] Add the editor-export CI smoke workflow and synthetic XEX/PCK fixture checks, including the corrected output binary path. `scripts/validate_editor_export.sh` and the workflow are present; a successful non-cancelled editor workflow run remains open in the subtasks below.
 - [x] Verify preset persistence, include/exclude filters, script export modes and custom template selection in automated project fixtures. The validation script now has three presets and assertions for XEX title metadata, PCK include/exclude, text/binary script modes, default bundle template lookup and repeat-export stability; `inspect_pck.py` and host PCK tests are added.
-- [x] Parameterize the runtime build script and SCons packaging target for distinct debug/release XEX filenames; the current branch still needs fresh builds and artifact inspection.
+- [x] Parameterize the runtime build script and SCons packaging target for distinct debug/release XEX filenames; fresh Debug/Release artifacts were built and uploaded in run 51806039329, with independent binary/manifest inspection still open below.
 - [ ] Independently build both debug and release templates with the pinned local toolchain and inspect their title metadata; this requires xsdk and the PowerPC compiler.
 - [x] Add a no-`.tpz` custom editor bundle that includes/configures the matching templates; keep a `.tpz` as an optional convenience package only. `scripts/package_release.py` builds a versioned ZIP with templates/editor/manifests/SHA256SUMS and `scripts/install_editor_bundle.sh` installs templates into Godot's template directory; host tests pass.
 - [x] Wire export-preset title metadata into XEX packaging. `modify_template()` patches the copied XEX2 template in place rather than requiring the original ELF; execution/resource/title-database fields and SHA-1 page/header digests are rebuilt, with host fixture tests. Per-preset editor export and console save isolation still need target validation.
-- [x] Add CI artifact manifests, checksums and a release packaging script for the editor plus templates. `package_release.py`, manifest verification, checksums and versioned workflow artifacts are added; host tests pass, CI run pending.
+- [x] Add CI artifact manifests, checksums and a release packaging script for the editor plus templates. `package_release.py`, manifest verification, checksums and versioned workflow artifacts are added; host tests pass, and the PowerPC workflow packaged and uploaded the current-source artifacts in run 51806039329. Independent artifact inspection remains open below.
+
+### Subtasks: exporter and template verification
+
+- [ ] Obtain a successful, non-cancelled run of the dedicated editor-export validation workflow for the current exporter source. The most recent editor-export run visible during this audit, [50867960862](https://github.com/radmanplays/Godot-xbox360/actions/runs/50867960862), was cancelled; fixture code being present is not a successful editor run.
+- [ ] Build the pinned host editor, run the real headless import/export fixtures and inspect both Debug and Release XEX/PCK outputs, including include/exclude filters, script modes, preset persistence and repeat-export stability.
+- [ ] Install the generated editor/template bundle into a clean Godot user template directory, verify template discovery and custom/default template selection, then test replacement/upgrade behavior.
+- [ ] Independently inspect XEX title ID/name/version, PCK contents, source-pin manifests and SHA256SUMS from the published bundle; verify the installed files match the artifact manifest.
+- [ ] Validate per-preset title-ID save isolation on console; host XEX2 fixtures do not prove XAM recognizes the patched title database in a running title.
+- [ ] Remove or clearly deprecate `export_and_package.sh` and other legacy packaging paths only after the native editor workflow passes and the replacement has been exercised from a clean install.
 
 ## Stage 5 — deferred: compatibility, diagnostics and maintainability
 
@@ -155,6 +208,15 @@ Continue this stage alongside later integration only after the active engine-ser
 - [x] Add host-side performance/memory regression benchmarks for the CPU rasterizers and texture caches. `scripts/run_benchmarks.sh` and `tests/bench_software_3d.cpp`/`bench_software_canvas.cpp` measure 720p CPU triangles/textured canvas and report framebuffer sizes; `tests/test_benchmarks.py` smoke-runs them. No console timing is implied.
 - [ ] Remove stale scaffolding and duplicate packaging paths once the native editor workflow fully replaces the manual PCK helper. `scripts/export_and_package.sh` is retained as a fallback until the native host-editor export smoke test runs green in CI.
 - [x] Document supported project settings, renderer limits, unsupported APIs and reproducible editor/runtime build commands. README, PORT_STATUS, FEATURES, ARCHITECTURE, PORTING_NOTES and this roadmap are updated; Xenos backend design is in `docs/XENOS_BACKEND_DESIGN.md`.
+
+### Subtasks: compatibility matrix, test quality and documentation consistency
+
+- [ ] Audit every `IMPLEMENTED` / `IMPLEMENTED IN SOURCE` / `PARTIAL` row in `FEATURES.md` against its actual dispatcher/storage path and named test. Downgrade rows whose evidence is only a helper or source-string assertion; add missing negative tests for unsupported requests.
+- [ ] Link each roadmap capability to its owning source files and at least one focused test, and distinguish helper-only, source-wiring, full-scene, PowerPC-build and hardware evidence in the status wording.
+- [ ] Add regression checks that compare the compatibility matrix, implementation checklist, port status, README and roadmap so stale claims such as “current-head build pending” or “host suite not run” cannot survive newer CI evidence.
+- [ ] Review all unsupported-feature diagnostics for one-time logging, correct fallback selection and absence of silent partial rendering; include malformed resources, allocation failures and future enum values.
+- [ ] Add sanitizer and memory-boundary runs to CI for host-executable helpers, and retain separate performance baselines for the 2D and 3D CPU paths. Host benchmarks must remain explicitly separate from console performance claims.
+- [ ] Revisit the roadmap after each feature lands: split broad completed parents into source implementation, helper tests, integration fixtures, target compilation and runtime validation instead of treating a single checked box as end-to-end completion.
 
 ## Completion criteria for this repository
 
