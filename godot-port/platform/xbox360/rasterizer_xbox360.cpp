@@ -2119,6 +2119,8 @@ void RasterizerStorageXbox360::particles_simulate(ParticlesData *particles, floa
         particles->initialized = false;
         return;
     }
+    const bool process_disable_z = process_shader &&
+            process_shader->code.find("VELOCITY.z = 0.0;") >= 0;
     const auto get_real = [&](const char *name, float fallback) -> float {
         if (!process) return fallback;
         const Variant value = material_get_param(particles->process_material, StringName(name));
@@ -2378,8 +2380,13 @@ void RasterizerStorageXbox360::particles_simulate(ParticlesData *particles, floa
                         };
                         const float normal_values[3] = { normal.r, normal.g, normal.b };
                         float oriented_direction[3] = { 0.0f, 0.0f, 0.0f };
-                        xbox360_particle_orient_to_emission_normal(direction_values,
-                                normal_values, oriented_direction);
+                        if (process_disable_z) {
+                            xbox360_particle_orient_to_emission_normal_2d(direction_values,
+                                    normal_values, oriented_direction);
+                        } else {
+                            xbox360_particle_orient_to_emission_normal(direction_values,
+                                    normal_values, oriented_direction);
+                        }
                         emission_direction = Vector3(oriented_direction[0],
                                 oriented_direction[1], oriented_direction[2]);
                     } else if (!particles->missing_emission_normals_logged) {
