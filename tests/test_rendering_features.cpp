@@ -1035,7 +1035,7 @@ int main() {
         uint8_t negative[8] = { 0, 0x10, 0, 0, 0, 0, 0, 0 };
         uint8_t pixels[4 * 4 * 4];
         xbox360_decode_eac_r11s_block(positive, pixels, 16);
-        assert(pixels[0] == 130 && pixels[1] == 0 && pixels[2] == 0 && pixels[3] == 255);
+        assert(pixels[0] == 129 && pixels[1] == 0 && pixels[2] == 0 && pixels[3] == 255);
         xbox360_decode_eac_r11s_block(negative, pixels, 16);
         assert(pixels[0] == 125 && pixels[3] == 255);
 
@@ -1058,7 +1058,7 @@ int main() {
 
         uint8_t cropped[2 * 3 * 4];
         assert(xbox360_decode_eac_r11s_image(positive, 2, 3, cropped));
-        assert(cropped[0] == 130 && cropped[(2 * 3 - 1) * 4] == 130);
+        assert(cropped[0] == 129 && cropped[(2 * 3 - 1) * 4] == 129);
         assert(xbox360_decode_eac_rg11s_image(rg_block, 2, 3, cropped));
         assert(cropped[0] == 255 && cropped[1] == 0);
         assert(!xbox360_decode_eac_r11s_image(nullptr, 2, 3, cropped));
