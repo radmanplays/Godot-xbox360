@@ -1394,8 +1394,8 @@ static inline void xbox360_particle_orient_to_emission_normal(
         result[2] = direction[2];
         return;
     }
-    const float inverse_normal = 1.0f / normal_length;
-    n[0] *= inverse_normal; n[1] *= inverse_normal; n[2] *= inverse_normal;
+    /* The pinned ParticlesMaterial shader normalizes its tangent and
+     * bitangent, but uses the sampled normal as-is for the third basis axis. */
     const float v0[3] = { 0.0f, fabsf(n[2]) < 0.999f ? 0.0f : 1.0f,
             fabsf(n[2]) < 0.999f ? 1.0f : 0.0f };
     float tangent[3] = {
