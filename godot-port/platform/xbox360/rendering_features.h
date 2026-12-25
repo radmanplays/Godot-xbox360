@@ -1371,6 +1371,58 @@ static inline float xbox360_particles_random01(uint32_t &state) {
             (1.0f / 16777216.0f);
 }
 
+/* Godot's ParticlesMaterial selects a row-major emission point using a
+ * uniform [0, point_count) index. Keep the helper deterministic for fixtures. */
+static inline int xbox360_particle_point_texture_index(float sample, int point_count) {
+    if (point_count <= 0) return -1;
+    if (!(sample >= 0.0f)) sample = 0.0f;
+    if (sample >= 1.0f) sample = 0.99999994f;
+    const int index = (int)(sample * (float)point_count);
+    return index < point_count ? index : point_count - 1;
+}
+
+/* Match ParticlesMaterial's directed-point tangent frame:
+ * tangent = cross(v0, normal), bitangent = cross(tangent, normal). */
+static inline void xbox360_particle_orient_to_emission_normal(
+        const float direction[3], const float normal[3], float result[3]) {
+    if (!direction || !normal || !result) return;
+    float n[3] = { normal[0], normal[1], normal[2] };
+    const float normal_length = sqrtf(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+    if (!(normal_length > 1.0e-6f)) {
+        result[0] = direction[0];
+        result[1] = direction[1];
+        result[2] = direction[2];
+        return;
+    }
+    const float inverse_normal = 1.0f / normal_length;
+    n[0] *= inverse_normal; n[1] *= inverse_normal; n[2] *= inverse_normal;
+    const float v0[3] = { 0.0f, fabsf(n[2]) < 0.999f ? 0.0f : 1.0f,
+            fabsf(n[2]) < 0.999f ? 1.0f : 0.0f };
+    float tangent[3] = {
+        v0[1] * n[2] - v0[2] * n[1],
+        v0[2] * n[0] - v0[0] * n[2],
+        v0[0] * n[1] - v0[1] * n[0]
+    };
+    const float tangent_length = sqrtf(tangent[0] * tangent[0] +
+            tangent[1] * tangent[1] + tangent[2] * tangent[2]);
+    if (!(tangent_length > 1.0e-6f)) {
+        result[0] = direction[0];
+        result[1] = direction[1];
+        result[2] = direction[2];
+        return;
+    }
+    const float inverse_tangent = 1.0f / tangent_length;
+    tangent[0] *= inverse_tangent; tangent[1] *= inverse_tangent; tangent[2] *= inverse_tangent;
+    const float bitangent[3] = {
+        tangent[1] * n[2] - tangent[2] * n[1],
+        tangent[2] * n[0] - tangent[0] * n[2],
+        tangent[0] * n[1] - tangent[1] * n[0]
+    };
+    result[0] = tangent[0] * direction[0] + bitangent[0] * direction[1] + n[0] * direction[2];
+    result[1] = tangent[1] * direction[0] + bitangent[1] * direction[1] + n[1] * direction[2];
+    result[2] = tangent[2] * direction[0] + bitangent[2] * direction[1] + n[2] * direction[2];
+}
+
 /* Godot ParticlesMaterial exposes angle and angular velocity in degrees. */
 static inline float xbox360_particle_degrees_to_radians(float degrees) {
     return degrees * 0.017453292519943295f;
