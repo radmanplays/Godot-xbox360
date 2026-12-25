@@ -250,6 +250,12 @@ class RenderingFeatureTests(unittest.TestCase):
         self.assertIn("xbox360_decode_eac_r11_image", features)
         self.assertIn("xbox360_decode_eac_rg11_block", features)
         self.assertIn("xbox360_decode_eac_rg11_image", features)
+        self.assertIn("xbox360_decode_eac_r11s_block", features)
+        self.assertIn("xbox360_decode_eac_r11s_image", features)
+        self.assertIn("xbox360_decode_eac_rg11s_block", features)
+        self.assertIn("xbox360_decode_eac_rg11s_image", features)
+        self.assertIn("Image::FORMAT_ETC2_R11S", renderer)
+        self.assertIn("Image::FORMAT_ETC2_RG11S", renderer)
         for helper in (
                 "xbox360_decode_bc2_block", "xbox360_decode_bc2_image",
                 "xbox360_decode_bc3_block", "xbox360_decode_bc3_image",

@@ -422,8 +422,8 @@ static bool xbox360_decode_compressed_image_to_rgba8(Image *image) {
     else if (format == Image::FORMAT_ETC2_RGB8) block_bytes = 8;
     else if (format == Image::FORMAT_ETC2_RGB8A1) block_bytes = 8;
     else if (format == Image::FORMAT_ETC2_RGBA8) block_bytes = 16;
-    else if (format == Image::FORMAT_ETC2_R11) block_bytes = 8;
-    else if (format == Image::FORMAT_ETC2_RG11) block_bytes = 16;
+    else if (format == Image::FORMAT_ETC2_R11 || format == Image::FORMAT_ETC2_R11S) block_bytes = 8;
+    else if (format == Image::FORMAT_ETC2_RG11 || format == Image::FORMAT_ETC2_RG11S) block_bytes = 16;
     else return false;
 
     const int blocks_x = (width + 3) / 4;
@@ -461,8 +461,12 @@ static bool xbox360_decode_compressed_image_to_rgba8(Image *image) {
             ok = xbox360_decode_etc2_rgba8_image(source_read.ptr(), width, height, writer.ptr());
         else if (format == Image::FORMAT_ETC2_R11)
             ok = xbox360_decode_eac_r11_image(source_read.ptr(), width, height, writer.ptr());
+        else if (format == Image::FORMAT_ETC2_R11S)
+            ok = xbox360_decode_eac_r11s_image(source_read.ptr(), width, height, writer.ptr());
         else if (format == Image::FORMAT_ETC2_RG11)
             ok = xbox360_decode_eac_rg11_image(source_read.ptr(), width, height, writer.ptr());
+        else if (format == Image::FORMAT_ETC2_RG11S)
+            ok = xbox360_decode_eac_rg11s_image(source_read.ptr(), width, height, writer.ptr());
         writer.release();
         if (!ok) return false;
     }
