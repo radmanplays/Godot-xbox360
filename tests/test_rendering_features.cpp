@@ -767,6 +767,11 @@ int main() {
         xbox360_particle_orient_to_emission_normal(direction, zero_normal, oriented);
         assert(fabsf(oriented[0] - 1.0f) < 1.0e-6f);
         assert(fabsf(oriented[1]) < 1.0e-6f && fabsf(oriented[2]) < 1.0e-6f);
+        const float normal_scaled[3] = { 0.0f, 0.0f, 2.0f };
+        const float direction_z[3] = { 0.0f, 0.0f, 1.0f };
+        xbox360_particle_orient_to_emission_normal(direction_z, normal_scaled, oriented);
+        assert(fabsf(oriented[0]) < 1.0e-6f && fabsf(oriented[1]) < 1.0e-6f);
+        assert(fabsf(oriented[2] - 2.0f) < 1.0e-6f);
 
         const float normal_2d_up[3] = { 0.0f, 1.0f, 0.0f };
         const float normal_2d_right[3] = { 1.0f, 0.0f, 0.0f };
