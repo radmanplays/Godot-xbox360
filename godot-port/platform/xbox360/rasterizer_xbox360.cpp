@@ -2106,6 +2106,18 @@ void RasterizerStorageXbox360::particles_simulate(ParticlesData *particles, floa
     if (!particles) return;
     const float lifetime = particles->lifetime > 0.01f ? particles->lifetime : 0.01f;
     const MaterialData *process = material_owner.getornull(particles->process_material);
+    const ShaderData *process_shader = process ? shader_owner.getornull(process->shader) : NULL;
+    if (process_shader && process_shader->code.find("'s ParticlesMaterial.") < 0) {
+        if (!particles->unsupported_process_shader_logged) {
+            xsdk_log_write("godot particles: custom ShaderMaterial process shaders are unsupported by the CPU simulator");
+            particles->unsupported_process_shader_logged = true;
+        }
+        for (int i = 0; i < particles->particles.size(); ++i)
+            particles->particles.write[i].alive = false;
+        particles->inactive = true;
+        particles->initialized = false;
+        return;
+    }
     const auto get_real = [&](const char *name, float fallback) -> float {
         if (!process) return fallback;
         const Variant value = material_get_param(particles->process_material, StringName(name));
@@ -2155,6 +2167,12 @@ void RasterizerStorageXbox360::particles_simulate(ParticlesData *particles, floa
     const float ring_height = MAX(0.0f, get_real("emission_ring_height", 1.0f));
     const Vector3 ring_axis = get_vector3("emission_ring_axis", Vector3(0, 1, 0));
     const int emission_point_count = MAX(0, get_int("emission_texture_point_count", 0));
+    const int trail_divisor = MAX(1, get_int("trail_divisor", 1));
+    if (trail_divisor > 1 && !particles->unsupported_trails_logged) {
+        xsdk_log_write("godot particles: trail_divisor %d requested; particle trail history is not implemented",
+                trail_divisor);
+        particles->unsupported_trails_logged = true;
+    }
     const auto get_rid = [&](const char *name) -> RID {
         if (!process) return RID();
         const Variant value = material_get_param(particles->process_material, StringName(name));
