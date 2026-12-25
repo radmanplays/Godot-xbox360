@@ -111,7 +111,7 @@ Status is based on the source currently in this branch. A checked item means the
 ### Subtasks: 2D feature completeness and end-to-end coverage
 
 - [ ] Add end-to-end Godot CanvasItem scene fixtures for every dispatched command type, including combinations of transforms, clipping, modulation, z/layer ordering, blend modes and mixed 2D/3D composition. Existing helper tests and the small deterministic canvas digest do not cover the full VisualServer-to-present path.
-- [ ] Complete the compressed-image audit with explicit decode or rejection coverage for BPTC, signed EAC and platform-specific formats; verify diagnostics include the original Godot image format in the main, particle and sky texture caches.
+- [ ] Complete the compressed-image audit with explicit decode or rejection coverage for BPTC and platform-specific formats; unsigned and signed EAC R11/RG11 are decoded and host-tested. Verify diagnostics include the original Godot image format in the main, particle and sky texture caches.
 - [ ] Implement actual CanvasItem command batching only after pixel-identical tests prove painter order, clip stacks, blend transitions and per-item light passes are preserved; the current batch-key helper alone is not batching.
 - [ ] Decide and implement the pinned Godot 3.5 particle feature boundary: active turbulence controls, attractors, collision/force fields, trails, sub-emitters and shader process materials, or explicit tested rejection for each unsupported feature. The turbulence helper is currently a zero-strength building block.
 - [ ] Add CanvasItem shader/custom-parameter execution or explicit diagnostics for shader type, uniforms, screen-copy effects, normal maps and light shadows; blend-mode metadata dispatch is not shader execution.
