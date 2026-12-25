@@ -7,6 +7,7 @@
 /**************************************************************************/
 
 #include "rasterizer_xbox360.h"
+#include "scene/resources/texture.h"
 #include "nine_patch_helpers.h"
 #include "multimesh_helpers.h"
 #include "viewport_helpers.h"
@@ -2176,7 +2177,15 @@ void RasterizerStorageXbox360::particles_simulate(ParticlesData *particles, floa
     const auto get_rid = [&](const char *name) -> RID {
         if (!process) return RID();
         const Variant value = material_get_param(particles->process_material, StringName(name));
-        return value.get_type() == Variant::_RID ? (RID)value : RID();
+        if (value.get_type() == Variant::_RID) return (RID)value;
+        /* ParticlesMaterial passes Ref<Texture> values through the VisualServer
+         * parameter API; preserve those RIDs instead of silently dropping them. */
+        if (value.get_type() == Variant::OBJECT) {
+            Object *object = value;
+            Texture *texture = Object::cast_to<Texture>(object);
+            if (texture) return texture->get_rid();
+        }
+        return RID();
     };
     const RID color_initial_ramp_rid = get_rid("color_initial_ramp");
     const RID color_ramp_rid = get_rid("color_ramp");
