@@ -1027,5 +1027,43 @@ int main() {
         assert(pixels[3] == 255);
     }
 
+
+    /* Signed EAC R11/RG11: signed base codewords, zero-multiplier handling,
+     * normalized endpoint clamping, channel packing and partial image blocks. */
+    {
+        uint8_t positive[8] = { 0, 0x10, 0x92, 0x49, 0x24, 0x92, 0x49, 0x24 };
+        uint8_t negative[8] = { 0, 0x10, 0, 0, 0, 0, 0, 0 };
+        uint8_t pixels[4 * 4 * 4];
+        xbox360_decode_eac_r11s_block(positive, pixels, 16);
+        assert(pixels[0] == 144 && pixels[1] == 0 && pixels[2] == 0 && pixels[3] == 255);
+        xbox360_decode_eac_r11s_block(negative, pixels, 16);
+        assert(pixels[0] == 125 && pixels[3] == 255);
+
+        uint8_t min_block[8] = { 0x81, 0x10, 0, 0, 0, 0, 0, 0 };
+        uint8_t max_block[8] = { 0x7F, 0x10, 0x92, 0x49, 0x24, 0x92, 0x49, 0x24 };
+        xbox360_decode_eac_r11s_block(min_block, pixels, 16);
+        assert(pixels[0] == 0);
+        xbox360_decode_eac_r11s_block(max_block, pixels, 16);
+        assert(pixels[0] == 255);
+
+        uint8_t zero_multiplier[8] = { 0, 0x00, 0x92, 0x49, 0x24, 0x92, 0x49, 0x24 };
+        xbox360_decode_eac_r11s_block(zero_multiplier, pixels, 16);
+        assert(pixels[0] == 128);
+
+        uint8_t rg_block[16];
+        memcpy(rg_block, max_block, 8);
+        memcpy(rg_block + 8, min_block, 8);
+        xbox360_decode_eac_rg11s_block(rg_block, pixels, 16);
+        assert(pixels[0] == 255 && pixels[1] == 0 && pixels[2] == 0 && pixels[3] == 255);
+
+        uint8_t cropped[2 * 3 * 4];
+        assert(xbox360_decode_eac_r11s_image(positive, 2, 3, cropped));
+        assert(cropped[0] == 144 && cropped[(2 * 3 - 1) * 4] == 144);
+        assert(xbox360_decode_eac_rg11s_image(rg_block, 2, 3, cropped));
+        assert(cropped[0] == 255 && cropped[1] == 0);
+        assert(!xbox360_decode_eac_r11s_image(nullptr, 2, 3, cropped));
+        assert(!xbox360_decode_eac_rg11s_image(rg_block, 0, 3, cropped));
+    }
+
     return 0;
 }
