@@ -767,6 +767,15 @@ int main() {
         xbox360_particle_orient_to_emission_normal(direction, zero_normal, oriented);
         assert(fabsf(oriented[0] - 1.0f) < 1.0e-6f);
         assert(fabsf(oriented[1]) < 1.0e-6f && fabsf(oriented[2]) < 1.0e-6f);
+
+        const float normal_2d_up[3] = { 0.0f, 1.0f, 0.0f };
+        const float normal_2d_right[3] = { 1.0f, 0.0f, 0.0f };
+        xbox360_particle_orient_to_emission_normal_2d(direction, normal_2d_up, oriented);
+        assert(fabsf(oriented[0]) < 1.0e-6f);
+        assert(fabsf(oriented[1] - 1.0f) < 1.0e-6f && oriented[2] == 0.0f);
+        xbox360_particle_orient_to_emission_normal_2d(direction, normal_2d_right, oriented);
+        assert(fabsf(oriented[0] - 1.0f) < 1.0e-6f);
+        assert(fabsf(oriented[1]) < 1.0e-6f && oriented[2] == 0.0f);
     }
 
     /* Particle random sequence is deterministic and stays in [0, 1). */
