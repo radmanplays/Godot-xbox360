@@ -742,6 +742,33 @@ int main() {
         assert(result[1] == 0.0f && result[2] == 0.0f);
     }
 
+    /* Point-texture emission selects a bounded row-major index and
+     * directed points rotate velocity through Godot's tangent frame. */
+    {
+        assert(xbox360_particle_point_texture_index(0.0f, 4) == 0);
+        assert(xbox360_particle_point_texture_index(0.25f, 4) == 1);
+        assert(xbox360_particle_point_texture_index(0.999f, 4) == 3);
+        assert(xbox360_particle_point_texture_index(1.0f, 4) == 3);
+        assert(xbox360_particle_point_texture_index(-1.0f, 4) == 0);
+        assert(xbox360_particle_point_texture_index(0.5f, 0) == -1);
+
+        const float direction[3] = { 1.0f, 0.0f, 0.0f };
+        const float forward_normal[3] = { 0.0f, 0.0f, 1.0f };
+        const float right_normal[3] = { 1.0f, 0.0f, 0.0f };
+        const float zero_normal[3] = { 0.0f, 0.0f, 0.0f };
+        float oriented[3] = {};
+        xbox360_particle_orient_to_emission_normal(direction, forward_normal, oriented);
+        assert(fabsf(oriented[0] - 1.0f) < 1.0e-6f);
+        assert(fabsf(oriented[1]) < 1.0e-6f && fabsf(oriented[2]) < 1.0e-6f);
+        xbox360_particle_orient_to_emission_normal(direction, right_normal, oriented);
+        assert(fabsf(oriented[0]) < 1.0e-6f);
+        assert(fabsf(oriented[1] - 1.0f) < 1.0e-6f);
+        assert(fabsf(oriented[2]) < 1.0e-6f);
+        xbox360_particle_orient_to_emission_normal(direction, zero_normal, oriented);
+        assert(fabsf(oriented[0] - 1.0f) < 1.0e-6f);
+        assert(fabsf(oriented[1]) < 1.0e-6f && fabsf(oriented[2]) < 1.0e-6f);
+    }
+
     /* Particle random sequence is deterministic and stays in [0, 1). */
     {
         uint32_t state_a = 1u;
