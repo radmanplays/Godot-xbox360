@@ -11,10 +11,10 @@ Status is based on the source currently in this branch. A checked item means the
 - [x] Add version-checked Godot compatibility patches for the offline xsdk target.
 - [x] Detect the PowerPC xsdk toolchain and configure the SCons compiler/linker.
 - [x] Build the xsdk runtime library and ELF-to-XEX packaging tool in CI.
-- [x] Add the pinned PowerPC cross-build and XEX packaging target. A run for current HEAD remains required before marking the generated template verified.
+- [x] Add the pinned PowerPC cross-build and XEX packaging target. The current production source has passed the PowerPC Debug/Release template workflow and artifact packaging (run 51806039329); physical-console execution remains unverified.
 - [x] Make clean-checkout setup a single documented command with explicit dependency/version checks and useful failure messages. (`scripts/setup.sh` with `--check`/`--build`, version and pin checks, and host preflight tests.)
-- [x] Add CI caching and artifact naming/version metadata so debug/release outputs are reproducible and easy to consume. Workflows cache pinned Godot/xsdk sources and toolchain caches, run `scripts/ci_checks.sh`, and name artifacts with `VERSION` and commit metadata. `VERSION` is synchronized to `0.7.0-experimental` and checked against the newest CHANGELOG heading. The current-head CI run remains required.
-- [x] Fix the SCons overlay `SCsub` path lookup to use SCons nodes instead of Python's script-file global; host fixture executes the SConscript without that global. Actual PowerPC build verification remains required.
+- [x] Add CI caching and artifact naming/version metadata so debug/release outputs are reproducible and easy to consume. Workflows cache pinned Godot/xsdk sources and toolchain caches, run `scripts/ci_checks.sh`, and name artifacts with `VERSION` and commit metadata. `VERSION` is synchronized to `0.7.0-experimental` and checked against the newest CHANGELOG heading. Current production-source PowerPC and host runs passed (51806039329 and 51805507668); CI for this roadmap-only follow-up commit is running.
+- [x] Fix the SCons overlay `SCsub` path lookup to use SCons nodes instead of Python's script-file global; host fixture executes the SConscript without that global. The current production-source PowerPC build passed in run 51806039329.
 - [x] Make C++ and Python XEX title-version validators overflow-safe and range-checked before arithmetic overflow, with bidirectional accept/reject/value parity tests for boundaries, malformed components and 4096-digit inputs.
 
 ### Subtasks: reproducibility and artifact verification
@@ -181,11 +181,11 @@ These tasks remain in the PR but should not displace engine-service or renderer 
 - [x] Inherit Godot's resource export pipeline to create a sidecar PCK beside the XEX template.
 - [x] Finish the editor CI smoke test: correct the output binary path and verify both debug/release exports using valid synthetic XEX fixtures plus generated PCK files. `scripts/validate_editor_export.sh` and the editor workflow are updated; the CI run itself remains pending.
 - [x] Verify preset persistence, include/exclude filters, script export modes and custom template selection in automated project fixtures. The validation script now has three presets and assertions for XEX title metadata, PCK include/exclude, text/binary script modes, default bundle template lookup and repeat-export stability; `inspect_pck.py` and host PCK tests are added.
-- [x] Parameterize the runtime build script and SCons packaging target for distinct debug/release XEX filenames; the current branch still needs fresh builds and artifact inspection.
+- [x] Parameterize the runtime build script and SCons packaging target for distinct debug/release XEX filenames; fresh Debug/Release artifacts were built and uploaded in run 51806039329, with independent binary/manifest inspection still open below.
 - [ ] Independently build both debug and release templates with the pinned local toolchain and inspect their title metadata; this requires xsdk and the PowerPC compiler.
 - [x] Add a no-`.tpz` custom editor bundle that includes/configures the matching templates; keep a `.tpz` as an optional convenience package only. `scripts/package_release.py` builds a versioned ZIP with templates/editor/manifests/SHA256SUMS and `scripts/install_editor_bundle.sh` installs templates into Godot's template directory; host tests pass.
 - [x] Wire export-preset title metadata into XEX packaging. `modify_template()` patches the copied XEX2 template in place rather than requiring the original ELF; execution/resource/title-database fields and SHA-1 page/header digests are rebuilt, with host fixture tests. Per-preset editor export and console save isolation still need target validation.
-- [x] Add CI artifact manifests, checksums and a release packaging script for the editor plus templates. `package_release.py`, manifest verification, checksums and versioned workflow artifacts are added; host tests pass, CI run pending.
+- [x] Add CI artifact manifests, checksums and a release packaging script for the editor plus templates. `package_release.py`, manifest verification, checksums and versioned workflow artifacts are added; host tests pass, and the PowerPC workflow packaged and uploaded the current-source artifacts in run 51806039329. Independent artifact inspection remains open below.
 
 ### Subtasks: exporter and template verification
 
