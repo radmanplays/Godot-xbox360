@@ -1494,10 +1494,9 @@ static inline float xbox360_ssr_weight(float step_fraction, float roughness,
     return xbox360_clampf(weight * (0.05f + 0.95f * fresnel), 0.0f, 1.0f);
 }
 
-/* Pinned Godot 3.5.3 ParticlesMaterial emission shapes. The POINTS and
- * DIRECTED_POINTS shapes need the emission point texture, which this CPU path
- * does not sample, so they are rejected and documented instead of silently
- * spawning every particle at the emitter origin. */
+/* Pinned Godot 3.5.3 ParticlesMaterial emission shapes. The CPU spawn path has
+ * one branch per shape here, including the POINTS and DIRECTED_POINTS
+ * point-texture shapes, so unknown future shapes are the only rejected ones. */
 enum Xbox360ParticleEmissionShape {
     XBOX360_PARTICLE_EMISSION_POINT = 0,
     XBOX360_PARTICLE_EMISSION_SPHERE = 1,
@@ -1506,13 +1505,6 @@ enum Xbox360ParticleEmissionShape {
     XBOX360_PARTICLE_EMISSION_DIRECTED_POINTS = 4,
     XBOX360_PARTICLE_EMISSION_RING = 5
 };
-
-static inline bool xbox360_particle_emission_shape_supported(int shape) {
-    return shape == XBOX360_PARTICLE_EMISSION_POINT ||
-            shape == XBOX360_PARTICLE_EMISSION_SPHERE ||
-            shape == XBOX360_PARTICLE_EMISSION_BOX ||
-            shape == XBOX360_PARTICLE_EMISSION_RING;
-}
 
 /* Sample the sphere emission shell exactly like the pinned 3.5.3 particle
  * shader: two uniforms map to a point on the surface, not inside the volume. */
@@ -1542,6 +1534,68 @@ static inline uint32_t xbox360_particles_random_u32(uint32_t &state) {
 static inline float xbox360_particles_random01(uint32_t &state) {
     return (float)(xbox360_particles_random_u32(state) >> 8) *
             (1.0f / 16777216.0f);
+}
+
+/* Godot's ParticlesMaterial selects a row-major emission point using a
+ * uniform [0, point_count) index. Keep the helper deterministic for fixtures. */
+static inline int xbox360_particle_point_texture_index(float sample, int point_count) {
+    if (point_count <= 0) return -1;
+    if (!(sample >= 0.0f)) sample = 0.0f;
+    if (sample >= 1.0f) sample = 0.99999994f;
+    const int index = (int)(sample * (float)point_count);
+    return index < point_count ? index : point_count - 1;
+}
+
+/* Match ParticlesMaterial's directed-point tangent frame:
+ * tangent = cross(v0, normal), bitangent = cross(tangent, normal). */
+static inline void xbox360_particle_orient_to_emission_normal(
+        const float direction[3], const float normal[3], float result[3]) {
+    if (!direction || !normal || !result) return;
+    float n[3] = { normal[0], normal[1], normal[2] };
+    const float normal_length = sqrtf(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+    if (!(normal_length > 1.0e-6f)) {
+        result[0] = direction[0];
+        result[1] = direction[1];
+        result[2] = direction[2];
+        return;
+    }
+    /* The pinned ParticlesMaterial shader normalizes its tangent and
+     * bitangent, but uses the sampled normal as-is for the third basis axis. */
+    const float v0[3] = { 0.0f, fabsf(n[2]) < 0.999f ? 0.0f : 1.0f,
+            fabsf(n[2]) < 0.999f ? 1.0f : 0.0f };
+    float tangent[3] = {
+        v0[1] * n[2] - v0[2] * n[1],
+        v0[2] * n[0] - v0[0] * n[2],
+        v0[0] * n[1] - v0[1] * n[0]
+    };
+    const float tangent_length = sqrtf(tangent[0] * tangent[0] +
+            tangent[1] * tangent[1] + tangent[2] * tangent[2]);
+    if (!(tangent_length > 1.0e-6f)) {
+        result[0] = direction[0];
+        result[1] = direction[1];
+        result[2] = direction[2];
+        return;
+    }
+    const float inverse_tangent = 1.0f / tangent_length;
+    tangent[0] *= inverse_tangent; tangent[1] *= inverse_tangent; tangent[2] *= inverse_tangent;
+    const float bitangent[3] = {
+        tangent[1] * n[2] - tangent[2] * n[1],
+        tangent[2] * n[0] - tangent[0] * n[2],
+        tangent[0] * n[1] - tangent[1] * n[0]
+    };
+    result[0] = tangent[0] * direction[0] + bitangent[0] * direction[1] + n[0] * direction[2];
+    result[1] = tangent[1] * direction[0] + bitangent[1] * direction[1] + n[1] * direction[2];
+    result[2] = tangent[2] * direction[0] + bitangent[2] * direction[1] + n[2] * direction[2];
+}
+
+/* FLAG_DISABLE_Z uses the 2D normal texture's XY basis directly, matching
+ * ParticlesMaterial's mat2(normal.xy, normal.yx * vec2(1, -1)) transform. */
+static inline void xbox360_particle_orient_to_emission_normal_2d(
+        const float direction[3], const float normal[3], float result[3]) {
+    if (!direction || !normal || !result) return;
+    result[0] = normal[0] * direction[0] + normal[1] * direction[1];
+    result[1] = normal[1] * direction[0] - normal[0] * direction[1];
+    result[2] = 0.0f;
 }
 
 /* Godot ParticlesMaterial exposes angle and angular velocity in degrees. */

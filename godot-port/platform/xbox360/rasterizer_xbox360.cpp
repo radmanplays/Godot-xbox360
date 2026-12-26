@@ -7,6 +7,7 @@
 /**************************************************************************/
 
 #include "rasterizer_xbox360.h"
+#include "scene/resources/texture.h"
 #include "nine_patch_helpers.h"
 #include "multimesh_helpers.h"
 #include "viewport_helpers.h"
@@ -2164,6 +2165,20 @@ void RasterizerStorageXbox360::particles_simulate(ParticlesData *particles, floa
     if (!particles) return;
     const float lifetime = particles->lifetime > 0.01f ? particles->lifetime : 0.01f;
     const MaterialData *process = material_owner.getornull(particles->process_material);
+    const ShaderData *process_shader = process ? shader_owner.getornull(process->shader) : NULL;
+    if (process_shader && process_shader->code.find("'s ParticlesMaterial.") < 0) {
+        if (!particles->unsupported_process_shader_logged) {
+            xsdk_log_write("godot particles: custom ShaderMaterial process shaders are unsupported by the CPU simulator");
+            particles->unsupported_process_shader_logged = true;
+        }
+        for (int i = 0; i < particles->particles.size(); ++i)
+            particles->particles.write[i].alive = false;
+        particles->inactive = true;
+        particles->initialized = false;
+        return;
+    }
+    const bool process_disable_z = process_shader &&
+            process_shader->code.find("VELOCITY.z = 0.0;") >= 0;
     const auto get_real = [&](const char *name, float fallback) -> float {
         if (!process) return fallback;
         const Variant value = material_get_param(particles->process_material, StringName(name));
@@ -2212,10 +2227,25 @@ void RasterizerStorageXbox360::particles_simulate(ParticlesData *particles, floa
     const float ring_radius = MAX(0.0f, get_real("emission_ring_radius", 1.0f));
     const float ring_height = MAX(0.0f, get_real("emission_ring_height", 1.0f));
     const Vector3 ring_axis = get_vector3("emission_ring_axis", Vector3(0, 1, 0));
+    const int emission_point_count = MAX(0, get_int("emission_texture_point_count", 0));
+    const int trail_divisor = MAX(1, get_int("trail_divisor", 1));
+    if (trail_divisor > 1 && !particles->unsupported_trails_logged) {
+        xsdk_log_write("godot particles: trail_divisor %d requested; particle trail history is not implemented",
+                trail_divisor);
+        particles->unsupported_trails_logged = true;
+    }
     const auto get_rid = [&](const char *name) -> RID {
         if (!process) return RID();
         const Variant value = material_get_param(particles->process_material, StringName(name));
-        return value.get_type() == Variant::_RID ? (RID)value : RID();
+        if (value.get_type() == Variant::_RID) return (RID)value;
+        /* ParticlesMaterial passes Ref<Texture> values through the VisualServer
+         * parameter API; preserve those RIDs instead of silently dropping them. */
+        if (value.get_type() == Variant::OBJECT) {
+            Object *object = value;
+            Texture *texture = Object::cast_to<Texture>(object);
+            if (texture) return texture->get_rid();
+        }
+        return RID();
     };
     const RID color_initial_ramp_rid = get_rid("color_initial_ramp");
     const RID color_ramp_rid = get_rid("color_ramp");
@@ -2226,6 +2256,9 @@ void RasterizerStorageXbox360::particles_simulate(ParticlesData *particles, floa
     const RID radial_accel_curve_rid = get_rid("radial_accel_curve");
     const RID tangential_accel_curve_rid = get_rid("tangential_accel_curve");
     const RID damping_curve_rid = get_rid("damping_curve");
+    const RID emission_points_rid = get_rid("emission_texture_points");
+    const RID emission_normals_rid = get_rid("emission_texture_normal");
+    const RID emission_colors_rid = get_rid("emission_texture_color");
 
     const auto update_ramp_cache = [&](ParticlesData::ParticleTextureCache &cache,
             RID texture) -> bool {
@@ -2268,6 +2301,59 @@ void RasterizerStorageXbox360::particles_simulate(ParticlesData *particles, floa
         cache.valid = true;
         return true;
     };
+    const auto update_point_cache = [&](ParticlesData::ParticlePointTextureCache &cache,
+            RID texture) -> bool {
+        if (!texture.is_valid()) {
+            cache = ParticlesData::ParticlePointTextureCache();
+            return false;
+        }
+        const uint32_t revision = texture_get_revision(texture);
+        if (cache.valid && cache.texture == texture && cache.revision == revision)
+            return true;
+        cache = ParticlesData::ParticlePointTextureCache();
+        Ref<Image> source_image = texture_get_data(texture, 0);
+        if (source_image.is_null() || source_image->empty()) return false;
+        Ref<Image> image = Ref<Image>(memnew(Image));
+        if (image.is_null()) return false;
+        image->copy_internals_from(source_image);
+        if (image->is_compressed()) {
+            if (!xbox360_decode_compressed_image_to_rgba8(image.ptr()) &&
+                    image->decompress() != OK) {
+                xsdk_log_write("godot particle emission texture: decompression failed (format %d)",
+                        (int)image->get_format());
+                return false;
+            }
+        }
+        const int width = image->get_width();
+        const int height = image->get_height();
+        if (width <= 0 || height <= 0 ||
+                (size_t)width > SIZE_MAX / (size_t)height) return false;
+        const size_t pixel_count = (size_t)width * (size_t)height;
+        /* Bound the CPU-side point/normal/color cache to 16 MiB per texture. */
+        if (pixel_count > 1048576u) {
+            xsdk_log_write("godot particle emission texture: refusing oversized %dx%d cache",
+                    width, height);
+            return false;
+        }
+        cache.pixels.resize((int)pixel_count);
+        for (int y = 0; y < height; ++y) {
+            for (int x = 0; x < width; ++x) {
+                cache.pixels.write[y * width + x] = image->get_pixel(x, y);
+            }
+        }
+        cache.width = width;
+        cache.height = height;
+        cache.texture = texture;
+        cache.revision = revision;
+        cache.valid = true;
+        return true;
+    };
+    const bool has_emission_points = update_point_cache(particles->emission_points_cache,
+            emission_points_rid);
+    const bool has_emission_normals = update_point_cache(particles->emission_normals_cache,
+            emission_normals_rid);
+    const bool has_emission_colors = update_point_cache(particles->emission_colors_cache,
+            emission_colors_rid);
     const bool has_initial_ramp = update_ramp_cache(particles->color_initial_ramp_cache,
             color_initial_ramp_rid);
     const bool has_color_ramp = update_ramp_cache(particles->color_ramp_cache,
@@ -2332,7 +2418,49 @@ void RasterizerStorageXbox360::particles_simulate(ParticlesData *particles, floa
                 xbox360_particles_random01(particles->random_state));
         if (p.lifetime < 0.01f) p.lifetime = 0.01f;
         Vector3 emission_position;
-        if (emission_shape == XBOX360_PARTICLE_EMISSION_SPHERE) {
+        Vector3 emission_direction = base_direction;
+        Color emission_color(1, 1, 1, 1);
+        if (emission_shape == XBOX360_PARTICLE_EMISSION_POINTS ||
+                emission_shape == XBOX360_PARTICLE_EMISSION_DIRECTED_POINTS) {
+            const int available_points = has_emission_points ?
+                    MIN(emission_point_count, particles->emission_points_cache.pixels.size()) : 0;
+            const int point_index = xbox360_particle_point_texture_index(
+                    xbox360_particles_random01(particles->random_state), available_points);
+            if (point_index >= 0) {
+                const Color point = particles->emission_points_cache.pixels[point_index];
+                emission_position = Vector3(point.r, point.g, point.b);
+                if (emission_shape == XBOX360_PARTICLE_EMISSION_DIRECTED_POINTS) {
+                    if (has_emission_normals &&
+                            point_index < particles->emission_normals_cache.pixels.size()) {
+                        const Color normal = particles->emission_normals_cache.pixels[point_index];
+                        const float direction_values[3] = {
+                            base_direction.x, base_direction.y, base_direction.z
+                        };
+                        const float normal_values[3] = { normal.r, normal.g, normal.b };
+                        float oriented_direction[3] = { 0.0f, 0.0f, 0.0f };
+                        if (process_disable_z) {
+                            xbox360_particle_orient_to_emission_normal_2d(direction_values,
+                                    normal_values, oriented_direction);
+                        } else {
+                            xbox360_particle_orient_to_emission_normal(direction_values,
+                                    normal_values, oriented_direction);
+                        }
+                        emission_direction = Vector3(oriented_direction[0],
+                                oriented_direction[1], oriented_direction[2]);
+                    } else if (!particles->missing_emission_normals_logged) {
+                        xsdk_log_write("godot particles: directed-point emission requires a valid emission normal texture; using base direction");
+                        particles->missing_emission_normals_logged = true;
+                    }
+                }
+                if (has_emission_colors &&
+                        point_index < particles->emission_colors_cache.pixels.size()) {
+                    emission_color = particles->emission_colors_cache.pixels[point_index];
+                }
+            } else if (!particles->missing_emission_points_logged) {
+                xsdk_log_write("godot particles: point emission requires a valid point texture and positive point count; using the origin");
+                particles->missing_emission_points_logged = true;
+            }
+        } else if (emission_shape == XBOX360_PARTICLE_EMISSION_SPHERE) {
             /* The pinned 3.5.3 shader spawns on the sphere surface, not in the
              * volume, so the same two uniforms are mapped to the shell. */
             float sphere_position[3];
@@ -2353,10 +2481,13 @@ void RasterizerStorageXbox360::particles_simulate(ParticlesData *particles, floa
                     xbox360_particles_random01(particles->random_state),
                     xbox360_particles_random01(particles->random_state), ring_position);
             emission_position = Vector3(ring_position[0], ring_position[1], ring_position[2]);
-        } else if (!xbox360_particle_emission_shape_supported(emission_shape)) {
-            /* POINTS and DIRECTED_POINTS need the emission point texture, which
-             * this CPU path does not sample. Report each shape once instead of
-             * silently spawning every particle at the emitter origin. */
+        } else if (emission_shape == XBOX360_PARTICLE_EMISSION_POINT) {
+            /* POINT emission has no offset: every particle starts at the
+             * emitter origin, which is the default emission_position. */
+        } else {
+            /* Unknown future shapes have no CPU spawn rule. Report each shape
+             * once instead of silently spawning every particle at the emitter
+             * origin. */
             const uint32_t shape_bit = (emission_shape >= 0 && emission_shape < 32) ?
                     (1u << emission_shape) : 0x80000000u;
             if ((unsupported_particle_emission_shapes_logged & shape_bit) == 0) {
@@ -2366,8 +2497,8 @@ void RasterizerStorageXbox360::particles_simulate(ParticlesData *particles, floa
             }
         }
         p.position = emission_position;
-        Vector3 direction = base_direction.length_squared() > 1.0e-8f ?
-                base_direction.normalized() : Vector3(1, 0, 0);
+        Vector3 direction = emission_direction.length_squared() > 1.0e-8f ?
+                emission_direction.normalized() : Vector3(1, 0, 0);
         if (spread > 0.0f) {
             Vector3 axis_a = fabsf(direction.y) < 0.99f ? Vector3(0, 1, 0) : Vector3(1, 0, 0);
             const Vector3 tangent = direction.cross(axis_a).normalized();
@@ -2406,7 +2537,9 @@ void RasterizerStorageXbox360::particles_simulate(ParticlesData *particles, floa
         const float scale_random_sample = xbox360_particles_random01(particles->random_state);
         p.base_scale = base_scale + (1.0f - base_scale) * scale_random * scale_random_sample;
         p.scale = p.base_scale;
-        p.initial_color = base_color;
+        p.initial_color = Color(base_color.r * emission_color.r,
+                base_color.g * emission_color.g, base_color.b * emission_color.b,
+                base_color.a * emission_color.a);
         if (has_initial_ramp) {
             const Color initial_ramp = sample_ramp(particles->color_initial_ramp_cache,
                     xbox360_particles_random01(particles->random_state));
