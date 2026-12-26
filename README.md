@@ -23,6 +23,8 @@ This is a restricted compatibility slice, not a full Godot renderer. At this int
 - `scripts/package_game.sh`: copies a Godot PCK beside the XEX using the runtime's default pack name.
 - `scripts/export_and_package.sh`: exports a PCK with an existing Godot editor preset, then bundles it beside the Xbox 360 runtime.
 - `.github/workflows/powerpc-build.yml`: pinned CI build of xsdk's PowerPC toolchain, xsdk runtime library and the Godot 3.5.3 Xbox 360 XEX.
+- `.github/workflows/editor-export-validation.yml`: builds the custom Godot 3.5.3 host editor, checks the Xbox 360 exporter symbol and runs the export smoke test in a second job.
+- `.github/workflows/nightly-editor.yml`: nightly builds of the custom editor for Windows, Linux and macOS, published to the `nightly` GitHub release.
 - `tests/`: host-side checks, including C++ unit tests for audio conversion and software 2D/3D raster primitives, plus a host-only 720p software 3D microbenchmark.
 - `docs/PORT_STATUS.md`: implementation status, supported features and remaining target-validation blockers.
 
@@ -161,7 +163,15 @@ The PowerPC CI workflow now runs both builds and uploads the two files as the `g
 
 Export the project to a filename such as `MyGame.xex`. Godot creates `MyGame.pck` beside it using the standard resource export pipeline. The runtime reads the XAM loaded-image path and changes its extension to `.pck`, so the pair must keep the same basename and reside in the same title directory.
 
-The host-editor workflow builds the editor, verifies the exporter symbol, and runs `scripts/validate_editor_export.sh`. The validation script now uses valid synthetic XEX2 templates, three presets, per-preset title metadata checks, include/exclude and script-mode checks, default template lookup and PCK entry/MD5 checks. A green CI run and the separate debug/release template builds remain pending.
+The host-editor workflow builds the editor, verifies the exporter symbol, and runs `scripts/validate_editor_export.sh` in a separate job. The editor build job is green. The export smoke test is still open: each editor run has a 10-minute limit, so a stuck run stops with a named error instead of hanging until the job is cancelled. The validation script uses valid synthetic XEX2 templates, three presets, per-preset title metadata checks, include/exclude and script-mode checks, default template lookup and PCK entry/MD5 checks.
+
+### Nightly editor builds
+
+The **Nightly editor builds** workflow runs each day at 03:00 UTC and can be started by hand. It builds the modified Godot 3.5.3 editor for Linux x86_64, Windows x86_64, macOS x86_64 and macOS arm64, then uploads the ZIP files and `SHA256SUMS` to the `nightly` pre-release:
+
+<https://github.com/radmanplays/Godot-xbox360/releases/tag/nightly>
+
+These are unsigned test editors. Each one contains the Xbox 360 export preset, but the preset needs the XEX templates from the PowerPC workflow. Only the editor build is checked. Nobody has run the exports on a console.
 
 ### Editor and template release bundle
 

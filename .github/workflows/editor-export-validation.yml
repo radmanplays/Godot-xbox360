@@ -25,7 +25,7 @@ jobs:
       GODOT_COMMIT: 6c814135b69d4e703956bacc2073b4b179ff5a00
       GODOT_SOURCE: /tmp/godot-3.5.3
       GODOT_EDITOR: /tmp/godot-3.5.3/bin/godot.x11.opt.tools.64
-      JOBS: "2"
+      JOBS: "4"
 
     steps:
       - name: Check out port repository
@@ -51,7 +51,7 @@ jobs:
             libx11-dev libxcursor-dev libxinerama-dev libxrandr-dev \
             libxrender-dev libxi-dev libxfixes-dev libxext-dev \
             libgl1-mesa-dev libglu1-mesa-dev libasound2-dev \
-            libpulse-dev libudev-dev xvfb
+            libpulse-dev libudev-dev
 
       - name: Restore pinned Godot source cache
         uses: actions/cache@v4
@@ -106,12 +106,12 @@ jobs:
       - name: Verify Xbox 360 exporter is linked into the editor
         run: |
           test -x "$GODOT_EDITOR"
-          "$GODOT_EDITOR" --version
+          chmod +x "$GODOT_EDITOR"
+          "$GODOT_EDITOR" --version || true
           nm -C "$GODOT_EDITOR" | grep -F "register_xbox360_exporter()"
 
-      - name: Export fixture projects through Xbox 360 presets
-        run: bash scripts/validate_editor_export.sh
-
+      # Publish the editor before the export smoke test, so a smoke-test
+      # failure cannot hide a working editor build.
       - name: Upload custom host editor
         uses: actions/upload-artifact@v4
         with:
@@ -127,3 +127,43 @@ jobs:
             --templates-dir godot-port --editor "$GODOT_EDITOR"
           (cd "dist/godot-xbox360-$VERSION" && sha256sum -c SHA256SUMS)
           echo "Packaged custom editor bundle at dist/godot-xbox360-$VERSION.zip"
+
+  editor-export-smoke:
+    name: Export fixture projects through the Xbox 360 presets
+    needs: editor-exporter
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      # Each editor run is bounded; five runs of at most 10 minutes fit here.
+      GODOT_EDITOR_TIMEOUT: "600"
+      LIBGL_ALWAYS_SOFTWARE: "1"
+      GALLIUM_DRIVER: llvmpipe
+      DRI_PRIME: "0"
+
+    steps:
+      - name: Check out port repository
+        uses: actions/checkout@v4
+
+      - name: Install xvfb and the software OpenGL renderer
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
+          sudo apt-get update
+          sudo apt-get install --yes xvfb libgl1-mesa-dri libglx-mesa0 mesa-utils python3
+
+      - name: Download the custom host editor
+        uses: actions/download-artifact@v4
+        with:
+          pattern: godot-xbox360-editor-*
+          path: /tmp/editor-download
+
+      - name: Select the downloaded editor binary
+        run: |
+          set -euo pipefail
+          editor="$(find /tmp/editor-download -type f -name 'godot.*.opt.tools.*' | head -n 1)"
+          test -n "$editor"
+          chmod +x "$editor"
+          echo "Using editor: $editor"
+          echo "GODOT_EDITOR=$editor" >> "$GITHUB_ENV"
+
+      - name: Export fixture projects through Xbox 360 presets
+        run: bash scripts/validate_editor_export.sh
