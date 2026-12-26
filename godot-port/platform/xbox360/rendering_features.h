@@ -677,6 +677,15 @@ static inline float xbox360_auto_exposure_multiplier(float base_exposure,
     return base_exposure * (grey > 0.0f ? grey : 0.0f) / denominator;
 }
 
+/* Frame step for auto-exposure adaptation. A missing, zero or invalid frame
+ * delta falls back to 60 Hz. The step is capped so one long hitch cannot
+ * swing the exposure in a single frame. */
+static inline float xbox360_auto_exposure_delta(float frame_delta) {
+    if (!(frame_delta > 0.0f) || frame_delta != frame_delta) return 1.0f / 60.0f;
+    if (frame_delta > 0.25f) return 0.25f;
+    return frame_delta;
+}
+
 static inline void xbox360_apply_fog(const float color[3], const float fog_color[3],
         float factor, float out[3]) {
     factor = xbox360_clampf(factor, 0.0f, 1.0f);
@@ -1096,6 +1105,65 @@ static inline uint32_t xbox360_apply_ssao(uint32_t color, float occlusion,
     return result;
 }
 
+/* Depth-aware weight for the CPU SSAO blur. sharpness is Godot's
+ * Environment.ssao_bilateral_sharpness: a neighbour stops contributing when
+ * its depth differs from the centre by 1/sharpness of the centre depth. */
+static inline float xbox360_ssao_bilateral_weight(float center_depth,
+        float sample_depth, float sharpness) {
+    if (!(center_depth > 0.0f) || center_depth != center_depth) return 0.0f;
+    if (!(sample_depth > 0.0f) || sample_depth != sample_depth) return 1.0f;
+    if (!(sharpness > 0.0f)) sharpness = 1.0f;
+    if (sharpness > 64.0f) sharpness = 64.0f;
+    const float difference = fabsf(sample_depth - center_depth) / center_depth;
+    return xbox360_clampf(1.0f - difference * sharpness, 0.0f, 1.0f);
+}
+
+/* Bilateral blur of one float SSAO channel. Neighbours are weighted by
+ * xbox360_ssao_bilateral_weight, so an occlusion edge across a depth
+ * discontinuity stays sharp. temp must not alias occlusion. Radius is clamped
+ * to 4; radius 0 copies the channel unchanged. */
+static inline void xbox360_ssao_blur_channel(float *occlusion, float *temp,
+        const float *depths, int width, int height, int radius, float sharpness) {
+    if (!occlusion || !temp || !depths || width <= 0 || height <= 0) return;
+    if (radius > 4) radius = 4;
+    if (radius <= 0) {
+        const size_t count = (size_t)width * (size_t)height;
+        for (size_t i = 0; i < count; ++i) temp[i] = occlusion[i];
+        for (size_t i = 0; i < count; ++i) occlusion[i] = temp[i];
+        return;
+    }
+    for (int y = 0; y < height; ++y) {
+        for (int x = 0; x < width; ++x) {
+            const size_t index = (size_t)y * (size_t)width + (size_t)x;
+            const float center_depth = depths[index];
+            if (!(center_depth > 0.0f) || center_depth != center_depth ||
+                    center_depth >= 3.0e38f) {
+                temp[index] = occlusion[index];
+                continue;
+            }
+            float sum = 0.0f;
+            float weight_sum = 0.0f;
+            for (int dy = -radius; dy <= radius; ++dy) {
+                const int sy = y + dy;
+                if (sy < 0 || sy >= height) continue;
+                for (int dx = -radius; dx <= radius; ++dx) {
+                    const int sx = x + dx;
+                    if (sx < 0 || sx >= width) continue;
+                    const size_t sample_index = (size_t)sy * (size_t)width + (size_t)sx;
+                    const float weight = xbox360_ssao_bilateral_weight(center_depth,
+                            depths[sample_index], sharpness);
+                    if (!(weight > 0.0f)) continue;
+                    sum += occlusion[sample_index] * weight;
+                    weight_sum += weight;
+                }
+            }
+            temp[index] = weight_sum > 0.0f ? sum / weight_sum : occlusion[index];
+        }
+    }
+    const size_t count = (size_t)width * (size_t)height;
+    for (size_t i = 0; i < count; ++i) occlusion[i] = temp[i];
+}
+
 /* Depth-of-field focus factor. Near focus blurs in front of the focus
  * distance; far focus blurs behind it. Transition 0 is a hard step. */
 static inline float xbox360_dof_factor(float depth, float distance, float transition,
@@ -1127,17 +1195,23 @@ static inline uint32_t xbox360_lerp_argb(uint32_t from, uint32_t to, float amoun
 }
 
 /* 8-bit glow extraction. The threshold is clamped below 1 so white pixels
- * still contribute on the CPU byte framebuffer; strength scales extraction. */
+ * still contribute on the CPU byte framebuffer; strength scales extraction.
+ * luminance_cap is Godot's Environment.glow_hdr_luminance_cap: luminance above
+ * the cap is clamped before the threshold, so a low cap removes the brightest
+ * glow. Invalid or non-positive caps use the Godot default of 12. */
 static inline uint32_t xbox360_glow_extract(uint32_t color, float threshold,
-        float strength) {
+        float strength, float luminance_cap = 12.0f) {
     if ((color >> 24) == 0u) return 0;
     if (threshold != threshold || threshold < 0.0f) threshold = 0.0f;
     if (threshold > 0.99f) threshold = 0.99f;
     if (strength != strength || strength <= 0.0f) return 0;
+    if (!(luminance_cap > 0.0f) || luminance_cap != luminance_cap) luminance_cap = 12.0f;
+    if (luminance_cap > 64.0f) luminance_cap = 64.0f;
     const float r = (float)((color >> 16) & 255u) / 255.0f;
     const float g = (float)((color >> 8) & 255u) / 255.0f;
     const float b = (float)(color & 255u) / 255.0f;
-    const float luminance = r * 0.2126f + g * 0.7152f + b * 0.0722f;
+    float luminance = r * 0.2126f + g * 0.7152f + b * 0.0722f;
+    if (luminance > luminance_cap) luminance = luminance_cap;
     if (luminance <= threshold) return 0;
     float factor = (luminance - threshold) / (1.0f - threshold);
     factor = xbox360_clampf(factor, 0.0f, 1.0f) * strength;
@@ -1462,6 +1536,51 @@ static inline float xbox360_particle_initial_phase(int index, int count,
             (sample - 0.5f) * randomness * inverse_count;
     phase = xbox360_clampf(phase, 0.0f, 1.0f);
     return phase * phase_duration;
+}
+
+/* Pinned Godot 3.5.3 VisualServer::ParticlesDrawOrder values. Draw order is a
+ * painting order: later entries cover earlier entries. */
+enum Xbox360ParticlesDrawOrder {
+    XBOX360_PARTICLES_DRAW_INDEX = 0,
+    XBOX360_PARTICLES_DRAW_LIFETIME = 1,
+    XBOX360_PARTICLES_DRAW_VIEW_DEPTH = 2
+};
+
+static inline float xbox360_particle_order_key(const float *keys, int index) {
+    const float value = keys[index];
+    if (value != value) return 3.402823466e+38f;
+    return value;
+}
+
+/* Stable draw-order permutation for CPU particles. output receives storage
+ * indices in painting order:
+ * - INDEX keeps storage order.
+ * - LIFETIME paints the particle with the least remaining life first, so
+ *   newer particles cover older ones.
+ * - VIEW_DEPTH paints the farthest view-space Z first. View-space Z is
+ *   negative in front of the camera, so the most negative value paints first.
+ * Ties keep storage order and NaN keys paint last. A missing key array falls
+ * back to INDEX order. Returns the number of written indices, or 0 for
+ * invalid arguments. */
+static inline int xbox360_particle_draw_order(int order, int count,
+        const float *remaining_lifetimes, const float *view_depths, int *output) {
+    if (!output || count <= 0) return 0;
+    for (int i = 0; i < count; ++i) output[i] = i;
+    const float *keys = NULL;
+    if (order == XBOX360_PARTICLES_DRAW_LIFETIME) keys = remaining_lifetimes;
+    else if (order == XBOX360_PARTICLES_DRAW_VIEW_DEPTH) keys = view_depths;
+    if (!keys) return count;
+    for (int i = 1; i < count; ++i) {
+        const int item = output[i];
+        const float key = xbox360_particle_order_key(keys, item);
+        int j = i - 1;
+        while (j >= 0 && xbox360_particle_order_key(keys, output[j]) > key) {
+            output[j + 1] = output[j];
+            --j;
+        }
+        output[j + 1] = item;
+    }
+    return count;
 }
 
 /* Sample a horizontal RGBA8 particle ramp with linear interpolation.

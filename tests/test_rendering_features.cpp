@@ -209,6 +209,12 @@ int main() {
     assert(fabsf(xbox360_auto_exposure_adapt(0.2f, 0.1f, true, 0.0f, 8.0f, 0.5f, 0.0f) - 0.1f) < 1.0e-6f);
     assert(fabsf(xbox360_auto_exposure_multiplier(2.0f, 0.5f, 0.4f) - 1.6f) < 1.0e-6f);
     assert(xbox360_auto_exposure_multiplier(1.0f, 0.0f, 0.4f) == 40000.0f);
+    /* Auto exposure uses the real frame step, with a 60 Hz fallback. */
+    assert(fabsf(xbox360_auto_exposure_delta(0.5f / 60.0f) - 0.5f / 60.0f) < 1.0e-7f);
+    assert(fabsf(xbox360_auto_exposure_delta(0.0f) - 1.0f / 60.0f) < 1.0e-7f);
+    assert(fabsf(xbox360_auto_exposure_delta(-1.0f) - 1.0f / 60.0f) < 1.0e-7f);
+    assert(fabsf(xbox360_auto_exposure_delta(sqrtf(-1.0f)) - 1.0f / 60.0f) < 1.0e-7f);
+    assert(xbox360_auto_exposure_delta(10.0f) == 0.25f);
 
     /* Sky panorama unprojection and equirectangular UV mapping mirror the
      * pinned GLES3 copy shader, including the final Z flip and orientation. */
@@ -556,6 +562,33 @@ int main() {
         assert(xbox360_ssao_occlusion(5.0f, 10.0f, 2.0f, 0.1f) == 0.0f);
         assert(xbox360_ssao_occlusion(5.0f, 4.0f, 2.0f, 0.1f) > 0.0f);
         assert(xbox360_ssao_occlusion(3.402823466e+38F, 4.0f, 2.0f, 0.1f) == 0.0f);
+        assert(xbox360_ssao_bilateral_weight(5.0f, 5.0f, 4.0f) == 1.0f);
+        assert(fabsf(xbox360_ssao_bilateral_weight(5.0f, 5.5f, 4.0f) - 0.6f) < 1.0e-6f);
+        assert(xbox360_ssao_bilateral_weight(5.0f, 10.0f, 4.0f) == 0.0f);
+        assert(xbox360_ssao_bilateral_weight(5.0f, sqrtf(-1.0f), 4.0f) == 1.0f);
+        assert(xbox360_ssao_bilateral_weight(0.0f, 5.0f, 4.0f) == 0.0f);
+        assert(fabsf(xbox360_ssao_bilateral_weight(5.0f, 7.5f, 0.0f) - 0.5f) < 1.0e-6f);
+
+        /* The blur must not smooth occlusion across a depth discontinuity. */
+        {
+            float blur_occlusion[5] = { 0.0f, 1.0f, 0.0f, 1.0f, 1.0f };
+            float blur_scratch[5];
+            const float blur_depths[5] = { 5.0f, 5.0f, 5.0f, 50.0f, 50.0f };
+            xbox360_ssao_blur_channel(blur_occlusion, blur_scratch, blur_depths,
+                    5, 1, 1, 4.0f);
+            assert(fabsf(blur_occlusion[0] - 0.5f) < 1.0e-5f);
+            assert(fabsf(blur_occlusion[1] - 1.0f / 3.0f) < 1.0e-5f);
+            assert(fabsf(blur_occlusion[2] - 0.5f) < 1.0e-5f);
+            assert(fabsf(blur_occlusion[3] - 1.0f) < 1.0e-5f);
+            assert(fabsf(blur_occlusion[4] - 1.0f) < 1.0e-5f);
+            float copy_occlusion[3] = { 0.25f, 0.5f, 0.75f };
+            float copy_scratch[3];
+            const float copy_depths[3] = { 2.0f, 2.0f, 2.0f };
+            xbox360_ssao_blur_channel(copy_occlusion, copy_scratch, copy_depths,
+                    3, 1, 0, 4.0f);
+            assert(copy_occlusion[0] == 0.25f && copy_occlusion[2] == 0.75f);
+        }
+
         const float black_ao[3] = { 0.0f, 0.0f, 0.0f };
         const float gray_ao[3] = { 0.5f, 0.5f, 0.5f };
         assert(xbox360_apply_ssao(0xFFFFFFFFu, 0.5f, 1.0f, black_ao) == 0xFF808080u);
@@ -573,6 +606,14 @@ int main() {
         assert(xbox360_glow_extract(0xFF000000u, 0.5f, 1.0f) == 0u);
         assert(xbox360_glow_extract(0x00000000u, 0.0f, 1.0f) == 0u);
         assert(xbox360_glow_extract(0xFF808080u, 0.4f, 1.0f) != 0u);
+        assert(xbox360_glow_extract(0xFFFFFFFFu, 0.5f, 1.0f) ==
+                xbox360_glow_extract(0xFFFFFFFFu, 0.5f, 1.0f, 12.0f));
+        assert(xbox360_glow_extract(0xFF808080u, 0.4f, 1.0f, 0.75f) ==
+                xbox360_glow_extract(0xFF808080u, 0.4f, 1.0f, 12.0f));
+        /* A cap at the threshold removes the brightest glow completely. */
+        assert(xbox360_glow_extract(0xFFFFFFFFu, 0.5f, 1.0f, 0.5f) == 0u);
+        assert(xbox360_glow_extract(0xFFFFFFFFu, 0.5f, 1.0f, sqrtf(-1.0f)) == 0xFFFFFFFFu);
+        assert(xbox360_glow_extract(0xFFFFFFFFu, 0.5f, 1.0f, 0.0f) == 0xFFFFFFFFu);
         assert(xbox360_glow_blend(0xFF202020u, 0xFF404040u, 0, 1.0f) == 0xFF606060u);
         assert(xbox360_glow_blend(0xFF202020u, 0xFF404040u, 1, 1.0f) == 0xFF585858u);
         assert(xbox360_glow_blend(0xFF202020u, 0xFF404040u, 3, 1.0f) == 0xFF404040u);
@@ -686,6 +727,35 @@ int main() {
         assert(fabsf(xbox360_particle_initial_phase(2, 4, 1.0f, 1.0f, 1.0f) -
                 0.625f) < 1.0e-6f);
         assert(xbox360_particle_initial_phase(0, 4, 0.0f, 1.0f, 1.0f) == 0.0f);
+
+        /* Draw-order permutations: index, shortest remaining life first,
+         * farthest view depth first. Ties keep storage order. */
+        const float order_lifetimes[4] = { 2.0f, 0.5f, 1.0f, 0.25f };
+        const float order_depths[4] = { -1.0f, -5.0f, -3.0f, -5.0f };
+        int particle_order[4];
+        assert(xbox360_particle_draw_order(XBOX360_PARTICLES_DRAW_INDEX, 4,
+                order_lifetimes, order_depths, particle_order) == 4);
+        assert(particle_order[0] == 0 && particle_order[1] == 1 &&
+                particle_order[2] == 2 && particle_order[3] == 3);
+        assert(xbox360_particle_draw_order(XBOX360_PARTICLES_DRAW_LIFETIME, 4,
+                order_lifetimes, order_depths, particle_order) == 4);
+        assert(particle_order[0] == 3 && particle_order[1] == 1 &&
+                particle_order[2] == 2 && particle_order[3] == 0);
+        assert(xbox360_particle_draw_order(XBOX360_PARTICLES_DRAW_VIEW_DEPTH, 4,
+                order_lifetimes, order_depths, particle_order) == 4);
+        assert(particle_order[0] == 1 && particle_order[1] == 3 &&
+                particle_order[2] == 2 && particle_order[3] == 0);
+        const float nan_order_keys[2] = { sqrtf(-1.0f), 1.0f };
+        assert(xbox360_particle_draw_order(XBOX360_PARTICLES_DRAW_LIFETIME, 2,
+                nan_order_keys, NULL, particle_order) == 2);
+        assert(particle_order[0] == 1 && particle_order[1] == 0);
+        assert(xbox360_particle_draw_order(XBOX360_PARTICLES_DRAW_LIFETIME, 2,
+                NULL, NULL, particle_order) == 2);
+        assert(particle_order[0] == 0 && particle_order[1] == 1);
+        assert(xbox360_particle_draw_order(XBOX360_PARTICLES_DRAW_INDEX, 0,
+                NULL, NULL, particle_order) == 0);
+        assert(xbox360_particle_draw_order(XBOX360_PARTICLES_DRAW_INDEX, 2,
+                NULL, NULL, NULL) == 0);
     }
 
     /* Particle ramps interpolate endpoint colors and scalar curves through

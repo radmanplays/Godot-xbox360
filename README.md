@@ -10,7 +10,7 @@ This is a restricted compatibility slice, not a full Godot renderer. At this int
 
 - `bootstrap/`: standalone xsdk display/controller smoke-test title.
 - `godot-port/platform/xbox360/`: Godot 3.5 platform source overlay, including a native editor Export Platform.
-- `godot-demo/`: desktop reference project with 2D input and a rotating basic 3D scene.
+- `godot-demo/`: desktop reference project with 2D input, a rotating basic 3D scene and a headless self-test showcase for 2D, 3D, particles, input and audio.
 - `scripts/get_godot_source.sh`: clones the pinned Godot 3.5.3 source revision.
 - `scripts/setup.sh`: one-command clean-checkout preflight/install/build entry point with dependency and pin checks.
 - `scripts/ci_checks.sh`: CI syntax/format/pin/generated-file checks plus the host regression suite.
@@ -181,6 +181,8 @@ For an already-built runtime XEX, `scripts/export_and_package.sh` remains availa
 ## 3D reference scene
 
 The desktop test project now starts in `godot-demo/scenes/Basic3D.tscn`: a rotating coloured cube and sphere lit by a directional light, with a colour background and ambient light. This scene exercises the first 3D path and is useful for desktop comparison, but it has not yet been rendered by a cross-built Xbox 360 XEX. Avoid treating desktop output as proof of hardware rendering.
+
+`godot-demo/scenes/Showcase.tscn` is a self-test scene for 2D canvas items, 3D meshes, 2D/3D CPU particles, input actions, a runtime-built audio tone and the frame clock. It prints one `SHOWCASE PASS` or `SHOWCASE FAIL` line per check. With a Godot 3.5.3 binary and export templates installed, `GODOT_BIN=<godot> bash scripts/run_demo_showcase.sh` imports the project, runs the scene, exports `godot-demo/build/showcase.pck` and runs the scene again from the pack. The headless rendering server draws no pixels, so these checks cover scene setup, particles, input, audio and timing, not the 2D/3D image output.
 
 The 3D backend is deliberately constrained. It supports ordinary `MeshInstance` triangle geometry and a small set of common material/light features, including mipmapped/anisotropic/sRGB-aware albedo sampling, alpha-scissor cutouts, emission, approximate specular/roughness, depth fog, tone mapping and colour adjustment. It has a stably tie-ordered average-depth triangle pass for common transparency, but this is not exact for intersecting surfaces. Custom shaders, per-fragment normal mapping, full PBR response, shadows, sky radiance/irradiance/reflection maps, particles, reflection probes and GI are not implemented. Equirectangular sky backgrounds from panorama or CPU-generated `ProceduralSky` textures are implemented with the limitations in `docs/PORT_STATUS.md`. Basic four-influence CPU 3D mesh skinning, CPU blend shapes, approximate metallic shading, material next passes/overlays and approximate SSAO/DOF/glow are wired into the CPU path and remain unverified on the target build/runtime. See `docs/PORT_STATUS.md` for the precise boundary.
 

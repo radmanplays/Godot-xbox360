@@ -327,6 +327,8 @@ public:
     Transform particles_get_emission_transform(RID p_particles) const;
     Transform particles_get_active_transform(RID p_particles, int index) const;
     Color particles_get_active_color(RID p_particles, int index) const;
+    VS::ParticlesDrawOrder particles_get_draw_order(RID p_particles) const;
+    float particles_get_active_remaining_lifetime(RID p_particles, int index) const;
     virtual RID skeleton_create();
     virtual void skeleton_allocate(RID p_skeleton, int p_bones, bool p_2d_skeleton = false);
     virtual void skeleton_set_base_transform_2d(RID p_skeleton, const Transform2D &p_base_transform);
@@ -652,6 +654,8 @@ private:
     uint64_t cache_frame;
     Vector<uint32_t> postprocess_buffer_a;
     Vector<uint32_t> postprocess_buffer_b;
+    /* Two float SSAO channels (radius 1 and 2) plus a blur scratch channel. */
+    Vector<float> ssao_buffer;
     bool unsupported_material_shader_logged;
     bool unsupported_material_chain_logged;
     bool unsupported_shadows_logged;
@@ -791,6 +795,7 @@ class RasterizerCanvasXbox360 : public RasterizerCanvasDummy {
     bool unsupported_canvas_normal_map_logged;
     bool unsupported_canvas_antialias_logged;
     bool unsupported_canvas_skinning_logged;
+    bool unsupported_canvas_particle_draw_order_logged;
     void prune_texture_cache();
     TextureCacheEntry *get_texture_cache(RID texture);
     void draw_mesh(RID mesh, const Transform2D &transform, const Color &modulate, RID texture);
@@ -810,7 +815,8 @@ public:
             unsupported_unknown_logged(false),
             unsupported_canvas_material_logged(false), unsupported_canvas_normal_map_logged(false),
             unsupported_canvas_antialias_logged(false),
-            unsupported_canvas_skinning_logged(false) {}
+            unsupported_canvas_skinning_logged(false),
+            unsupported_canvas_particle_draw_order_logged(false) {}
     virtual void canvas_render_items(Item *p_item_list, int p_z, const Color &p_modulate, Light *p_light,
             const Transform2D &p_transform);
 };
