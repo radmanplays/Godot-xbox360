@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """Apply the pinned Godot 3.5.3 xsdk compatibility changes."""
 from pathlib import Path
+import os
 import re
+import shutil
 import sys
+import tempfile
 
 def replace_once(path, old, new):
     text = path.read_text(encoding="utf-8")
@@ -71,11 +74,47 @@ def wrap_function(path, signature, next_signature, stub):
     wrapped = text[start:brace + 1] + "\n#ifdef XBOX360_ENABLED\n" + stub + "\n#else\n" + body + "\n#endif\n}"
     path.write_text(text[:start] + wrapped + text[close + 1:], encoding="utf-8")
 
-def main():
-    if len(sys.argv) != 2:
-        print("Usage: patch_godot_xbox360.py <godot-source>", file=sys.stderr)
-        return 2
-    root = Path(sys.argv[1]).resolve()
+def apply_transaction(root, relative_paths, patch_callback):
+    """Patch staged copies and publish them only after every transformation succeeds."""
+    root = Path(root)
+    with tempfile.TemporaryDirectory(prefix="godot-xbox360-patch-") as temporary:
+        staged_root = Path(temporary)
+        for relative_path in relative_paths:
+            source = root / relative_path
+            if not source.is_file():
+                continue
+            staged = staged_root / relative_path
+            staged.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, staged)
+
+        result = patch_callback(staged_root)
+        if result != 0:
+            return result
+
+        # Prepare every replacement before changing the source tree. The final
+        # os.replace operations are same-filesystem atomic file replacements.
+        replacements = []
+        for relative_path in relative_paths:
+            staged = staged_root / relative_path
+            destination = root / relative_path
+            if not staged.is_file():
+                continue
+            if staged.read_bytes() == destination.read_bytes():
+                continue
+            temporary_file = destination.with_name(destination.name + ".xbox360-patch-tmp")
+            shutil.copy2(staged, temporary_file)
+            replacements.append((temporary_file, destination))
+
+        try:
+            for temporary_file, destination in replacements:
+                os.replace(temporary_file, destination)
+        finally:
+            for temporary_file, _destination in replacements:
+                if temporary_file.exists():
+                    temporary_file.unlink()
+    return 0
+
+def _patch_tree(root):
     drivers_scsub = root / "drivers/SCsub"
     unix_scsub = root / "drivers/unix/SCsub"
     os_unix = root / "drivers/unix/os_unix.cpp"
@@ -673,8 +712,29 @@ else:
         raise RuntimeError("Expected interface-index lookup in " + str(ip_unix))
     ip_unix.write_text(ip_text, encoding="utf-8")
 
-    print("Applied Godot 3.5.3 Xbox 360 Unix compatibility patch.")
     return 0
+
+def main():
+    if len(sys.argv) != 2:
+        print("Usage: patch_godot_xbox360.py <godot-source>", file=sys.stderr)
+        return 2
+    root = Path(sys.argv[1]).resolve()
+    required_paths = [
+        Path("SConstruct"),
+        Path("drivers/SCsub"),
+        Path("drivers/unix/SCsub"),
+        Path("drivers/unix/os_unix.cpp"),
+        Path("drivers/unix/net_socket_posix.cpp"),
+        Path("drivers/unix/ip_unix.cpp"),
+        Path("drivers/unix/file_access_unix.cpp"),
+        Path("drivers/unix/dir_access_unix.cpp"),
+        Path("thirdparty/mbedtls/library/entropy_poll.c"),
+        Path("thirdparty/mbedtls/library/net_sockets.c"),
+    ]
+    result = apply_transaction(root, required_paths, _patch_tree)
+    if result == 0:
+        print("Applied Godot 3.5.3 Xbox 360 Unix compatibility patch.")
+    return result
 
 if __name__ == "__main__":
     raise SystemExit(main())
