@@ -136,6 +136,18 @@ int main() {
         assert(plan.vertex_count() == 6);
     }
 
+    /* Rejections accumulate: a frame that hits two different limits reports
+     * both reasons and stays rejected after the second one. */
+    plan.begin_frame(true, 9);
+    assert(plan.record_clear());
+    assert(plan.begin_scene(true));
+    assert(plan.record_vertices(9));
+    plan.reject(XBOX360_XENOS_REJECT_TRANSPARENT_DRAW);
+    plan.reject(XBOX360_XENOS_REJECT_UNSUPPORTED_FEATURE);
+    assert((plan.rejection_mask_value() & XBOX360_XENOS_REJECT_TRANSPARENT_DRAW) != 0);
+    assert((plan.rejection_mask_value() & XBOX360_XENOS_REJECT_UNSUPPORTED_FEATURE) != 0);
+    assert(!plan.can_submit(9));
+
     /* reject(0) falls back to the unsupported-feature reason. */
     plan.begin_frame(true, 9);
     assert(plan.record_clear());
