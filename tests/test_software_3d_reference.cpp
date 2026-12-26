@@ -3,6 +3,7 @@
 #include <assert.h>
 #include <float.h>
 #include <stdint.h>
+#include <stdio.h>
 
 /* Reference images for the supported CPU 3D feature matrix: perspective
  * textured sampling, alpha-scissor cutouts and translucent composites. The
@@ -101,5 +102,28 @@ int main() {
     assert(pixel_at(pixels, 8, 8) == 0xFF7F0080u);
     assert(depth[(size_t)8 * WIDTH + 8] == 5.0f);
     assert(fnv1a(pixels, WIDTH * HEIGHT) == 0x0D6F0942u);
+
+    /* D: multi-feature scene. A far opaque textured quad is drawn first, then
+     * a nearer triangle with mirrored-repeat sampling, bilinear filtering and
+     * an active alpha scissor. The nearer triangle must win the depth test and
+     * opaque fragments must write the nearer depth over the far quad. */
+    fill_background(pixels);
+    renderer.clear_depth();
+    a = Xbox360Software3DVertex(-1.0f, -1.0f, 6.0f, 0xFFFFFFFFu, 0.0f, 0.0f);
+    b = Xbox360Software3DVertex(33.0f, -1.0f, 6.0f, 0xFFFFFFFFu, 1.0f, 0.0f);
+    c = Xbox360Software3DVertex(-1.0f, 25.0f, 6.0f, 0xFFFFFFFFu, 0.0f, 1.0f);
+    assert(renderer.draw_triangle(a, b, c, true, texture, 4, 4));
+    a = Xbox360Software3DVertex(-1.0f, -1.0f, 2.0f, 0xFFFFFFFFu, -0.25f, -0.25f);
+    b = Xbox360Software3DVertex(33.0f, -1.0f, 2.0f, 0xFFFFFFFFu, 2.25f, -0.25f);
+    c = Xbox360Software3DVertex(-1.0f, 25.0f, 2.0f, 0xFFFFFFFFu, -0.25f, 2.25f);
+    assert(renderer.draw_triangle(a, b, c, true, texture, 4, 4,
+            true, true, true, 0.5f));
+    assert(depth[(size_t)8 * WIDTH + 8] == 2.0f);
+    assert(pixel_at(pixels, 8, 8) != BACKGROUND);
+    uint32_t scene_digest = fnv1a(pixels, WIDTH * HEIGHT);
+#ifdef PRINT_SCENE_DIGEST
+    printf("3d digest: 0x%08Xu\n", scene_digest);
+#endif
+    assert(scene_digest == 0xDCBFA79Eu);
     return 0;
 }
