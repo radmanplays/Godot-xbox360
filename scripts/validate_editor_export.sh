@@ -34,7 +34,7 @@ run_editor() {
   local status=0
   echo "==> ${label} (limit ${EDITOR_TIMEOUT}s)"
   timeout -k 10 "$EDITOR_TIMEOUT" xvfb-run -a "$GODOT_EDITOR" --path "$PROJECT_DIR" \
-    --audio-driver Dummy --no-window "$@" || status=$?
+    --audio-driver Dummy --no-window --verbose "$@" || status=$?
   if [[ "$status" -eq 124 || "$status" -eq 137 ]]; then
     echo "error: '${label}' did not finish within ${EDITOR_TIMEOUT}s. A blocking driver alert or a stuck export is the usual cause." >&2
     exit 124
