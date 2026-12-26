@@ -228,3 +228,77 @@ jobs:
             dist/godot-xbox360-${{ env.VERSION }}/SHA256SUMS
           if-no-files-found: error
           retention-days: 14
+
+  showcase-title:
+    name: Package the showcase PCK with the 360 release XEX
+    needs: cross-build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      GODOT_VERSION: 3.5.3
+      GODOT_ZIP_SHA256: f42a032d0427dd6127cf4f07b401f8a6a2f595be16271fbe21c7b8f2121ec9a9
+      GODOT_BIN: /tmp/godot/Godot_v3.5.3-stable_linux_headless.64
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Read version metadata
+        run: |
+          VERSION="$(tr -d '\r\n' < VERSION)"
+          test -n "$VERSION"
+          test -f godot-demo/scenes/Showcase.tscn
+          test -f scripts/run_demo_showcase.sh
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "SHORT_SHA=${GITHUB_SHA::12}" >> "$GITHUB_ENV"
+
+      - name: Download the Xbox 360 export templates from this run
+        uses: actions/download-artifact@v4
+        with:
+          pattern: godot-xbox360-export-templates-*
+          path: templates
+
+      - name: Select the release XEX template
+        run: |
+          set -euo pipefail
+          found="$(find templates -type f -name xbox360_release.xex | head -n 1)"
+          test -n "$found"
+          test -s "$found"
+          cp "$found" /tmp/xbox360_release.xex
+          echo "Using $found"
+
+      - name: Install official Godot 3.5.3 headless binary
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/godot
+          curl -fsSL --retry 3 -o /tmp/godot.zip \
+            "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux_headless.64.zip"
+          echo "$GODOT_ZIP_SHA256  /tmp/godot.zip" | sha256sum -c -
+          python3 -c 'import zipfile; zipfile.ZipFile("/tmp/godot.zip").extractall("/tmp/godot")'
+          chmod +x "$GODOT_BIN"
+          "$GODOT_BIN" --version
+
+      - name: Export the showcase PCK and run its self-test
+        run: bash scripts/run_demo_showcase.sh
+
+      - name: Package the title files with checksums
+        run: |
+          set -euo pipefail
+          GODOT_XEX=/tmp/xbox360_release.xex \
+          GODOT_PCK="$PWD/godot-demo/build/showcase.pck" \
+            bash scripts/package_game.sh dist
+          cd dist
+          sha256sum godot_xbox360.xex godot_xbox360.pck > SHA256SUMS
+          sha256sum -c SHA256SUMS
+          ls -l
+
+      - name: Upload the downloadable showcase title files
+        uses: actions/upload-artifact@v4
+        with:
+          name: godot-xbox360-showcase-${{ env.VERSION }}-${{ env.SHORT_SHA }}
+          path: |
+            dist/godot_xbox360.xex
+            dist/godot_xbox360.pck
+            dist/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 14

@@ -1,0 +1,134 @@
+name: Xbox 360 showcase title
+
+# Builds a downloadable Xbox 360 title folder for the demo showcase: it takes
+# the release XEX template from a successful PowerPC build, exports the
+# showcase PCK with official Godot 3.5.3 and packs both files together.
+
+on:
+  workflow_run:
+    workflows: ["Xbox 360 PowerPC build"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      template_run_id:
+        description: "Run id of a successful 'Xbox 360 PowerPC build' run. Leave empty for the latest successful run."
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: xbox360-showcase-title-${{ github.event.workflow_run.head_sha || github.sha }}
+  cancel-in-progress: true
+
+env:
+  GODOT_VERSION: 3.5.3
+  GODOT_ZIP_SHA256: f42a032d0427dd6127cf4f07b401f8a6a2f595be16271fbe21c7b8f2121ec9a9
+  GODOT_BIN: /tmp/godot/Godot_v3.5.3-stable_linux_headless.64
+
+jobs:
+  showcase-title:
+    name: Package showcase PCK with the Xbox 360 XEX
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - name: Resolve the source commit and the template run
+        id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_RUN_ID: ${{ github.event.inputs.template_run_id }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_run" ]; then
+            template_run="$RUN_ID"
+            source_sha="$HEAD_SHA"
+          else
+            template_run="$INPUT_RUN_ID"
+            if [ -z "$template_run" ]; then
+              template_run="$(gh run list --repo "$GITHUB_REPOSITORY" \
+                --workflow powerpc-build.yml --status success --limit 1 \
+                --json databaseId --jq '.[0].databaseId')"
+            fi
+            source_sha="$(gh run view "$template_run" --repo "$GITHUB_REPOSITORY" \
+              --json headSha --jq '.headSha')"
+          fi
+          test -n "$template_run"
+          test -n "$source_sha"
+          echo "run_id=$template_run" >> "$GITHUB_OUTPUT"
+          echo "sha=$source_sha" >> "$GITHUB_OUTPUT"
+          echo "short_sha=${source_sha::12}" >> "$GITHUB_OUTPUT"
+          echo "Using the XEX template from run $template_run at commit $source_sha"
+
+      - name: Check out the source at the template commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.resolve.outputs.sha }}
+
+      - name: Read version metadata
+        run: |
+          VERSION="$(tr -d '\r\n' < VERSION)"
+          test -n "$VERSION"
+          test -f godot-demo/scenes/Showcase.tscn
+          test -f scripts/run_demo_showcase.sh
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "SHORT_SHA=${{ steps.resolve.outputs.short_sha }}" >> "$GITHUB_ENV"
+
+      - name: Download the Xbox 360 export templates
+        uses: actions/download-artifact@v4
+        with:
+          pattern: godot-xbox360-export-templates-*
+          path: templates
+          run-id: ${{ steps.resolve.outputs.run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Select the release XEX template
+        run: |
+          set -euo pipefail
+          found="$(find templates -type f -name xbox360_release.xex | head -n 1)"
+          test -n "$found"
+          test -s "$found"
+          cp "$found" /tmp/xbox360_release.xex
+          echo "Using $found"
+
+      - name: Install official Godot 3.5.3 headless binary
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/godot
+          curl -fsSL --retry 3 -o /tmp/godot.zip \
+            "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux_headless.64.zip"
+          echo "$GODOT_ZIP_SHA256  /tmp/godot.zip" | sha256sum -c -
+          python3 -c 'import zipfile; zipfile.ZipFile("/tmp/godot.zip").extractall("/tmp/godot")'
+          chmod +x "$GODOT_BIN"
+          "$GODOT_BIN" --version
+
+      - name: Export the showcase PCK and run its self-test
+        run: bash scripts/run_demo_showcase.sh
+
+      - name: Package the title files with checksums
+        run: |
+          set -euo pipefail
+          GODOT_XEX=/tmp/xbox360_release.xex \
+          GODOT_PCK="$PWD/godot-demo/build/showcase.pck" \
+            bash scripts/package_game.sh dist
+          cd dist
+          sha256sum godot_xbox360.xex godot_xbox360.pck > SHA256SUMS
+          sha256sum -c SHA256SUMS
+          ls -l
+
+      - name: Upload the Xbox 360 showcase title files
+        uses: actions/upload-artifact@v4
+        with:
+          name: godot-xbox360-showcase-${{ env.VERSION }}-${{ env.SHORT_SHA }}
+          path: |
+            dist/godot_xbox360.xex
+            dist/godot_xbox360.pck
+            dist/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 14
