@@ -785,6 +785,33 @@ class PortTests(unittest.TestCase):
         referenced = re.findall(r'(?:ExtResource|SubResource)\(\s*([0-9]+)\s*\)', scene)
         self.assertTrue(set(referenced).issubset(declared), "TSCN must reference declared resources")
 
+    def test_every_demo_scene_instances_the_scene_switch_button(self):
+        script_path = ROOT / "godot-demo/scripts/SceneSwitch.gd"
+        overlay_path = ROOT / "godot-demo/scenes/SceneSwitch.tscn"
+        self.assertTrue(script_path.is_file(), "SceneSwitch.gd is missing")
+        self.assertTrue(overlay_path.is_file(), "SceneSwitch.tscn is missing")
+        script = script_path.read_text(encoding="utf-8")
+        overlay = overlay_path.read_text(encoding="utf-8")
+        self.assertIn(
+                'const SCENES := ["res://scenes/Basic3D.tscn", "res://scenes/Showcase.tscn", "res://scenes/Main.tscn"]',
+                script)
+        self.assertIn("get_tree().change_scene(SCENES[index])", script)
+        # The console has no keyboard, so the gamepad must reach the same action.
+        self.assertIn("Input.is_joy_button_pressed(0, GAMEPAD_BUTTON)", script)
+        self.assertIn('type="Button"', overlay)
+        self.assertIn("focus_mode = 0", overlay)
+        for name in ("Basic3D", "Main", "Showcase"):
+            scene = (ROOT / "godot-demo/scenes" / (name + ".tscn")).read_text(encoding="utf-8")
+            self.assertIn('path="res://scenes/SceneSwitch.tscn" type="PackedScene"', scene, name)
+            self.assertIn('instance=ExtResource(', scene, name)
+            resource_ids = re.findall(r'^\[(?:ext_resource|sub_resource).*?\bid=([0-9]+)', scene, re.MULTILINE)
+            self.assertEqual(len(resource_ids), len(set(resource_ids)), name + " resource IDs must be unique")
+            declared = set(resource_ids)
+            referenced = re.findall(r'(?:ExtResource|SubResource)\(\s*([0-9]+)\s*\)', scene)
+            self.assertTrue(set(referenced).issubset(declared), name + " must reference declared resources")
+            load_steps = int(re.search(r'load_steps=(\d+)', scene).group(1))
+            self.assertGreaterEqual(load_steps, len(declared), name + " load_steps must cover every resource")
+
     def test_renderer_is_wired_to_xsdk_display(self):
         renderer = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
         header = (PORT / "rasterizer_xbox360.h").read_text(encoding="utf-8")

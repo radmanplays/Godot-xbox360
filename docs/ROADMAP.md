@@ -82,6 +82,7 @@ Status is based on the source currently in this branch. A checked item means the
 ## Stage 2 — 2D rendering
 
 - [x] Add the 1280×720 CPU framebuffer and xsdk presentation path.
+- [x] Give the demo title an on-screen scene switch. `scenes/SceneSwitch.tscn` is instanced by all three demo scenes; the button, F1 and gamepad Y load the next scene. Verified on headless Godot 3.5.3: every scene instances it, the label names the next scene, and a press advances the index. Not yet seen on a console.
 - [x] Show a loading image instead of a black screen during title start. The platform entry point calls `xsdk_splash_show` before `Main::setup`, and `RasterizerXbox360::set_boot_image` now paints and presents Godot's boot image instead of inheriting the dummy no-op; host source tests cover both. Console output is still unverified.
 - [x] Implement the current CanvasItem subset: transformed rectangles, lines, circles, polygon/triangle commands and textured primitives.
 - [x] Add supported vertex-colour interpolation, gradient lines, clipping and straight-alpha blending.
@@ -216,7 +217,7 @@ Continue this stage alongside later integration only after the active engine-ser
 - [ ] Link each roadmap capability to its owning source files and at least one focused test, and distinguish helper-only, source-wiring, full-scene, PowerPC-build and hardware evidence in the status wording.
 - [ ] Add regression checks that compare the compatibility matrix, implementation checklist, port status, README and roadmap so stale claims such as “current-head build pending” or “host suite not run” cannot survive newer CI evidence. `tests/test_port.py::test_docs_keep_the_console_run_and_the_open_editor_gate_consistent` now fails if the recorded console run disappears from the docs or if a document claims the editor export smoke test passed; the full matrix still needs its own check.
 - [ ] Review all unsupported-feature diagnostics for one-time logging, correct fallback selection and absence of silent partial rendering; include malformed resources, allocation failures and future enum values.
-- [ ] Add sanitizer and memory-boundary runs to CI for host-executable helpers, and retain separate performance baselines for the 2D and 3D CPU paths. Host benchmarks must remain explicitly separate from console performance claims.
+- [ ] Add sanitizer and memory-boundary runs to CI for host-executable helpers, and retain separate performance baselines for the 2D and 3D CPU paths. Host benchmarks must remain explicitly separate from console performance claims. [`PERFORMANCE.md`](PERFORMANCE.md) now records the host 2D and 3D frame costs, the console buffer sizes and the next measurement step; the sanitizer runs are still open.
 - [ ] Revisit the roadmap after each feature lands: split broad completed parents into source implementation, helper tests, integration fixtures, target compilation and runtime validation instead of treating a single checked box as end-to-end completion.
 
 ## Completion criteria for this repository

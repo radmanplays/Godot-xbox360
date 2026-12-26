@@ -179,4 +179,7 @@ func _run_checks() -> void:
 
 	print("SHOWCASE SUMMARY: %d checks, %d failures" % [checks, failures])
 	OS.exit_code = 0 if failures == 0 else 1
-	get_tree().quit()
+	# A headless run must exit with the check result. A windowed run stays on
+	# screen so the scene can be watched and the scene-switch button stays usable.
+	if OS.get_name() == "Server":
+		get_tree().quit()
