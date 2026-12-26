@@ -32,6 +32,20 @@ scene setup, nodes, particles, input, audio playback and the frame clock work.
 They do not confirm the 2D/3D image output; use a full desktop Godot build or
 the Xbox 360 runtime for visual checks.
 
+## Frame counter
+
+`Basic3D.tscn` (the default main scene) and `Showcase.tscn` show `FPS`, frame
+time and worst frame time in the top-left corner. A console run can read the
+real frame cost from the screen, without a debugger or a log stream.
+
+## Console notes
+
+One retail-console run of the exported title has happened. It started
+`Basic3D.tscn`, stayed black for more than 15 seconds, then drew a blue cube and
+an orange sphere at about 0.5 FPS. The Godot loading screen never appeared, and
+no particles or sound came from that scene. Treat desktop output as reference
+only; the console frame rate is still open work.
+
 The headless editor used in this environment hangs on `--export-release` for a
 Linux binary. The PCK export above works; a full binary export needs a desktop
 editor session.

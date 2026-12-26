@@ -10,6 +10,7 @@ onready var sprite: Sprite = $World2D/Sprite
 onready var polygon: Polygon2D = $World2D/Polygon
 onready var line: Line2D = $World2D/Line
 onready var hud: Label = $World2D/Hud
+onready var fps_label: Label = $World2D/Fps
 onready var world_3d: Spatial = $World3D
 onready var camera: Camera = $World3D/Camera
 onready var cube: MeshInstance = $World3D/Cube
@@ -21,9 +22,21 @@ onready var player: AudioStreamPlayer = $Sound
 var failures := 0
 var checks := 0
 var frames := 0
+var hud_timer := 0.0
+var worst_frame_ms := 0.0
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	frames += 1
+	# Show the measured frame cost in the top-left corner, so a console run
+	# reports the real frame rate without a debugger.
+	worst_frame_ms = max(worst_frame_ms, delta * 1000.0)
+	hud_timer += delta
+	if hud_timer >= 0.5:
+		hud_timer = 0.0
+		fps_label.text = "FPS: %d  frame: %d ms  worst: %d ms" % [
+			Engine.get_frames_per_second(), int(round(delta * 1000.0)), int(round(worst_frame_ms))
+		]
+		worst_frame_ms = 0.0
 
 func check(name: String, ok: bool) -> void:
 	checks += 1
@@ -58,7 +71,7 @@ func _setup_2d() -> void:
 	line.width = 4.0
 	line.default_color = Color(0.95, 0.35, 0.35)
 	hud.text = "2D / 3D showcase - headless self test"
-	hud.rect_position = Vector2(24, 24)
+	hud.rect_position = Vector2(24, 40)
 
 func _setup_3d() -> void:
 	camera.current = true

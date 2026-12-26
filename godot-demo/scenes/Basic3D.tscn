@@ -53,3 +53,9 @@ material/0 = SubResource( 3 )
 transform = Transform( 1, 0, 0, 0, 1, 0, 0, 0, 1, -0.92, 0, 0 )
 mesh = SubResource( 6 )
 material/0 = SubResource( 4 )
+
+[node name="Hud" type="CanvasLayer" parent="."]
+
+[node name="Fps" type="Label" parent="Hud"]
+rect_position = Vector2( 24, 12 )
+text = "FPS: --"
