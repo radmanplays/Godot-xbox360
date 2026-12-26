@@ -855,6 +855,7 @@ public:
     virtual RasterizerStorage *get_storage();
     virtual RasterizerScene *get_scene();
     virtual void initialize();
+    virtual void set_boot_image(const Ref<Image> &p_image, const Color &p_color, bool p_scale, bool p_use_filter = true);
     virtual void begin_frame(double frame_step);
     virtual void set_current_render_target(RID p_render_target);
     virtual void restore_render_target(bool p_3d_was_drawn);

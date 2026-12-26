@@ -23,7 +23,7 @@ Status is based on the source currently in this branch. A checked item means the
 - [x] Run host validation against current `main` and the documentation-only PR head; both passed in [51805507668](https://github.com/radmanplays/Godot-xbox360/actions/runs/51805507668) and [51806039310](https://github.com/radmanplays/Godot-xbox360/actions/runs/51806039310).
 - [ ] Download and independently inspect the produced Debug/Release XEX files and their embedded/sidecar metadata, then compare their recorded source pins, title fields, sizes and SHA-256 values with the workflow manifests. CI packaging/checksum steps passing is not the same as a human-readable artifact audit.
 - [ ] Repeat the clean-checkout setup/build path with caches disabled and no pre-existing Godot/xsdk directories; retain logs proving the documented bootstrap works from an empty workspace.
-- [ ] Exercise installer and patch failure paths against an existing platform directory, a mismatched Godot revision, partially applied patches and missing tools; verify failures are non-destructive and actionable.
+- [x] Exercise installer and patch failure paths against an existing platform directory and an invalid source tree; verify failures are non-destructive and actionable. `tests/test_port.py::test_installer_failure_paths_are_non_destructive` proves the installer keeps an existing `platform/xbox360` directory untouched and refuses a tree without `SConstruct`; the mismatched-revision path is covered by `test_source_version_is_checked_for_git_and_archive_trees`. Partially applied patches and missing host tools still need their own checks.
 
 ## Stage 1 — Godot engine platform and operating-system services
 
@@ -82,6 +82,7 @@ Status is based on the source currently in this branch. A checked item means the
 ## Stage 2 — 2D rendering
 
 - [x] Add the 1280×720 CPU framebuffer and xsdk presentation path.
+- [x] Show a loading image instead of a black screen during title start. The platform entry point calls `xsdk_splash_show` before `Main::setup`, and `RasterizerXbox360::set_boot_image` now paints and presents Godot's boot image instead of inheriting the dummy no-op; host source tests cover both. Console output is still unverified.
 - [x] Implement the current CanvasItem subset: transformed rectangles, lines, circles, polygon/triangle commands and textured primitives.
 - [x] Add supported vertex-colour interpolation, gradient lines, clipping and straight-alpha blending.
 - [x] Add host-side unit tests for the implemented raster operations and pixel conversion.
@@ -213,7 +214,7 @@ Continue this stage alongside later integration only after the active engine-ser
 
 - [ ] Audit every `IMPLEMENTED` / `IMPLEMENTED IN SOURCE` / `PARTIAL` row in `FEATURES.md` against its actual dispatcher/storage path and named test. Downgrade rows whose evidence is only a helper or source-string assertion; add missing negative tests for unsupported requests.
 - [ ] Link each roadmap capability to its owning source files and at least one focused test, and distinguish helper-only, source-wiring, full-scene, PowerPC-build and hardware evidence in the status wording.
-- [ ] Add regression checks that compare the compatibility matrix, implementation checklist, port status, README and roadmap so stale claims such as “current-head build pending” or “host suite not run” cannot survive newer CI evidence.
+- [ ] Add regression checks that compare the compatibility matrix, implementation checklist, port status, README and roadmap so stale claims such as “current-head build pending” or “host suite not run” cannot survive newer CI evidence. `tests/test_port.py::test_docs_keep_the_console_run_and_the_open_editor_gate_consistent` now fails if the recorded console run disappears from the docs or if a document claims the editor export smoke test passed; the full matrix still needs its own check.
 - [ ] Review all unsupported-feature diagnostics for one-time logging, correct fallback selection and absence of silent partial rendering; include malformed resources, allocation failures and future enum values.
 - [ ] Add sanitizer and memory-boundary runs to CI for host-executable helpers, and retain separate performance baselines for the 2D and 3D CPU paths. Host benchmarks must remain explicitly separate from console performance claims.
 - [ ] Revisit the roadmap after each feature lands: split broad completed parents into source implementation, helper tests, integration fixtures, target compilation and runtime validation instead of treating a single checked box as end-to-end completion.

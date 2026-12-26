@@ -14,6 +14,7 @@
 #include "rendering_features.h"
 #include "texture_format_helpers.h"
 
+#include "core/image.h"
 #include "core/print_string.h"
 #include "core/project_settings.h"
 #include "core/os/mutex.h"
@@ -5615,6 +5616,72 @@ void RasterizerXbox360::output_lens_distorted_to_screen(RID p_render_target, con
     (void)p_k2;
     (void)p_eye_center;
     (void)p_oversample;
+}
+
+void RasterizerXbox360::set_boot_image(const Ref<Image> &p_image, const Color &p_color,
+        bool p_scale, bool p_use_filter) {
+    (void)p_use_filter;
+    if (!framebuffer || width == 0 || height == 0) return;
+
+    /* Godot shows its boot logo before the main scene is ready. The dummy
+     * rasterizer dropped this call, so a console started with a black screen
+     * until the first scene frame. Paint the image, show it at once, and let
+     * the scene pass replace it. */
+    const size_t pixel_count = (size_t)width * (size_t)height;
+    const uint32_t background = color_to_argb(p_color);
+    for (size_t i = 0; i < pixel_count; ++i) framebuffer[i] = background;
+
+    Ref<Image> image = p_image;
+    if (image.is_valid() && !image->empty()) {
+        if (image->get_format() != Image::FORMAT_RGBA8) {
+            image = image->duplicate();
+            if (image.is_valid()) image->convert(Image::FORMAT_RGBA8);
+        }
+    }
+    if (image.is_valid() && image->get_format() == Image::FORMAT_RGBA8 &&
+            image->get_width() > 0 && image->get_height() > 0) {
+        image->lock();
+        const int image_width = image->get_width();
+        const int image_height = image->get_height();
+        float scale = 1.0f;
+        if (p_scale) {
+            /* Keep the image aspect ratio and fit it inside the screen. */
+            scale = MIN((float)width / (float)image_width,
+                    (float)height / (float)image_height);
+        }
+        const int draw_width = MAX(1, (int)((float)image_width * scale));
+        const int draw_height = MAX(1, (int)((float)image_height * scale));
+        const int offset_x = ((int)width - draw_width) / 2;
+        const int offset_y = ((int)height - draw_height) / 2;
+        for (int y = 0; y < draw_height; ++y) {
+            const int dest_y = offset_y + y;
+            if (dest_y < 0 || dest_y >= (int)height) continue;
+            const int source_y = CLAMP((int)((float)y / scale), 0, image_height - 1);
+            for (int x = 0; x < draw_width; ++x) {
+                const int dest_x = offset_x + x;
+                if (dest_x < 0 || dest_x >= (int)width) continue;
+                const int source_x = CLAMP((int)((float)x / scale), 0, image_width - 1);
+                const Color source = image->get_pixel(source_x, source_y);
+                if (source.a <= 0.0f) continue;
+                const size_t target = (size_t)dest_y * (size_t)width + (size_t)dest_x;
+                if (source.a >= 1.0f) {
+                    framebuffer[target] = color_to_argb(source);
+                } else {
+                    const uint32_t under = framebuffer[target];
+                    const float inverse = 1.0f - source.a;
+                    const Color mixed(
+                            (((under >> 16) & 255u) / 255.0f) * inverse + source.r * source.a,
+                            (((under >> 8) & 255u) / 255.0f) * inverse + source.g * source.a,
+                            ((under & 255u) / 255.0f) * inverse + source.b * source.a,
+                            1.0f);
+                    framebuffer[target] = color_to_argb(mixed);
+                }
+            }
+        }
+        image->unlock();
+    }
+
+    present_frame();
 }
 
 void RasterizerXbox360::present_frame() {
