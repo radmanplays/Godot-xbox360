@@ -165,5 +165,10 @@ jobs:
           echo "Using editor: $editor"
           echo "GODOT_EDITOR=$editor" >> "$GITHUB_ENV"
 
+      - name: Report the software OpenGL and dialog setup
+        run: |
+          command -v xmessage zenity kdialog Xdialog || true
+          xvfb-run -a glxinfo -B || true
+
       - name: Export fixture projects through Xbox 360 presets
         run: bash scripts/validate_editor_export.sh
