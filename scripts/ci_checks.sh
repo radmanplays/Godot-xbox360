@@ -14,6 +14,7 @@ for file in \
   scripts/get_godot_source.sh scripts/install_godot_port.sh scripts/build_godot_port.sh \
   scripts/write_build_manifest.py scripts/setup.sh \
   .github/workflows/powerpc-build.yml .github/workflows/editor-export-validation.yml \
+  .github/workflows/nightly-editor.yml \
   README.md FEATURES.md docs/ENGINE_SERVICES_RENDERING_RESEARCH.md; do
   [[ -f "$file" ]] || fail "missing expected file: $file"
 done
@@ -23,6 +24,8 @@ grep -q "$XSDK_PIN" FEATURES.md || fail "FEATURES.md is missing the pinned xsdk 
 grep -q "$GODOT_PIN" scripts/install_godot_port.sh || fail "installer is missing the pinned Godot commit"
 grep -q "$GODOT_PIN" scripts/build_godot_port.sh || fail "build script is missing the pinned Godot commit"
 grep -q "$XSDK_PIN" .github/workflows/powerpc-build.yml || fail "PowerPC workflow is missing the pinned xsdk commit"
+grep -q "$GODOT_PIN" .github/workflows/editor-export-validation.yml || fail "editor workflow is missing the pinned Godot commit"
+grep -q "$GODOT_PIN" .github/workflows/nightly-editor.yml || fail "nightly workflow is missing the pinned Godot commit"
 note "source revision pins are consistent"
 
 # 1b. VERSION must match the newest CHANGELOG release heading. Workflows,

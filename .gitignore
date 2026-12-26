@@ -1,4 +1,6 @@
 bootstrap/build/
+godot-demo/build/
+godot-demo/.import/
 *.xex
 *.elf
 *.log

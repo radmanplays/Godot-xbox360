@@ -785,6 +785,33 @@ class PortTests(unittest.TestCase):
         referenced = re.findall(r'(?:ExtResource|SubResource)\(\s*([0-9]+)\s*\)', scene)
         self.assertTrue(set(referenced).issubset(declared), "TSCN must reference declared resources")
 
+    def test_every_demo_scene_instances_the_scene_switch_button(self):
+        script_path = ROOT / "godot-demo/scripts/SceneSwitch.gd"
+        overlay_path = ROOT / "godot-demo/scenes/SceneSwitch.tscn"
+        self.assertTrue(script_path.is_file(), "SceneSwitch.gd is missing")
+        self.assertTrue(overlay_path.is_file(), "SceneSwitch.tscn is missing")
+        script = script_path.read_text(encoding="utf-8")
+        overlay = overlay_path.read_text(encoding="utf-8")
+        self.assertIn(
+                'const SCENES := ["res://scenes/Basic3D.tscn", "res://scenes/Showcase.tscn", "res://scenes/Main.tscn"]',
+                script)
+        self.assertIn("get_tree().change_scene(SCENES[index])", script)
+        # The console has no keyboard, so the gamepad must reach the same action.
+        self.assertIn("Input.is_joy_button_pressed(0, GAMEPAD_BUTTON)", script)
+        self.assertIn('type="Button"', overlay)
+        self.assertIn("focus_mode = 0", overlay)
+        for name in ("Basic3D", "Main", "Showcase"):
+            scene = (ROOT / "godot-demo/scenes" / (name + ".tscn")).read_text(encoding="utf-8")
+            self.assertIn('path="res://scenes/SceneSwitch.tscn" type="PackedScene"', scene, name)
+            self.assertIn('instance=ExtResource(', scene, name)
+            resource_ids = re.findall(r'^\[(?:ext_resource|sub_resource).*?\bid=([0-9]+)', scene, re.MULTILINE)
+            self.assertEqual(len(resource_ids), len(set(resource_ids)), name + " resource IDs must be unique")
+            declared = set(resource_ids)
+            referenced = re.findall(r'(?:ExtResource|SubResource)\(\s*([0-9]+)\s*\)', scene)
+            self.assertTrue(set(referenced).issubset(declared), name + " must reference declared resources")
+            load_steps = int(re.search(r'load_steps=(\d+)', scene).group(1))
+            self.assertGreaterEqual(load_steps, len(declared), name + " load_steps must cover every resource")
+
     def test_renderer_is_wired_to_xsdk_display(self):
         renderer = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
         header = (PORT / "rasterizer_xbox360.h").read_text(encoding="utf-8")
@@ -798,6 +825,66 @@ class PortTests(unittest.TestCase):
         begin_frame = renderer.split("void RasterizerXbox360::begin_frame(double p_frame_step) {", 1)[1].split("void RasterizerXbox360::set_current_render_target", 1)[0]
         self.assertNotIn("framebuffer[i]", begin_frame)
         self.assertNotIn("clear_depth()", begin_frame)
+
+    def test_console_boot_shows_a_splash_before_the_first_scene_frame(self):
+        entry = (PORT / "godot_xbox360.cpp").read_text(encoding="utf-8")
+        renderer = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
+        header = (PORT / "rasterizer_xbox360.h").read_text(encoding="utf-8")
+        # The xsdk logo must show while the PCK and first scene load.
+        self.assertIn('#include "xsdk/splash.h"', entry)
+        self.assertIn("xsdk_splash_show(BOOT_SPLASH_MS)", entry)
+        self.assertLess(entry.index("xsdk_splash_show(BOOT_SPLASH_MS)"),
+                entry.index("Main::setup("))
+        # The engine boot image must reach the display instead of the dummy no-op.
+        self.assertIn("virtual void set_boot_image(const Ref<Image> &p_image, const Color &p_color,", header)
+        self.assertIn("void RasterizerXbox360::set_boot_image(const Ref<Image> &p_image, const Color &p_color,", renderer)
+        boot_image = renderer.split("void RasterizerXbox360::set_boot_image(", 1)[1].split(
+                "void RasterizerXbox360::present_frame(", 1)[0]
+        self.assertIn("image->convert(Image::FORMAT_RGBA8)", boot_image)
+        self.assertIn("p_scale", boot_image)
+        self.assertIn("present_frame();", boot_image)
+
+    def test_installer_failure_paths_are_non_destructive(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            source = Path(temporary) / "godot"
+            (source / "platform").mkdir(parents=True)
+            (source / "SConstruct").write_text("# mock\n", encoding="utf-8")
+            (source / "version.py").write_text("major = 3\nminor = 5\npatch = 3\n", encoding="utf-8")
+            existing = source / "platform/xbox360"
+            existing.mkdir()
+            marker = existing / "keep.txt"
+            marker.write_text("untouched\n", encoding="utf-8")
+            result = subprocess.run(["bash", str(ROOT / "scripts/install_godot_port.sh")],
+                    env={**__import__("os").environ, "GODOT_SOURCE": str(source)},
+                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("Refusing to overwrite existing path", result.stderr)
+            self.assertEqual(marker.read_text(encoding="utf-8"), "untouched\n")
+            self.assertFalse((source / "platform/xbox360/detect.py").exists())
+        with tempfile.TemporaryDirectory() as temporary:
+            empty = Path(temporary) / "empty"
+            (empty / "platform").mkdir(parents=True)
+            result = subprocess.run(["bash", str(ROOT / "scripts/install_godot_port.sh")],
+                    env={**__import__("os").environ, "GODOT_SOURCE": str(empty)},
+                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("Not a Godot source tree", result.stderr)
+            self.assertFalse((empty / "platform/xbox360").exists())
+
+    def test_docs_keep_the_console_run_and_the_open_editor_gate_consistent(self):
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        demo = (ROOT / "godot-demo/README.md").read_text(encoding="utf-8")
+        status = (ROOT / "docs/PORT_STATUS.md").read_text(encoding="utf-8")
+        roadmap = (ROOT / "docs/ROADMAP.md").read_text(encoding="utf-8")
+        # The first console run is recorded; no document may claim it never happened.
+        for name, text in (("README.md", readme), ("godot-demo/README.md", demo),
+                ("docs/PORT_STATUS.md", status)):
+            self.assertNotIn("Nobody has run this title on a console", text, name)
+            self.assertIn("0.5 FPS", text, name)
+        # The editor export smoke test is still open, so the docs must not claim it passed.
+        self.assertIn("editor build job is green", readme)
+        self.assertNotIn("editor workflow run remains open", readme)
+        self.assertIn("successful non-cancelled editor workflow run remains open", roadmap)
 
 
     def test_audio_driver_reports_open_and_cleanup_failures(self):

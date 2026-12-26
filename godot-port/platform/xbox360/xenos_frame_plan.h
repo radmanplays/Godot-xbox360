@@ -13,7 +13,11 @@ enum Xbox360XenosFrameRejectReason {
     XBOX360_XENOS_REJECT_VERTEX_CAPACITY = 1u << 3,
     XBOX360_XENOS_REJECT_INVALID_VERTEX = 1u << 4,
     XBOX360_XENOS_REJECT_SUBMISSION_FAILURE = 1u << 5,
-    XBOX360_XENOS_REJECT_MISSING_CLEAR = 1u << 6
+    XBOX360_XENOS_REJECT_MISSING_CLEAR = 1u << 6,
+    XBOX360_XENOS_REJECT_CANVAS_ITEM = 1u << 7,
+    XBOX360_XENOS_REJECT_SCREEN_BLIT = 1u << 8,
+    XBOX360_XENOS_REJECT_NESTED_VIEWPORT = 1u << 9,
+    XBOX360_XENOS_REJECT_TRANSPARENT_DRAW = 1u << 10
 };
 
 /*
@@ -100,6 +104,31 @@ public:
         }
         vertex_count_value += p_vertex_count;
         return true;
+    }
+
+    /* The early Xenos backend records opaque mesh triangles only. CanvasItems,
+     * screen blits, nested Viewports and transparent draws each reject the
+     * current frame with a named reason, so whole-frame preflight tests can
+     * assert why a frame stayed on the CPU path. All four calls return false
+     * because none of them can be recorded. */
+    bool record_canvas_item() {
+        reject(XBOX360_XENOS_REJECT_CANVAS_ITEM);
+        return false;
+    }
+
+    bool record_screen_blit() {
+        reject(XBOX360_XENOS_REJECT_SCREEN_BLIT);
+        return false;
+    }
+
+    bool record_nested_viewport() {
+        reject(XBOX360_XENOS_REJECT_NESTED_VIEWPORT);
+        return false;
+    }
+
+    bool record_transparent_draw() {
+        reject(XBOX360_XENOS_REJECT_TRANSPARENT_DRAW);
+        return false;
     }
 
     bool can_submit(uint32_t p_background_vertex_count) const {

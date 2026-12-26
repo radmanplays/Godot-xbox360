@@ -14,6 +14,7 @@
 #include "rendering_features.h"
 #include "texture_format_helpers.h"
 
+#include "core/image.h"
 #include "core/print_string.h"
 #include "core/project_settings.h"
 #include "core/os/mutex.h"
@@ -679,7 +680,7 @@ void RasterizerCanvasXbox360::canvas_render_items(Item *item, int p_z, const Col
      * MIX blend path like the pinned engine. */
     for (Item *ci = item; ci; ci = ci->next) {
         if (!ci->visible) continue;
-        if (gpu_backend) gpu_backend->mark_unsupported();
+        if (gpu_backend) gpu_backend->reject_canvas_item();
         Item *material_owner = ci->material_owner ? ci->material_owner : ci;
         const RID item_material = material_owner->material;
         const int item_blend_mode = storage && item_material.is_valid() ?
@@ -1157,8 +1158,34 @@ void RasterizerCanvasXbox360::canvas_render_items(Item *item, int p_z, const Col
                             const Xbox360Point uv1(1.0f, 0.0f);
                             const Xbox360Point uv2(1.0f, 1.0f);
                             const Xbox360Point uv3(0.0f, 1.0f);
-                            for (int particle_index = 0; particle_index < active_count;
-                                    ++particle_index) {
+                            int draw_order = (int)storage->particles_get_draw_order(
+                                    particles_cmd->particles);
+                            if (draw_order == XBOX360_PARTICLES_DRAW_VIEW_DEPTH) {
+                                /* 2D CanvasItem particles have no view-space
+                                 * depth; keep painter order and report once. */
+                                if (!unsupported_canvas_particle_draw_order_logged) {
+                                    unsupported_canvas_particle_draw_order_logged = true;
+                                    xsdk_log_write("godot canvas: 2D particle view-depth draw order is unsupported; using index order");
+                                }
+                                draw_order = XBOX360_PARTICLES_DRAW_INDEX;
+                            }
+                            Vector<int> particle_order;
+                            particle_order.resize(active_count);
+                            Vector<float> particle_lifetimes;
+                            const float *lifetime_keys = NULL;
+                            if (draw_order == XBOX360_PARTICLES_DRAW_LIFETIME) {
+                                particle_lifetimes.resize(active_count);
+                                for (int i = 0; i < active_count; ++i) {
+                                    particle_lifetimes.write[i] =
+                                            storage->particles_get_active_remaining_lifetime(
+                                                    particles_cmd->particles, i);
+                                }
+                                lifetime_keys = particle_lifetimes.ptr();
+                            }
+                            xbox360_particle_draw_order(draw_order, active_count,
+                                    lifetime_keys, NULL, particle_order.ptrw());
+                            for (int slot = 0; slot < active_count; ++slot) {
+                                const int particle_index = particle_order[slot];
                                 const Transform particle_transform =
                                         storage->particles_get_active_transform(
                                                 particles_cmd->particles, particle_index);
@@ -2572,6 +2599,28 @@ Color RasterizerStorageXbox360::particles_get_active_color(RID p_particles, int 
         ++active;
     }
     return Color(1, 1, 1, 1);
+}
+
+VS::ParticlesDrawOrder RasterizerStorageXbox360::particles_get_draw_order(RID p_particles) const {
+    const ParticlesData *particles = particles_owner.getornull(p_particles);
+    return particles ? particles->draw_order : VS::PARTICLES_DRAW_ORDER_INDEX;
+}
+
+float RasterizerStorageXbox360::particles_get_active_remaining_lifetime(RID p_particles,
+        int p_index) const {
+    const ParticlesData *particles = particles_owner.getornull(p_particles);
+    if (!particles || p_index < 0) return 0.0f;
+    int active = 0;
+    for (int i = 0; i < particles->particles.size(); ++i) {
+        const ParticlesData::Particle &p = particles->particles[i];
+        if (!p.alive) continue;
+        if (active == p_index) {
+            const float remaining = p.lifetime - p.age;
+            return remaining > 0.0f ? remaining : 0.0f;
+        }
+        ++active;
+    }
+    return 0.0f;
 }
 
 RID RasterizerStorageXbox360::skeleton_create() {
@@ -4681,11 +4730,38 @@ void RasterizerSceneXbox360::render_scene(const Transform &p_cam_transform,
                     const bool local_coordinates = storage->particles_uses_local_coordinates(instance->base);
                     const Transform particle_base = local_coordinates ? instance->transform :
                             storage->particles_get_emission_transform(instance->base);
+                    /* Sort active particles by the requested draw order. The
+                     * order is a painting order: later particles cover earlier
+                     * ones, so view-depth draws the farthest first. */
+                    const int draw_order = (int)storage->particles_get_draw_order(instance->base);
+                    Vector<int> particle_order;
+                    particle_order.resize(active_count);
+                    Vector<float> particle_keys;
+                    particle_keys.resize(active_count);
+                    if (draw_order == XBOX360_PARTICLES_DRAW_LIFETIME) {
+                        for (int i = 0; i < active_count; ++i) {
+                            particle_keys.write[i] =
+                                    storage->particles_get_active_remaining_lifetime(
+                                            instance->base, i);
+                        }
+                    } else if (draw_order == XBOX360_PARTICLES_DRAW_VIEW_DEPTH) {
+                        for (int i = 0; i < active_count; ++i) {
+                            const Transform world = particle_base *
+                                    storage->particles_get_active_transform(instance->base, i);
+                            particle_keys.write[i] = view_transform.xform(world.origin).z;
+                        }
+                    }
+                    xbox360_particle_draw_order(draw_order, active_count,
+                            draw_order == XBOX360_PARTICLES_DRAW_LIFETIME ?
+                            particle_keys.ptr() : NULL,
+                            draw_order == XBOX360_PARTICLES_DRAW_VIEW_DEPTH ?
+                            particle_keys.ptr() : NULL,
+                            particle_order.ptrw());
                     for (int pass = 0; pass < pass_count; ++pass) {
                         const RID pass_mesh = storage->particles_get_draw_pass_mesh(instance->base, pass);
                         if (!pass_mesh.is_valid()) continue;
-                        for (int particle_index = 0; particle_index < active_count;
-                                ++particle_index) {
+                        for (int slot = 0; slot < active_count; ++slot) {
+                            const int particle_index = particle_order[slot];
                             const Transform local_transform = storage->particles_get_active_transform(
                                     instance->base, particle_index);
                             const Color particle_color = storage->particles_get_active_color(
@@ -4886,33 +4962,60 @@ void RasterizerSceneXbox360::render_scene(const Transform &p_cam_transform,
         const float ao_color[3] = {
             environment->ssao_color.r, environment->ssao_color.g, environment->ssao_color.b
         };
-        for (int y = 0; y < height; ++y) {
-            for (int x = 0; x < width; ++x) {
-                const size_t index = (size_t)y * (size_t)width + (size_t)x;
-                const float center_depth = depth_buffer[index];
-                if (!(center_depth > 0.0f) || center_depth >= 3.0e38f) continue;
-                float density1 = 0.0f;
-                float density2 = 0.0f;
-                int samples1 = 0;
-                int samples2 = 0;
-                for (int sample = 0; sample < 8; ++sample) {
-                    const int sx = x + sample_offsets[sample][0] * step;
-                    const int sy = y + sample_offsets[sample][1] * step;
-                    if (sx < 0 || sy < 0 || sx >= width || sy >= height) continue;
-                    const float sample_depth = depth_buffer[(size_t)sy * (size_t)width + (size_t)sx];
-                    density1 += xbox360_ssao_occlusion(center_depth, sample_depth,
-                            environment->ssao_radius, environment->ssao_bias);
-                    density2 += xbox360_ssao_occlusion(center_depth, sample_depth,
-                            environment->ssao_radius2, environment->ssao_bias);
-                    ++samples1;
-                    ++samples2;
+        const size_t ssao_pixel_count = (size_t)width * (size_t)height;
+        /* Two contiguous float channels plus one blur scratch channel. */
+        ssao_buffer.resize(ssao_pixel_count * 3u);
+        if ((size_t)ssao_buffer.size() == ssao_pixel_count * 3u) {
+            float *occlusion_a = ssao_buffer.ptrw();
+            float *occlusion_b = occlusion_a + ssao_pixel_count;
+            float *blur_scratch = occlusion_b + ssao_pixel_count;
+            for (int y = 0; y < height; ++y) {
+                for (int x = 0; x < width; ++x) {
+                    const size_t index = (size_t)y * (size_t)width + (size_t)x;
+                    const float center_depth = depth_buffer[index];
+                    if (!(center_depth > 0.0f) || center_depth >= 3.0e38f) {
+                        occlusion_a[index] = 0.0f;
+                        occlusion_b[index] = 0.0f;
+                        continue;
+                    }
+                    float density1 = 0.0f;
+                    float density2 = 0.0f;
+                    int samples1 = 0;
+                    int samples2 = 0;
+                    for (int sample = 0; sample < 8; ++sample) {
+                        const int sx = x + sample_offsets[sample][0] * step;
+                        const int sy = y + sample_offsets[sample][1] * step;
+                        if (sx < 0 || sy < 0 || sx >= width || sy >= height) continue;
+                        const float sample_depth = depth_buffer[(size_t)sy * (size_t)width + (size_t)sx];
+                        density1 += xbox360_ssao_occlusion(center_depth, sample_depth,
+                                environment->ssao_radius, environment->ssao_bias);
+                        density2 += xbox360_ssao_occlusion(center_depth, sample_depth,
+                                environment->ssao_radius2, environment->ssao_bias);
+                        ++samples1;
+                        ++samples2;
+                    }
+                    occlusion_a[index] = samples1 > 0 ? density1 / (float)samples1 : 0.0f;
+                    occlusion_b[index] = samples2 > 0 ? density2 / (float)samples2 : 0.0f;
                 }
-                const float occlusion1 = samples1 > 0 ? density1 / (float)samples1 : 0.0f;
-                const float occlusion2 = samples2 > 0 ? density2 / (float)samples2 : 0.0f;
+            }
+            /* ssao_blur selects a depth-aware side radius; the bilateral
+             * sharpness keeps occlusion edges across depth discontinuities. */
+            const int blur_radius = environment->ssao_blur <= 0 ? 0 :
+                    MIN(environment->ssao_blur, 3);
+            if (blur_radius > 0) {
+                xbox360_ssao_blur_channel(occlusion_a, blur_scratch, depth_buffer,
+                        (int)width, (int)height, blur_radius,
+                        environment->ssao_bilateral_sharpness);
+                xbox360_ssao_blur_channel(occlusion_b, blur_scratch, depth_buffer,
+                        (int)width, (int)height, blur_radius,
+                        environment->ssao_bilateral_sharpness);
+            }
+            for (size_t index = 0; index < ssao_pixel_count; ++index) {
                 uint32_t color = pixels[index];
-                color = xbox360_apply_ssao(color, occlusion1, environment->ssao_intensity, ao_color);
+                color = xbox360_apply_ssao(color, occlusion_a[index],
+                        environment->ssao_intensity, ao_color);
                 if (environment->ssao_radius2 > 0.0f && environment->ssao_intensity2 > 0.0f) {
-                    color = xbox360_apply_ssao(color, occlusion2,
+                    color = xbox360_apply_ssao(color, occlusion_b[index],
                             environment->ssao_intensity2, ao_color);
                 }
                 pixels[index] = color;
@@ -5071,7 +5174,8 @@ void RasterizerSceneXbox360::render_scene(const Transform &p_cam_transform,
                     environment->tonemap_auto_exposure_initialized,
                     environment->tonemap_auto_exposure_min,
                     environment->tonemap_auto_exposure_max,
-                    environment->tonemap_auto_exposure_speed, 1.0f / 60.0f);
+                    environment->tonemap_auto_exposure_speed,
+                    xbox360_auto_exposure_delta(frame_delta));
             environment->tonemap_auto_exposure_current = adapted;
             environment->tonemap_auto_exposure_initialized = true;
             effective_exposure = xbox360_auto_exposure_multiplier(
@@ -5138,7 +5242,8 @@ void RasterizerSceneXbox360::render_scene(const Transform &p_cam_transform,
                 (size_t)postprocess_buffer_b.size() == pixel_count) {
             for (size_t i = 0; i < pixel_count; ++i) {
                 postprocess_buffer_a.write[i] = xbox360_glow_extract(pixels[i],
-                        environment->glow_bloom_threshold, environment->glow_strength);
+                        environment->glow_bloom_threshold, environment->glow_strength,
+                        environment->glow_hdr_luminance_cap);
             }
             /* In-place square blur: horizontal writes B, vertical reads B and
              * writes A. This keeps glow at two full-screen scratch buffers. */
@@ -5511,6 +5616,72 @@ void RasterizerXbox360::output_lens_distorted_to_screen(RID p_render_target, con
     (void)p_k2;
     (void)p_eye_center;
     (void)p_oversample;
+}
+
+void RasterizerXbox360::set_boot_image(const Ref<Image> &p_image, const Color &p_color,
+        bool p_scale, bool p_use_filter) {
+    (void)p_use_filter;
+    if (!framebuffer || width == 0 || height == 0) return;
+
+    /* Godot shows its boot logo before the main scene is ready. The dummy
+     * rasterizer dropped this call, so a console started with a black screen
+     * until the first scene frame. Paint the image, show it at once, and let
+     * the scene pass replace it. */
+    const size_t pixel_count = (size_t)width * (size_t)height;
+    const uint32_t background = color_to_argb(p_color);
+    for (size_t i = 0; i < pixel_count; ++i) framebuffer[i] = background;
+
+    Ref<Image> image = p_image;
+    if (image.is_valid() && !image->empty()) {
+        if (image->get_format() != Image::FORMAT_RGBA8) {
+            image = image->duplicate();
+            if (image.is_valid()) image->convert(Image::FORMAT_RGBA8);
+        }
+    }
+    if (image.is_valid() && image->get_format() == Image::FORMAT_RGBA8 &&
+            image->get_width() > 0 && image->get_height() > 0) {
+        image->lock();
+        const int image_width = image->get_width();
+        const int image_height = image->get_height();
+        float scale = 1.0f;
+        if (p_scale) {
+            /* Keep the image aspect ratio and fit it inside the screen. */
+            scale = MIN((float)width / (float)image_width,
+                    (float)height / (float)image_height);
+        }
+        const int draw_width = MAX(1, (int)((float)image_width * scale));
+        const int draw_height = MAX(1, (int)((float)image_height * scale));
+        const int offset_x = ((int)width - draw_width) / 2;
+        const int offset_y = ((int)height - draw_height) / 2;
+        for (int y = 0; y < draw_height; ++y) {
+            const int dest_y = offset_y + y;
+            if (dest_y < 0 || dest_y >= (int)height) continue;
+            const int source_y = CLAMP((int)((float)y / scale), 0, image_height - 1);
+            for (int x = 0; x < draw_width; ++x) {
+                const int dest_x = offset_x + x;
+                if (dest_x < 0 || dest_x >= (int)width) continue;
+                const int source_x = CLAMP((int)((float)x / scale), 0, image_width - 1);
+                const Color source = image->get_pixel(source_x, source_y);
+                if (source.a <= 0.0f) continue;
+                const size_t target = (size_t)dest_y * (size_t)width + (size_t)dest_x;
+                if (source.a >= 1.0f) {
+                    framebuffer[target] = color_to_argb(source);
+                } else {
+                    const uint32_t under = framebuffer[target];
+                    const float inverse = 1.0f - source.a;
+                    const Color mixed(
+                            (((under >> 16) & 255u) / 255.0f) * inverse + source.r * source.a,
+                            (((under >> 8) & 255u) / 255.0f) * inverse + source.g * source.a,
+                            ((under & 255u) / 255.0f) * inverse + source.b * source.a,
+                            1.0f);
+                    framebuffer[target] = color_to_argb(mixed);
+                }
+            }
+        }
+        image->unlock();
+    }
+
+    present_frame();
 }
 
 void RasterizerXbox360::present_frame() {
