@@ -1349,9 +1349,15 @@ static Color xbox360_shade_vertex(const Color &base, const Vector3 &normal,
     const float ambient_srgb[3] = { ambient.r, ambient.g, ambient.b };
     Xbox360LinearLightAccum linear_light;
     xbox360_linear_light_accumulator_clear(linear_light);
-    xbox360_linear_light_add_ambient(linear_light, ambient_srgb, diffuse_scale);
     Vector3 to_view = -view_position;
     if (to_view.length_squared() > 1.0e-8f) to_view.normalize();
+    /* Ambient reflection uses the reflectance at the view angle against a
+     * constant environment colour. Roughness fades it out. */
+    float ambient_fresnel[3] = { specular_f0[0], specular_f0[1], specular_f0[2] };
+    xbox360_pbr_fresnel(MAX(0.0f, normal.dot(to_view)), specular_f0, ambient_fresnel);
+    xbox360_linear_light_add_ambient(linear_light, ambient_srgb, diffuse_scale);
+    xbox360_linear_light_add_ambient_specular(linear_light, ambient_srgb,
+            ambient_fresnel, material_roughness);
 
     for (int i = 0; i < lights.size(); ++i) {
         const RasterizerSceneXbox360::RenderLight &light = lights[i];

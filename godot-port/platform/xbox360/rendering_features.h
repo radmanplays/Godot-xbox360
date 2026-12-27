@@ -1150,6 +1150,14 @@ static inline float xbox360_pbr_diffuse_weight(float metallic,
             0.0f, 1.0f) * (1.0f - reflectance);
 }
 
+/* Weight for the ambient reflection term. A mirror-smooth surface keeps the
+ * full ambient reflectance and a fully rough surface keeps none. This stands
+ * in for prefiltered environment maps, which the port does not have. */
+static inline float xbox360_pbr_ambient_weight(float roughness) {
+    if (!(roughness == roughness)) return 0.0f;
+    return 1.0f - xbox360_clampf(roughness, 0.0f, 1.0f);
+}
+
 /* Screen-space ambient occlusion sample. A neighbour that is closer to the
  * camera than the centre point occludes it; the contribution reaches full
  * strength once the positive depth difference exceeds radius + bias. */
@@ -1922,6 +1930,24 @@ static inline void xbox360_linear_light_add_ambient(Xbox360LinearLightAccum &acc
         const float ambient = xbox360_srgb_to_linear_channel(
                 xbox360_linear_light_clamp01(ambient_srgb[i]));
         accum.illumination[i] += ambient * diffuse_scale;
+    }
+}
+
+/* Add ambient reflection in linear light. The ambient colour stands for a
+ * constant environment of that radiance. `fresnel` must already be linear
+ * reflectance at the view angle, so no sRGB decode runs on it. */
+static inline void xbox360_linear_light_add_ambient_specular(
+        Xbox360LinearLightAccum &accum, const float ambient_srgb[3],
+        const float fresnel[3], float roughness) {
+    if (!ambient_srgb || !fresnel) return;
+    const float weight = xbox360_pbr_ambient_weight(roughness);
+    if (weight <= 0.0f) return;
+    for (int i = 0; i < 3; ++i) {
+        const float ambient = xbox360_srgb_to_linear_channel(
+                xbox360_linear_light_clamp01(ambient_srgb[i]));
+        const float reflectance = fresnel[i] == fresnel[i] ?
+                xbox360_linear_light_clamp01(fresnel[i]) : 0.0f;
+        accum.specular[i] += ambient * reflectance * weight;
     }
 }
 
