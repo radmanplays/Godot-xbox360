@@ -1246,6 +1246,36 @@ static inline float xbox360_fog_ramp_sample(const float ramp[4], float t) {
     return a + (b - a) * fraction;
 }
 
+/* Sample a four-stop RGB fog colour ramp. Each stop holds three colour
+ * channels; the math mirrors xbox360_fog_ramp_sample, so the ramp clamps,
+ * interpolates and stays NaN-safe. The port has no gradient-texture path yet. */
+static inline void xbox360_fog_color_ramp_sample(const float ramp[4][3], float t,
+        float out[3]) {
+    if (!out) return;
+    if (!ramp) {
+        out[0] = out[1] = out[2] = 0.0f;
+        return;
+    }
+    if (!(t == t)) t = 0.0f;
+    if (t < 0.0f) t = 0.0f;
+    if (t > 1.0f) t = 1.0f;
+    const float scaled = t * 3.0f;
+    const int index = (int)floorf(scaled);
+    const int next = index < 3 ? index + 1 : 3;
+    const float fraction = scaled - (float)index;
+    for (int channel = 0; channel < 3; ++channel) {
+        float a = ramp[index][channel];
+        float b = ramp[next][channel];
+        if (!(a == a)) a = 0.0f;
+        if (!(b == b)) b = a;
+        if (a < 0.0f) a = 0.0f;
+        if (a > 1.0f) a = 1.0f;
+        if (b < 0.0f) b = 0.0f;
+        if (b > 1.0f) b = 1.0f;
+        out[channel] = a + (b - a) * fraction;
+    }
+}
+
 /* Screen-space ambient occlusion sample. A neighbour that is closer to the
  * camera than the centre point occludes it; the contribution reaches full
  * strength once the positive depth difference exceeds radius + bias. */

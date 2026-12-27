@@ -1,6 +1,7 @@
 # Changelog
 
 ## 0.7.0-experimental — 20 December 2026
+- Added a fog colour-ramp RGB sampling helper: four RGB stops with clamping and NaN handling. Full fog colour ramps and gradient textures remain open. Host numeric tests pass; target rendering is unverified.
 - Added a normal-map decode helper: 0..1 RGB to a unit tangent-space normal with clamping and NaN guards. Full normal-map sampling in the material pipeline remains open. Host numeric tests pass; target rendering is unverified.
 - Added a fog colour-ramp sampling helper: a four-stop ramp with clamping and NaN handling. Full fog colour ramps and gradient textures remain open. Host numeric tests pass; target rendering is unverified.
 - Added CPU-side shadow-map depth helpers: a depth bias, a single-sample visibility test and a small PCF average. They handle NaN and out-of-range values and clamp the biased depth. Full shadow-map rendering (light-space transforms, depth targets, cascades) remains open. Host numeric tests pass; target rendering is unverified.
