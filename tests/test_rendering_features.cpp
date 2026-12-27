@@ -491,8 +491,13 @@ int main() {
                 reciprocal, normal, tangent, &handedness));
         assert(handedness == -1.0f);
         const float degenerate_normal[3] = {0.0f, 0.0f, 0.0f};
-        assert(!xbox360_interpolate_normal_map_frame(degenerate_normal, nb, nc,
-                ta, tb, tc, 1.0f, 1.0f, 1.0f, wa, wb, wc, false,
+        assert(!xbox360_interpolate_normal_map_frame(degenerate_normal,
+                degenerate_normal, degenerate_normal, ta, tb, tc,
+                1.0f, 1.0f, 1.0f, wa, wb, wc, false,
+                1.0f, 1.0f, 1.0f, 1.0f, normal, tangent, &handedness));
+        assert(normal[2] == 1.0f && tangent[0] == 1.0f && handedness == 1.0f);
+        assert(!xbox360_interpolate_normal_map_frame(na, nb, nc, ta, tb, tc,
+                1.0f, -1.0f, 1.0f, 0.5f, 0.5f, 0.0f, false,
                 1.0f, 1.0f, 1.0f, 1.0f, normal, tangent, &handedness));
         assert(normal[2] == 1.0f && tangent[0] == 1.0f && handedness == 1.0f);
         assert(!xbox360_interpolate_normal_map_frame(na, nb, nc, ta, tb, tc,
