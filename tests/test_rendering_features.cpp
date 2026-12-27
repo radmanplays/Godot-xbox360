@@ -481,6 +481,52 @@ int main() {
         assert(fabsf(xbox360_metallic_specular_tint(0.8f, 0.0f, 0.5f) - 0.5f) < 1.0e-6f);
         assert(fabsf(xbox360_metallic_specular_tint(0.8f, 0.5f, 0.5f) - 0.65f) < 1.0e-6f);
 
+        /* Schlick Fresnel and the energy left for diffuse reflection. */
+        const float pbr_f0[3] = { 0.04f, 0.5f, 1.0f };
+        float pbr_fresnel[3];
+        xbox360_pbr_fresnel(1.0f, pbr_f0, pbr_fresnel);
+        assert(fabsf(pbr_fresnel[0] - 0.04f) < 1.0e-6f);
+        assert(fabsf(pbr_fresnel[1] - 0.5f) < 1.0e-6f);
+        assert(pbr_fresnel[2] == 1.0f);
+        xbox360_pbr_fresnel(0.0f, pbr_f0, pbr_fresnel);
+        for (int i = 0; i < 3; ++i) assert(fabsf(pbr_fresnel[i] - 1.0f) < 1.0e-6f);
+        xbox360_pbr_fresnel(0.5f, pbr_f0, pbr_fresnel);
+        assert(fabsf(pbr_fresnel[0] - (0.04f + 0.96f * 0.03125f)) < 1.0e-6f);
+        xbox360_pbr_fresnel(NAN, pbr_f0, pbr_fresnel);
+        assert(pbr_fresnel[0] == 0.04f);
+        assert(pbr_fresnel[1] == 0.5f);
+        xbox360_pbr_fresnel(0.5f, nullptr, pbr_fresnel);
+        assert(pbr_fresnel[0] == 0.04f);
+
+        const float half_fresnel[3] = { 0.5f, 0.5f, 0.5f };
+        assert(fabsf(xbox360_pbr_diffuse_weight(0.0f, half_fresnel) - 0.5f) < 1.0e-6f);
+        assert(fabsf(xbox360_pbr_diffuse_weight(0.5f, half_fresnel) - 0.25f) < 1.0e-6f);
+        assert(xbox360_pbr_diffuse_weight(1.0f, half_fresnel) == 0.0f);
+        const float open_fresnel[3] = { 0.0f, 0.0f, 0.0f };
+        assert(xbox360_pbr_diffuse_weight(0.0f, open_fresnel) == 1.0f);
+        const float nan_fresnel[3] = { NAN, 0.0f, 0.0f };
+        assert(xbox360_pbr_diffuse_weight(0.0f, nan_fresnel) == 1.0f);
+        assert(xbox360_pbr_diffuse_weight(0.0f, nullptr) == 0.0f);
+
+        /* Specular tint is linear reflectance, so it must not run through the
+         * sRGB decoder in xbox360_linear_light_add_term(). */
+        Xbox360LinearLightAccum pbr_accum;
+        xbox360_linear_light_accumulator_clear(pbr_accum);
+        const float white_light[3] = { 1.0f, 1.0f, 1.0f };
+        const float half_tint[3] = { 0.5f, 0.5f, 0.5f };
+        xbox360_linear_light_add_specular_linear(pbr_accum, white_light, 2.0f,
+                half_tint, false);
+        assert(fabsf(pbr_accum.specular[0] - 1.0f) < 1.0e-6f);
+        xbox360_linear_light_add_specular_linear(pbr_accum, white_light, 2.0f,
+                half_tint, true);
+        assert(fabsf(pbr_accum.specular[0]) < 1.0e-6f);
+        xbox360_linear_light_add_specular_linear(pbr_accum, white_light, NAN,
+                half_tint, false);
+        assert(fabsf(pbr_accum.specular[0]) < 1.0e-6f);
+        xbox360_linear_light_add_specular_linear(pbr_accum, white_light, 1.0f,
+                nullptr, false);
+        assert(fabsf(pbr_accum.specular[0]) < 1.0e-6f);
+
         uint32_t aa_pixels[8 * 8];
         Xbox360SoftwareCanvas aa_canvas;
         aa_canvas.configure(aa_pixels, 8, 8);

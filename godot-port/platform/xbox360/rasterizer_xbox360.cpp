@@ -1331,10 +1331,17 @@ static Color xbox360_shade_vertex(const Color &base, const Vector3 &normal,
                 (emitted >> 24) / 255.0f);
     }
     const float diffuse_scale = xbox360_metallic_diffuse_scale(material_metallic);
-    const float specular_tint[3] = {
-        xbox360_metallic_specular_tint(base.r, material_metallic, material_specular),
-        xbox360_metallic_specular_tint(base.g, material_metallic, material_specular),
-        xbox360_metallic_specular_tint(base.b, material_metallic, material_specular)
+    /* f0 is the linear normal-incidence reflectance: linear albedo for a
+     * metal, the scalar specular value for a dielectric. */
+    const float albedo_linear[3] = {
+        xbox360_srgb_to_linear_channel(xbox360_linear_light_clamp01(base.r)),
+        xbox360_srgb_to_linear_channel(xbox360_linear_light_clamp01(base.g)),
+        xbox360_srgb_to_linear_channel(xbox360_linear_light_clamp01(base.b))
+    };
+    const float specular_f0[3] = {
+        xbox360_metallic_specular_tint(albedo_linear[0], material_metallic, material_specular),
+        xbox360_metallic_specular_tint(albedo_linear[1], material_metallic, material_specular),
+        xbox360_metallic_specular_tint(albedo_linear[2], material_metallic, material_specular)
     };
     /* Lighting mixes in linear light: decode the sRGB ambient, light and tint
      * colours, accumulate diffuse and specular there, then encode back to
@@ -1377,19 +1384,24 @@ static Color xbox360_shade_vertex(const Color &base, const Vector3 &normal,
             }
         }
 
-        const float diffuse = MAX(0.0f, normal.dot(to_light)) * light.energy *
-                attenuation * diffuse_scale;
+        float fresnel[3] = { specular_f0[0], specular_f0[1], specular_f0[2] };
         float specular = 0.0f;
         if (material_specular > 0.0f || material_metallic > 0.0f) {
             Vector3 halfway = to_light + to_view;
             if (halfway.length_squared() > 1.0e-8f) halfway.normalize();
+            xbox360_pbr_fresnel(normal.dot(halfway), specular_f0, fresnel);
             specular = xbox360_specular_factor(normal.dot(halfway),
                     normal.dot(to_light), normal.dot(to_view), material_roughness, 1.0f) *
                     light.energy * attenuation;
         }
+        const float diffuse_weight = xbox360_pbr_diffuse_weight(material_metallic, fresnel);
+        const float diffuse = MAX(0.0f, normal.dot(to_light)) * light.energy *
+                attenuation * diffuse_weight;
         const float light_srgb[3] = { light.color.r, light.color.g, light.color.b };
         xbox360_linear_light_add_term(linear_light, light_srgb, diffuse,
-                light.negative, specular, specular_tint);
+                light.negative, 0.0f, nullptr);
+        xbox360_linear_light_add_specular_linear(linear_light, light_srgb, specular,
+                fresnel, light.negative);
     }
 
     const float albedo_srgb[3] = { base.r, base.g, base.b };
