@@ -1925,28 +1925,21 @@ static inline void xbox360_linear_light_add_ambient(Xbox360LinearLightAccum &acc
     }
 }
 
-static inline void xbox360_linear_light_add_term(Xbox360LinearLightAccum &accum,
-        const float light_srgb[3], float intensity, bool negative,
-        float specular_intensity, const float tint_srgb[3]) {
+static inline void xbox360_linear_light_add_diffuse(Xbox360LinearLightAccum &accum,
+        const float light_srgb[3], float intensity, bool negative) {
     if (!light_srgb || !(intensity == intensity) || intensity < 0.0f) return;
     const float sign = negative ? -1.0f : 1.0f;
-    const bool has_specular = tint_srgb && specular_intensity > 0.0f &&
-            specular_intensity == specular_intensity;
     for (int i = 0; i < 3; ++i) {
         const float light = xbox360_srgb_to_linear_channel(
                 xbox360_linear_light_clamp01(light_srgb[i]));
         accum.illumination[i] += sign * light * intensity;
-        if (has_specular) {
-            const float tint = xbox360_srgb_to_linear_channel(
-                    xbox360_linear_light_clamp01(tint_srgb[i]));
-            accum.specular[i] += sign * light * specular_intensity * tint;
-        }
     }
 }
 
 /* Add a specular term whose tint is already linear light. The sRGB decoder in
- * `xbox360_linear_light_add_term` must not run on Fresnel reflectance values,
- * because they are physical linear weights, not authored sRGB colours. */
+ * `xbox360_linear_light_add_diffuse` must not run on Fresnel reflectance
+ * values, because they are physical linear weights, not authored sRGB colours.
+ * Specular has its own accumulator call for that reason. */
 static inline void xbox360_linear_light_add_specular_linear(
         Xbox360LinearLightAccum &accum, const float light_srgb[3],
         float intensity, const float linear_tint[3], bool negative) {

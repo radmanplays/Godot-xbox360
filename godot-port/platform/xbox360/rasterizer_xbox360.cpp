@@ -1398,8 +1398,8 @@ static Color xbox360_shade_vertex(const Color &base, const Vector3 &normal,
         const float diffuse = MAX(0.0f, normal.dot(to_light)) * light.energy *
                 attenuation * diffuse_weight;
         const float light_srgb[3] = { light.color.r, light.color.g, light.color.b };
-        xbox360_linear_light_add_term(linear_light, light_srgb, diffuse,
-                light.negative, 0.0f, nullptr);
+        xbox360_linear_light_add_diffuse(linear_light, light_srgb, diffuse,
+                light.negative);
         xbox360_linear_light_add_specular_linear(linear_light, light_srgb, specular,
                 fresnel, light.negative);
     }

@@ -1135,20 +1135,21 @@ int main() {
 
         /* A full white light at full diffuse scale returns the albedo. */
         xbox360_linear_light_accumulator_clear(accum);
-        xbox360_linear_light_add_term(accum, white, 1.0f, false, 0.0f, tint);
+        xbox360_linear_light_add_diffuse(accum, white, 1.0f, false);
         xbox360_linear_light_resolve(albedo, accum, out);
         assert(fabsf(out[0] - half) < 1.0e-6f);
 
         /* Half energy in linear light encodes above the display-space 0.25. */
         xbox360_linear_light_accumulator_clear(accum);
-        xbox360_linear_light_add_term(accum, white, 0.5f, false, 0.0f, tint);
+        xbox360_linear_light_add_diffuse(accum, white, 0.5f, false);
         xbox360_linear_light_resolve(albedo, accum, out);
         assert(out[0] > 0.35f);
         assert(fabsf(out[0] - 0.25f) > 0.05f);
 
         /* Specular radiance adds in linear light, so one unit saturates. */
         xbox360_linear_light_accumulator_clear(accum);
-        xbox360_linear_light_add_term(accum, white, 1.0f, false, 1.0f, tint);
+        xbox360_linear_light_add_diffuse(accum, white, 1.0f, false);
+        xbox360_linear_light_add_specular_linear(accum, white, 1.0f, tint, false);
         xbox360_linear_light_resolve(albedo, accum, out);
         assert(fabsf(out[0] - 1.0f) < 1.0e-6f);
 
@@ -1156,8 +1157,8 @@ int main() {
          * black instead of wrapping through the encoder. */
         xbox360_linear_light_accumulator_clear(accum);
         xbox360_linear_light_add_ambient(accum, white, 1.0f);
-        xbox360_linear_light_add_term(accum, white, 0.5f, false, 0.0f, tint);
-        xbox360_linear_light_add_term(accum, white, 2.0f, true, 0.0f, tint);
+        xbox360_linear_light_add_diffuse(accum, white, 0.5f, false);
+        xbox360_linear_light_add_diffuse(accum, white, 2.0f, true);
         xbox360_linear_light_resolve(albedo, accum, out);
         assert(fabsf(out[0]) < 1.0e-6f);
 
@@ -1170,12 +1171,12 @@ int main() {
         /* Non-finite inputs do not propagate: a NaN intensity is ignored and
          * a NaN albedo channel resolves to black. */
         xbox360_linear_light_accumulator_clear(accum);
-        xbox360_linear_light_add_term(accum, white, NAN, false, 0.0f, tint);
+        xbox360_linear_light_add_diffuse(accum, white, NAN, false);
         xbox360_linear_light_resolve(albedo, accum, out);
         assert(fabsf(out[0]) < 1.0e-6f);
         const float bad_albedo[3] = { NAN, half, half };
         xbox360_linear_light_accumulator_clear(accum);
-        xbox360_linear_light_add_term(accum, white, 1.0f, false, 0.0f, tint);
+        xbox360_linear_light_add_diffuse(accum, white, 1.0f, false);
         xbox360_linear_light_resolve(bad_albedo, accum, out);
         assert(out[0] == 0.0f);
         assert(out[0] == out[0]);
