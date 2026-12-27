@@ -1857,9 +1857,9 @@ static inline float xbox360_linear_light_scale_channel(float srgb_color, float m
     return xbox360_linear_to_srgb_channel(linear);
 }
 
-/* Transparent-triangle sort key. Using the farthest vertex depth is more
- * conservative than the mean depth for back-to-front ordering, but it is still
- * not exact for intersecting or cyclic geometry. */
+/* Transparent-triangle sort key. The farthest vertex depth gives the first
+ * order pass in xbox360_order_transparent_triangles(); the screen-space depth
+ * planes then correct pairs that overlap. */
 static inline float xbox360_transparent_triangle_depth_key(float d0, float d1, float d2) {
     float key = d0;
     if (d1 != d1 || d2 != d2 || d0 != d0) return 0.0f;
@@ -1867,27 +1867,6 @@ static inline float xbox360_transparent_triangle_depth_key(float d0, float d1, f
     if (d2 > key) key = d2;
     if (key != key) return 0.0f;
     return key;
-}
-
-/* Back-to-front transparent ordering. Stable for equal depths and independent
- * of input order when depths differ. */
-static inline int xbox360_sort_transparent_back_to_front(float *depths, int *indices, int count) {
-    if (!depths || !indices || count <= 0) return 0;
-    for (int i = 0; i < count; ++i) indices[i] = i;
-    for (int i = 1; i < count; ++i) {
-        const int index = indices[i];
-        const float depth = depths[index];
-        int j = i - 1;
-        while (j >= 0) {
-            const int other = indices[j];
-            const float other_depth = depths[other];
-            if (!(other_depth < depth)) break;
-            indices[j + 1] = other;
-            --j;
-        }
-        indices[j + 1] = index;
-    }
-    return count;
 }
 
 
@@ -1993,6 +1972,139 @@ static inline bool xbox360_transparent_triangles_overlap(float min_a, float max_
     if (min_a > max_a) { const float swap = min_a; min_a = max_a; max_a = swap; }
     if (min_b > max_b) { const float swap = min_b; min_b = max_b; max_b = swap; }
     return !(max_a < min_b || max_b < min_a);
+}
+
+/* Screen-space triangle for transparent ordering. After the perspective
+ * divide, depth is affine over the triangle in screen space, so each triangle
+ * has a depth plane d = a*x + b*y + c. Ordering with these planes is more
+ * exact than the farthest-vertex key: two triangles that share screen area are
+ * compared where they overlap, not by their extreme depths. */
+struct Xbox360TransparentOrderTriangle {
+    float x[3];
+    float y[3];
+    float depth[3];
+};
+
+/* Solve the screen-space depth plane through the three vertices. Returns false
+ * for a degenerate screen triangle, for example one collapsed to a line. */
+static inline bool xbox360_transparent_depth_plane(
+        const Xbox360TransparentOrderTriangle &triangle, float *a, float *b, float *c) {
+    const double x0 = triangle.x[0], y0 = triangle.y[0];
+    const double x1 = triangle.x[1], y1 = triangle.y[1];
+    const double x2 = triangle.x[2], y2 = triangle.y[2];
+    const double det = x0 * (y1 - y2) - y0 * (x1 - x2) + (x1 * y2 - x2 * y1);
+    if (!(det > 1.0e-9 || det < -1.0e-9)) return false;
+    const double d0 = triangle.depth[0], d1 = triangle.depth[1], d2 = triangle.depth[2];
+    if (a) *a = (float)((d0 * (y1 - y2) - y0 * (d1 - d2) + (d1 * y2 - d2 * y1)) / det);
+    if (b) *b = (float)((x0 * (d1 - d2) - d0 * (x1 - x2) + (x1 * d2 - x2 * d1)) / det);
+    if (c) *c = (float)((x0 * (y1 * d2 - y2 * d1) - y0 * (x1 * d2 - x2 * d1) +
+            d0 * (x1 * y2 - x2 * y1)) / det);
+    return true;
+}
+
+static inline float xbox360_transparent_plane_depth(float a, float b, float c,
+        float x, float y) {
+    return a * x + b * y + c;
+}
+
+/* Compare two triangles where they share screen area. Returns 1 when the first
+ * triangle is behind the second over the whole shared area, -1 when it is in
+ * front, and 0 when the pair is ambiguous: the screen boxes miss each other or
+ * the depth planes cross inside the shared box. */
+static inline int xbox360_transparent_triangle_depth_relation(
+        const Xbox360TransparentOrderTriangle &first,
+        const Xbox360TransparentOrderTriangle &second) {
+    float a0 = 0.0f, b0 = 0.0f, c0 = 0.0f;
+    float a1 = 0.0f, b1 = 0.0f, c1 = 0.0f;
+    if (!xbox360_transparent_depth_plane(first, &a0, &b0, &c0)) return 0;
+    if (!xbox360_transparent_depth_plane(second, &a1, &b1, &c1)) return 0;
+    float left = first.x[0], right = first.x[0];
+    float top = first.y[0], bottom = first.y[0];
+    for (int i = 1; i < 3; ++i) {
+        if (first.x[i] < left) left = first.x[i];
+        if (first.x[i] > right) right = first.x[i];
+        if (first.y[i] < top) top = first.y[i];
+        if (first.y[i] > bottom) bottom = first.y[i];
+    }
+    float second_left = second.x[0], second_right = second.x[0];
+    float second_top = second.y[0], second_bottom = second.y[0];
+    for (int i = 1; i < 3; ++i) {
+        if (second.x[i] < second_left) second_left = second.x[i];
+        if (second.x[i] > second_right) second_right = second.x[i];
+        if (second.y[i] < second_top) second_top = second.y[i];
+        if (second.y[i] > second_bottom) second_bottom = second.y[i];
+    }
+    if (second_left > left) left = second_left;
+    if (second_right < right) right = second_right;
+    if (second_top > top) top = second_top;
+    if (second_bottom < bottom) bottom = second_bottom;
+    if (!(right > left) || !(bottom > top)) return 0;
+    float minimum = 0.0f;
+    float maximum = 0.0f;
+    for (int corner = 0; corner < 4; ++corner) {
+        const float sx = (corner & 1) ? right : left;
+        const float sy = (corner & 2) ? bottom : top;
+        const float difference = xbox360_transparent_plane_depth(a0, b0, c0, sx, sy) -
+                xbox360_transparent_plane_depth(a1, b1, c1, sx, sy);
+        if (corner == 0) { minimum = difference; maximum = difference; }
+        if (difference < minimum) minimum = difference;
+        if (difference > maximum) maximum = difference;
+    }
+    /* Larger depth is farther from the camera. */
+    if (minimum > 0.0f) return 1;
+    if (maximum < 0.0f) return -1;
+    return 0;
+}
+
+/* Back-to-front transparent ordering with a Newell-style pass. The order starts
+ * from the farthest-vertex key, then adjacent pairs swap when their depth
+ * planes prove that the later triangle is behind the earlier one over their
+ * shared screen area. Returns true when no adjacent pair is provably wrong.
+ * Returns false when the pairwise relations form a cycle; the order is then the
+ * best available pass result, and the caller reports the conflict once. This
+ * fixes ordering for triangles that overlap in depth but do not intersect. It
+ * does not split geometry, so intersecting or cyclic triangles stay
+ * approximate. */
+static inline bool xbox360_order_transparent_triangles(
+        const Xbox360TransparentOrderTriangle *triangles, int count, int *order) {
+    if (!order) return false;
+    if (count <= 0) return true;
+    if (!triangles) return false;
+    for (int i = 0; i < count; ++i) {
+        const float key = xbox360_transparent_triangle_depth_key(
+                triangles[i].depth[0], triangles[i].depth[1], triangles[i].depth[2]);
+        int j = i - 1;
+        while (j >= 0) {
+            const int other = order[j];
+            const float other_key = xbox360_transparent_triangle_depth_key(
+                    triangles[other].depth[0], triangles[other].depth[1],
+                    triangles[other].depth[2]);
+            if (!(other_key < key)) break;
+            order[j + 1] = other;
+            --j;
+        }
+        order[j + 1] = i;
+    }
+    const int max_passes = count > 2 ? count : 2;
+    for (int pass = 0; pass < max_passes; ++pass) {
+        bool swapped = false;
+        for (int i = 0; i + 1 < count; ++i) {
+            const int near_index = order[i];
+            const int far_index = order[i + 1];
+            if (xbox360_transparent_triangle_depth_relation(
+                    triangles[far_index], triangles[near_index]) == 1) {
+                order[i] = far_index;
+                order[i + 1] = near_index;
+                swapped = true;
+            }
+        }
+        if (!swapped) break;
+    }
+    for (int i = 0; i + 1 < count; ++i) {
+        if (xbox360_transparent_triangle_depth_relation(
+                triangles[order[i + 1]], triangles[order[i]]) == 1) return false;
+    }
+    return true;
 }
 
 /* Compute a grouping key for 2D canvas draw batching. Items with the same key
