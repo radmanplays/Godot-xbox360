@@ -4,6 +4,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 python3 tests/test_scaffold.py
 python3 tests/test_port.py
+python3 tests/test_patch_transaction.py
 python3 tests/test_export_workflow.py
 python3 tests/test_xbox360_title_metadata.py
 python3 tests/test_build_manifest.py
