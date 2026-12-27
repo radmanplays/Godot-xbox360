@@ -3,6 +3,7 @@
 #include <assert.h>
 #include <float.h>
 #include <stdint.h>
+#include <stdio.h>
 
 /* Reference images for the supported CPU 3D feature matrix: perspective
  * textured sampling, alpha-scissor cutouts and translucent composites. The
@@ -101,5 +102,78 @@ int main() {
     assert(pixel_at(pixels, 8, 8) == 0xFF7F0080u);
     assert(depth[(size_t)8 * WIDTH + 8] == 5.0f);
     assert(fnv1a(pixels, WIDTH * HEIGHT) == 0x0D6F0942u);
+
+    /* D: multi-feature scene. A far opaque textured quad is drawn first, then
+     * a nearer triangle with mirrored-repeat sampling, bilinear filtering and
+     * an active alpha scissor. The nearer triangle must win the depth test and
+     * opaque fragments must write the nearer depth over the far quad. */
+    fill_background(pixels);
+    renderer.clear_depth();
+    a = Xbox360Software3DVertex(-1.0f, -1.0f, 6.0f, 0xFFFFFFFFu, 0.0f, 0.0f);
+    b = Xbox360Software3DVertex(33.0f, -1.0f, 6.0f, 0xFFFFFFFFu, 1.0f, 0.0f);
+    c = Xbox360Software3DVertex(-1.0f, 25.0f, 6.0f, 0xFFFFFFFFu, 0.0f, 1.0f);
+    assert(renderer.draw_triangle(a, b, c, true, texture, 4, 4));
+    a = Xbox360Software3DVertex(-1.0f, -1.0f, 2.0f, 0xFFFFFFFFu, -0.25f, -0.25f);
+    b = Xbox360Software3DVertex(33.0f, -1.0f, 2.0f, 0xFFFFFFFFu, 2.25f, -0.25f);
+    c = Xbox360Software3DVertex(-1.0f, 25.0f, 2.0f, 0xFFFFFFFFu, -0.25f, 2.25f);
+    assert(renderer.draw_triangle(a, b, c, true, texture, 4, 4,
+            true, true, true, 0.5f));
+    assert(depth[(size_t)8 * WIDTH + 8] == 2.0f);
+    assert(pixel_at(pixels, 8, 8) != BACKGROUND);
+    uint32_t scene_digest = fnv1a(pixels, WIDTH * HEIGHT);
+#ifdef PRINT_SCENE_DIGEST
+    printf("3d digest: 0x%08Xu\n", scene_digest);
+#endif
+    assert(scene_digest == 0xDCBFA79Eu);
+
+    /* E: translucent ordering in the rendered frame. A far flat red triangle
+     * and a nearer slanted blue triangle overlap in depth but do not
+     * intersect. The farthest-vertex key puts the blue triangle first (its
+     * farthest vertex is 8 against a flat 20), which would blend red over blue.
+     * The screen-space depth planes put the red triangle first instead. */
+    const Xbox360Software3DVertex far_vertices[3] = {
+        Xbox360Software3DVertex(-1.0f, -1.0f, 20.0f, 0x80FF0000u),
+        Xbox360Software3DVertex((float)WIDTH + 1.0f, -1.0f, 20.0f, 0x80FF0000u),
+        Xbox360Software3DVertex(-1.0f, (float)HEIGHT + 1.0f, 20.0f, 0x80FF0000u)
+    };
+    const Xbox360Software3DVertex near_vertices[3] = {
+        Xbox360Software3DVertex(-1.0f, -1.0f, 2.0f, 0x800000FFu),
+        Xbox360Software3DVertex((float)WIDTH + 1.0f, -1.0f, 3.0f, 0x800000FFu),
+        Xbox360Software3DVertex(-1.0f, (float)HEIGHT + 1.0f, 8.0f, 0x800000FFu)
+    };
+    Xbox360TransparentOrderTriangle order_triangles[2];
+    for (int vertex = 0; vertex < 3; ++vertex) {
+        order_triangles[0].x[vertex] = near_vertices[vertex].x;
+        order_triangles[0].y[vertex] = near_vertices[vertex].y;
+        order_triangles[0].depth[vertex] = near_vertices[vertex].depth;
+        order_triangles[1].x[vertex] = far_vertices[vertex].x;
+        order_triangles[1].y[vertex] = far_vertices[vertex].y;
+        order_triangles[1].depth[vertex] = far_vertices[vertex].depth;
+    }
+    int order[2] = { 0, 1 };
+    assert(xbox360_order_transparent_triangles(order_triangles, 2, order));
+    assert(order[0] == 1 && order[1] == 0);
+    fill_background(pixels);
+    renderer.clear_depth();
+    for (int index = 0; index < 2; ++index) {
+        const Xbox360Software3DVertex *triangle = order[index] == 0 ? near_vertices : far_vertices;
+        assert(renderer.draw_triangle(triangle[0], triangle[1], triangle[2], false));
+    }
+    const uint32_t ordered_pixel = pixel_at(pixels, 8, 8);
+    const uint32_t ordered_digest = fnv1a(pixels, WIDTH * HEIGHT);
+#ifdef PRINT_SCENE_DIGEST
+    printf("ordered pixels: 0x%08Xu digest: 0x%08Xu\n", ordered_pixel, ordered_digest);
+#endif
+    /* The farthest-vertex order blends the other way: more red, less blue. */
+    fill_background(pixels);
+    renderer.clear_depth();
+    assert(renderer.draw_triangle(near_vertices[0], near_vertices[1], near_vertices[2], false));
+    assert(renderer.draw_triangle(far_vertices[0], far_vertices[1], far_vertices[2], false));
+    const uint32_t reversed_pixel = pixel_at(pixels, 8, 8);
+    assert(ordered_pixel != reversed_pixel);
+    assert((ordered_pixel & 255u) > (reversed_pixel & 255u));
+    assert(((ordered_pixel >> 16) & 255u) < ((reversed_pixel >> 16) & 255u));
+    assert(ordered_pixel == 0xFF480C90u);
+    assert(ordered_digest == 0x94361E79u);
     return 0;
 }

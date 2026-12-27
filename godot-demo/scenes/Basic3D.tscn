@@ -1,6 +1,7 @@
-[gd_scene load_steps=7 format=2]
+[gd_scene load_steps=8 format=2]
 
 [ext_resource path="res://scripts/Basic3D.gd" type="Script" id=1]
+[ext_resource path="res://scenes/SceneSwitch.tscn" type="PackedScene" id=7]
 
 [sub_resource type="Environment" id=2]
 background_mode = 1
@@ -53,3 +54,11 @@ material/0 = SubResource( 3 )
 transform = Transform( 1, 0, 0, 0, 1, 0, 0, 0, 1, -0.92, 0, 0 )
 mesh = SubResource( 6 )
 material/0 = SubResource( 4 )
+
+[node name="Hud" type="CanvasLayer" parent="."]
+
+[node name="Fps" type="Label" parent="Hud"]
+rect_position = Vector2( 24, 12 )
+text = "FPS: --"
+
+[node name="SceneSwitch" parent="." instance=ExtResource( 7 )]

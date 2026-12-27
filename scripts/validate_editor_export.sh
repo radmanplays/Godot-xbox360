@@ -13,6 +13,38 @@ if ! command -v xvfb-run >/dev/null 2>&1; then
   echo "xvfb-run is required to run the X11 editor in CI." >&2
   exit 2
 fi
+if ! command -v timeout >/dev/null 2>&1; then
+  echo "timeout (coreutils) is required to bound each editor run." >&2
+  exit 2
+fi
+
+# Godot 3.5 shows a native, blocking alert window when the video or XInput
+# driver fails to start. With no user to close it the editor never exits, so a
+# hung CI job was the only symptom. --no-window makes Godot print the alert
+# text instead of waiting for a click, and a timeout bounds every run anyway.
+EDITOR_TIMEOUT="${GODOT_EDITOR_TIMEOUT:-600}"
+if [[ ! "$EDITOR_TIMEOUT" =~ ^[1-9][0-9]*$ ]]; then
+  echo "GODOT_EDITOR_TIMEOUT must be a positive number of seconds." >&2
+  exit 2
+fi
+
+run_editor() {
+  local label="$1"
+  shift
+  local status=0
+  echo "==> ${label} (limit ${EDITOR_TIMEOUT}s)"
+  timeout -k 10 "$EDITOR_TIMEOUT" xvfb-run -a "$GODOT_EDITOR" --path "$PROJECT_DIR" \
+    --audio-driver Dummy --no-window --verbose "$@" || status=$?
+  if [[ "$status" -eq 124 || "$status" -eq 137 ]]; then
+    echo "error: '${label}' did not finish within ${EDITOR_TIMEOUT}s. A blocking driver alert or a stuck export is the usual cause." >&2
+    exit 124
+  fi
+  if [[ "$status" -ne 0 ]]; then
+    echo "error: '${label}' exited with status ${status}." >&2
+    exit "$status"
+  fi
+  echo "<== ${label} finished"
+}
 
 WORK_DIR="${GODOT_EXPORT_SMOKE_DIR:-$(mktemp -d)}"
 KEEP_WORK_DIR="${KEEP_GODOT_EXPORT_SMOKE_DIR:-0}"
@@ -30,6 +62,15 @@ OUTPUT_DIR="$PROJECT_DIR/build"
 DATA_HOME="$WORK_DIR/data"
 TEMPLATE_DIR="$DATA_HOME/godot/templates/3.5.3.stable"
 mkdir -p "$OUTPUT_DIR" "$PROJECT_DIR/scripts" "$PROJECT_DIR/include" "$PROJECT_DIR/exclude" "$TEMPLATE_DIR" "$WORK_DIR/templates"
+
+# Keep editor settings out of the runner's home directory and make the
+# versioned template directory above the one the editor searches, so the
+# "Smoke Default Templates" preset resolves its bundled templates.
+export XDG_DATA_HOME="$DATA_HOME"
+export XDG_CONFIG_HOME="$WORK_DIR/config"
+export XDG_CACHE_HOME="$WORK_DIR/cache"
+export DRI_PRIME=0
+mkdir -p "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME"
 
 # Valid synthetic XEX2 templates with security headers, title database and digests.
 python3 "$ROOT_DIR/scripts/xex_metadata.py" build "$WORK_DIR/templates/xbox360_debug.xex" \
@@ -153,11 +194,11 @@ xbox360/title_version="0.9.8.7"
 EOF
 
 # Godot editor headless import (resources become importable before export).
-xvfb-run -a "$GODOT_EDITOR" --path "$PROJECT_DIR" --editor --quit
+run_editor "editor import" --editor --quit
 test -f "$PROJECT_DIR/.import" || find "$PROJECT_DIR" -name '*.import' | grep -q . || true
 
 # --- Release export: custom template, text scripts, per-preset metadata ----
-xvfb-run -a "$GODOT_EDITOR" --path "$PROJECT_DIR" --export-release "Smoke Release" "$OUTPUT_DIR/SmokeRelease.xex"
+run_editor "export release preset" --export-release "Smoke Release" "$OUTPUT_DIR/SmokeRelease.xex"
 test -s "$OUTPUT_DIR/SmokeRelease.xex"
 test -s "$OUTPUT_DIR/SmokeRelease.pck"
 python3 "$ROOT_DIR/scripts/xex_metadata.py" inspect "$OUTPUT_DIR/SmokeRelease.xex" > "$WORK_DIR/release_meta.json"
@@ -179,7 +220,7 @@ if ! grep -aq "XBOX360-SCRIPT-SMOKE-MARKER" "$OUTPUT_DIR/SmokeRelease.pck"; then
 fi
 
 # --- Debug export: compiled scripts, different preset ID/name/version -------
-xvfb-run -a "$GODOT_EDITOR" --path "$PROJECT_DIR" --export-debug "Smoke Debug" "$OUTPUT_DIR/SmokeDebug.xex"
+run_editor "export debug preset" --export-debug "Smoke Debug" "$OUTPUT_DIR/SmokeDebug.xex"
 test -s "$OUTPUT_DIR/SmokeDebug.xex"
 test -s "$OUTPUT_DIR/SmokeDebug.pck"
 python3 "$ROOT_DIR/scripts/xex_metadata.py" inspect "$OUTPUT_DIR/SmokeDebug.xex" > "$WORK_DIR/debug_meta.json"
@@ -196,7 +237,7 @@ python3 "$ROOT_DIR/scripts/inspect_pck.py" "$OUTPUT_DIR/SmokeDebug.pck" \
 test "$(stat -c %s "$OUTPUT_DIR/SmokeDebug.pck")" -gt 0
 
 # --- Default template lookup from the no-.tpz editor bundle layout ----------
-xvfb-run -a "$GODOT_EDITOR" --path "$PROJECT_DIR" --export-release "Smoke Default Templates" "$OUTPUT_DIR/SmokeDefault.xex"
+run_editor "export with default templates" --export-release "Smoke Default Templates" "$OUTPUT_DIR/SmokeDefault.xex"
 test -s "$OUTPUT_DIR/SmokeDefault.xex"
 python3 "$ROOT_DIR/scripts/xex_metadata.py" inspect "$OUTPUT_DIR/SmokeDefault.xex" > "$WORK_DIR/default_meta.json"
 python3 - "$WORK_DIR/default_meta.json" <<'PY'
@@ -212,7 +253,7 @@ test -s "$OUTPUT_DIR/SmokeDefault.pck"
 grep -q 'name="Smoke Release"' "$PROJECT_DIR/export_presets.cfg"
 grep -q 'xbox360/title_id="13572468"' "$PROJECT_DIR/export_presets.cfg"
 cp "$OUTPUT_DIR/SmokeRelease.xex" "$WORK_DIR/release_first.xex"
-xvfb-run -a "$GODOT_EDITOR" --path "$PROJECT_DIR" --export-release "Smoke Release" "$OUTPUT_DIR/SmokeReleaseAgain.xex"
+run_editor "export release preset again" --export-release "Smoke Release" "$OUTPUT_DIR/SmokeReleaseAgain.xex"
 cmp "$WORK_DIR/release_first.xex" "$OUTPUT_DIR/SmokeReleaseAgain.xex"
 
 echo "Xbox 360 editor export smoke test passed (XEX metadata, include/exclude, PCK, presets, bundle templates)."

@@ -34,6 +34,12 @@ class Xbox360Software3D {
     float *depth_buffer;
     int width;
     int height;
+    /* Optional multisample storage. When both planes and a count above one
+     * are set, triangles rasterize into per-sample colour and depth planes
+     * and resolve_samples() averages them back into the base surfaces. */
+    uint32_t *sample_color;
+    float *sample_depth;
+    int sample_count;
 
     static bool finite(float value) {
         return value == value && value <= 3.402823466e+38F && value >= -3.402823466e+38F;
@@ -158,13 +164,17 @@ class Xbox360Software3D {
     }
 
 public:
-    Xbox360Software3D() : pixels(0), depth_buffer(0), width(0), height(0) {}
+    Xbox360Software3D() : pixels(0), depth_buffer(0), width(0), height(0),
+            sample_color(0), sample_depth(0), sample_count(1) {}
 
     void configure(uint32_t *p_pixels, float *p_depth, int p_width, int p_height) {
         pixels = p_pixels;
         depth_buffer = p_depth;
         width = p_width > 0 ? p_width : 0;
         height = p_height > 0 ? p_height : 0;
+        sample_color = 0;
+        sample_depth = 0;
+        sample_count = 1;
         if (!pixels || !depth_buffer || width <= 0 || height <= 0 ||
                 (size_t)width > (SIZE_MAX / sizeof(uint32_t)) / (size_t)height) {
             pixels = 0;
@@ -177,10 +187,79 @@ public:
     int get_width() const { return width; }
     int get_height() const { return height; }
 
+    /* Attach caller-owned sample planes. The planes must hold
+     * width * height * p_samples entries. A count outside {2, 4} or a
+     * missing plane disables multisampling. */
+    void set_sample_buffers(uint32_t *p_color, float *p_depth, int p_samples) {
+        if (!p_color || !p_depth || (p_samples != 2 && p_samples != 4) ||
+                !pixels || !depth_buffer) {
+            sample_color = 0;
+            sample_depth = 0;
+            sample_count = 1;
+            return;
+        }
+        sample_color = p_color;
+        sample_depth = p_depth;
+        sample_count = p_samples;
+    }
+
+    bool multisampling() const { return sample_color && sample_depth && sample_count > 1; }
+
+    int get_sample_count() const { return multisampling() ? sample_count : 1; }
+
     void clear_depth(float value = 3.402823466e+38F) {
         if (!depth_buffer || width <= 0 || height <= 0) return;
         const size_t count = (size_t)width * (size_t)height;
         for (size_t i = 0; i < count; ++i) depth_buffer[i] = value;
+        if (multisampling()) {
+            const size_t sample_total = count * (size_t)sample_count;
+            for (size_t i = 0; i < sample_total; ++i) sample_depth[i] = value;
+        }
+    }
+
+    /* Copy the base surfaces into every sample plane. The scene adapter calls
+     * this at the start of a 3D pass so earlier clears and 2D pixels survive
+     * and a resolve does not reuse stale samples. */
+    void sync_samples() {
+        if (!multisampling() || !pixels || !depth_buffer) return;
+        const size_t count = (size_t)width * (size_t)height;
+        for (size_t i = 0; i < count; ++i) {
+            for (int sample = 0; sample < sample_count; ++sample) {
+                const size_t index = i * (size_t)sample_count + (size_t)sample;
+                sample_color[index] = pixels[i];
+                sample_depth[index] = depth_buffer[i];
+            }
+        }
+    }
+
+    /* Fill both the base and sample surfaces, used by an explicit clear. */
+    void clear_samples(uint32_t color) {
+        if (!multisampling() || !pixels || !depth_buffer) return;
+        const size_t count = (size_t)width * (size_t)height;
+        const size_t sample_total = count * (size_t)sample_count;
+        for (size_t i = 0; i < count; ++i) pixels[i] = color;
+        for (size_t i = 0; i < sample_total; ++i) {
+            sample_color[i] = color;
+            sample_depth[i] = 3.402823466e+38F;
+        }
+    }
+
+    /* Average the colour samples and keep the nearest sample depth. Resolving
+     * twice without new draws gives the same result. */
+    bool resolve_samples() {
+        if (!multisampling() || !pixels || !depth_buffer) return false;
+        const size_t count = (size_t)width * (size_t)height;
+        for (size_t i = 0; i < count; ++i) {
+            const size_t base = i * (size_t)sample_count;
+            pixels[i] = xbox360_resolve_msaa_samples(sample_color + base, sample_count);
+            float depth = sample_depth[base];
+            for (int sample = 1; sample < sample_count; ++sample) {
+                const float candidate = sample_depth[base + (size_t)sample];
+                if (candidate < depth) depth = candidate;
+            }
+            depth_buffer[i] = depth;
+        }
+        return true;
     }
 
     bool draw_triangle(const Xbox360Software3DVertex &input_a,
@@ -254,23 +333,35 @@ public:
         const float inverse_depth_a = 1.0f / a.depth;
         const float inverse_depth_b = 1.0f / b.depth;
         const float inverse_depth_c = 1.0f / c.depth;
-        double row_edge0 = edge(b, c, (double)left + 0.5, (double)top + 0.5);
-        double row_edge1 = edge(c, a, (double)left + 0.5, (double)top + 0.5);
-        double row_edge2 = edge(a, b, (double)left + 0.5, (double)top + 0.5);
         const double weight_step_x_a = edge0_step_x * inverse_area;
         const double weight_step_x_b = edge1_step_x * inverse_area;
         const double weight_step_x_c = edge2_step_x * inverse_area;
         const double weight_step_y_a = edge0_step_y * inverse_area;
         const double weight_step_y_b = edge1_step_y * inverse_area;
         const double weight_step_y_c = edge2_step_y * inverse_area;
-        double row_weight_a = row_edge0 * inverse_area;
-        double row_weight_b = row_edge1 * inverse_area;
-        double row_weight_c = row_edge2 * inverse_area;
+        const int sample_total = multisampling() ? sample_count : 1;
+        const size_t sample_stride = (size_t)sample_total;
         bool wrote_pixel = false;
 
         /* Edge functions are evaluated once per row and then stepped by
          * addition for each pixel. The former path recomputed three full
-         * edge equations and three divisions per covered sample. */
+         * edge equations and three divisions per covered sample. With
+         * multisampling, each sample repeats the scanline at its own
+         * sub-pixel position and writes its own colour and depth plane. */
+        for (int sample = 0; sample < sample_total; ++sample) {
+        float offset_x = 0.5f;
+        float offset_y = 0.5f;
+        if (sample_total > 1)
+            xbox360_msaa_sample_offset(sample, sample_total, &offset_x, &offset_y);
+        uint32_t *target_pixels = sample_total > 1 ? sample_color : pixels;
+        float *target_depth = sample_total > 1 ? sample_depth : depth_buffer;
+        const size_t sample_index = sample_total > 1 ? (size_t)sample : 0;
+        double row_edge0 = edge(b, c, (double)left + (double)offset_x, (double)top + (double)offset_y);
+        double row_edge1 = edge(c, a, (double)left + (double)offset_x, (double)top + (double)offset_y);
+        double row_edge2 = edge(a, b, (double)left + (double)offset_x, (double)top + (double)offset_y);
+        double row_weight_a = row_edge0 * inverse_area;
+        double row_weight_b = row_edge1 * inverse_area;
+        double row_weight_c = row_edge2 * inverse_area;
         for (int y = top; y <= bottom; ++y) {
             double e0 = row_edge0;
             double e1 = row_edge1;
@@ -300,8 +391,9 @@ public:
                         depth = wa * a.depth + wb * b.depth + wc * c.depth;
                     }
                     if (depth > 0.0f && depth == depth) {
-                        const size_t offset = (size_t)y * (size_t)width + (size_t)x;
-                        if (depth < depth_buffer[offset]) {
+                        const size_t offset = ((size_t)y * (size_t)width + (size_t)x) *
+                                sample_stride + sample_index;
+                        if (depth < target_depth[offset]) {
                             uint32_t color = interpolate_color(a, b, c, wa, wb, wc,
                                     perspective_correct, inverse_depth_a, inverse_depth_b,
                                     inverse_depth_c, reciprocal_interpolated_inverse_depth);
@@ -338,12 +430,12 @@ public:
                              * depth; the scene adapter sorts them back-to-front. */
                             if (!scissor_rejected) {
                                 if (scissor_active) {
-                                    pixels[offset] = (color & 0x00FFFFFFu) | 0xFF000000u;
-                                    depth_buffer[offset] = depth;
+                                    target_pixels[offset] = (color & 0x00FFFFFFu) | 0xFF000000u;
+                                    target_depth[offset] = depth;
                                     wrote_pixel = true;
                                 } else if (alpha != 0u) {
-                                    pixels[offset] = blend(color, pixels[offset]);
-                                    if (alpha == 255u) depth_buffer[offset] = depth;
+                                    target_pixels[offset] = blend(color, target_pixels[offset]);
+                                    if (alpha == 255u) target_depth[offset] = depth;
                                     wrote_pixel = true;
                                 }
                             }
@@ -363,6 +455,7 @@ public:
             row_weight_a += weight_step_y_a;
             row_weight_b += weight_step_y_b;
             row_weight_c += weight_step_y_c;
+        }
         }
 
         return wrote_pixel;

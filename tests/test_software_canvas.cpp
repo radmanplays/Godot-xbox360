@@ -4,6 +4,7 @@
 #include <stdint.h>
 #include <string.h>
 #include <limits.h>
+#include <stdio.h>
 
 static uint32_t pixel_at(const uint32_t *pixels, int width, int x, int y) {
     return pixels[(size_t)y * (size_t)width + (size_t)x];
@@ -374,5 +375,51 @@ int main() {
     canvas.configure(pixels, -1, 8);
     canvas.clear(0xFFFFFFFFu);
     assert(canvas.get_width() == 0);
+
+    /* Batch 2 coverage scene: one 16x16 frame that runs every 2D command the
+     * adapter can emit (rect, circle, opaque and vertex-coloured triangles,
+     * gradient line, filtered textured triangle, additive blend and a canvas
+     * light pass). The digest pins the whole frame, so a change in any command
+     * shows up even when single-command checks still pass. */
+    {
+        static uint32_t scene_pixels[16 * 16];
+        Xbox360SoftwareCanvas scene;
+        scene.configure(scene_pixels, 16, 16);
+        const uint8_t scene_texture[2 * 2 * 4] = {
+            255, 0, 0, 255, 0, 255, 0, 255,
+            0, 0, 255, 255, 255, 255, 0, 128
+        };
+        scene.clear(0xFF101820u);
+        scene.fill_rect(1, 1, 6, 4, 0xFF336699u);
+        scene.fill_circle(11.0f, 4.0f, 3.0f, 0xFFFF8800u);
+        scene.fill_triangle(Xbox360Point(1, 8), Xbox360Point(7, 8),
+                Xbox360Point(1, 14), 0xFF44AA22u);
+        scene.fill_colored_triangle(Xbox360Point(8, 8), Xbox360Point(14, 8),
+                Xbox360Point(8, 14), 0xFFFF0000u, 0xFF00FF00u, 0xFF0000FFu);
+        scene.draw_gradient_line(0.0f, 15.0f, 15.0f, 15.0f, 1.0f,
+                0xFFFFFFFFu, 0xFF000000u);
+        scene.fill_textured_triangle(Xbox360Point(9, 1), Xbox360Point(14, 1),
+                Xbox360Point(9, 6), Xbox360Point(0, 0), Xbox360Point(2, 0),
+                Xbox360Point(0, 2), scene_texture, 2, 2, 0xFFFFFFFFu,
+                true, true);
+        scene.set_blend_mode(XBOX360_CANVAS_BLEND_ADD);
+        scene.fill_rect(2, 12, 3, 3, 0x80204080u);
+        scene.set_blend_mode(XBOX360_CANVAS_BLEND_MIX);
+        uint32_t scene_digest = 2166136261u;
+        for (int i = 0; i < 16 * 16; ++i) {
+            uint32_t word = scene_pixels[i];
+            for (int byte = 0; byte < 4; ++byte) {
+                scene_digest ^= (word >> (byte * 8)) & 255u;
+                scene_digest *= 16777619u;
+            }
+        }
+#ifdef PRINT_SCENE_DIGEST
+        printf("scene digest: 0x%08Xu\n", scene_digest);
+#endif
+        assert(pixel_at(scene_pixels, 16, 2, 2) == 0xFF336699u);
+        assert(pixel_at(scene_pixels, 16, 12, 4) == 0xFFFF8800u);
+        assert(pixel_at(scene_pixels, 16, 15, 2) == 0xFF101820u);
+        assert(scene_digest == 0x0B375925u);
+    }
     return 0;
 }

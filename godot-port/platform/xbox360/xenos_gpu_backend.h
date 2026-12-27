@@ -61,6 +61,8 @@ public:
     void set_clear_color(uint32_t p_argb);
     uint32_t get_clear_color() const { return clear_color; }
     void mark_unsupported();
+    /* A CanvasItem draw cannot be recorded by the early mesh-only backend. */
+    void reject_canvas_item();
     bool begin_scene(uint32_t p_background_argb, bool p_supported);
     void submit_triangle(const Xbox360Software3DVertex &a,
             const Xbox360Software3DVertex &b, const Xbox360Software3DVertex &c,

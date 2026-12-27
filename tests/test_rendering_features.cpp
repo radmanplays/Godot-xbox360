@@ -209,6 +209,12 @@ int main() {
     assert(fabsf(xbox360_auto_exposure_adapt(0.2f, 0.1f, true, 0.0f, 8.0f, 0.5f, 0.0f) - 0.1f) < 1.0e-6f);
     assert(fabsf(xbox360_auto_exposure_multiplier(2.0f, 0.5f, 0.4f) - 1.6f) < 1.0e-6f);
     assert(xbox360_auto_exposure_multiplier(1.0f, 0.0f, 0.4f) == 40000.0f);
+    /* Auto exposure uses the real frame step, with a 60 Hz fallback. */
+    assert(fabsf(xbox360_auto_exposure_delta(0.5f / 60.0f) - 0.5f / 60.0f) < 1.0e-7f);
+    assert(fabsf(xbox360_auto_exposure_delta(0.0f) - 1.0f / 60.0f) < 1.0e-7f);
+    assert(fabsf(xbox360_auto_exposure_delta(-1.0f) - 1.0f / 60.0f) < 1.0e-7f);
+    assert(fabsf(xbox360_auto_exposure_delta(sqrtf(-1.0f)) - 1.0f / 60.0f) < 1.0e-7f);
+    assert(xbox360_auto_exposure_delta(10.0f) == 0.25f);
 
     /* Sky panorama unprojection and equirectangular UV mapping mirror the
      * pinned GLES3 copy shader, including the final Z flip and orientation. */
@@ -352,14 +358,6 @@ int main() {
     assert(fabsf(adjusted[0] - adjusted[1]) < 1.0e-5f && fabsf(adjusted[1] - adjusted[2]) < 1.0e-5f);
     xbox360_adjust_color(colorful, 0.5f, 1.0f, 1.0f, adjusted);
     assert(fabsf(adjusted[0] - colorful[0]) < 1.0e-6f);
-
-    /* Stable back-to-front transparent ordering. */
-    float depths[5] = {2.0f, 10.0f, 2.0f, 5.0f, 1.0f};
-    int order[5];
-    assert(xbox360_sort_transparent_back_to_front(depths, order, 5) == 5);
-    const int expected_order[5] = {1, 3, 0, 2, 4};
-    for (int i = 0; i < 5; ++i) assert(order[i] == expected_order[i]);
-    assert(xbox360_sort_transparent_back_to_front(nullptr, order, 5) == 0);
 
     /* 3D alpha scissor parameter: cut out an alpha=0.25 fragment at 0.5,
      * keep it at 0.25. */
@@ -556,6 +554,33 @@ int main() {
         assert(xbox360_ssao_occlusion(5.0f, 10.0f, 2.0f, 0.1f) == 0.0f);
         assert(xbox360_ssao_occlusion(5.0f, 4.0f, 2.0f, 0.1f) > 0.0f);
         assert(xbox360_ssao_occlusion(3.402823466e+38F, 4.0f, 2.0f, 0.1f) == 0.0f);
+        assert(xbox360_ssao_bilateral_weight(5.0f, 5.0f, 4.0f) == 1.0f);
+        assert(fabsf(xbox360_ssao_bilateral_weight(5.0f, 5.5f, 4.0f) - 0.6f) < 1.0e-6f);
+        assert(xbox360_ssao_bilateral_weight(5.0f, 10.0f, 4.0f) == 0.0f);
+        assert(xbox360_ssao_bilateral_weight(5.0f, sqrtf(-1.0f), 4.0f) == 1.0f);
+        assert(xbox360_ssao_bilateral_weight(0.0f, 5.0f, 4.0f) == 0.0f);
+        assert(fabsf(xbox360_ssao_bilateral_weight(5.0f, 7.5f, 0.0f) - 0.5f) < 1.0e-6f);
+
+        /* The blur must not smooth occlusion across a depth discontinuity. */
+        {
+            float blur_occlusion[5] = { 0.0f, 1.0f, 0.0f, 1.0f, 1.0f };
+            float blur_scratch[5];
+            const float blur_depths[5] = { 5.0f, 5.0f, 5.0f, 50.0f, 50.0f };
+            xbox360_ssao_blur_channel(blur_occlusion, blur_scratch, blur_depths,
+                    5, 1, 1, 4.0f);
+            assert(fabsf(blur_occlusion[0] - 0.5f) < 1.0e-5f);
+            assert(fabsf(blur_occlusion[1] - 1.0f / 3.0f) < 1.0e-5f);
+            assert(fabsf(blur_occlusion[2] - 0.5f) < 1.0e-5f);
+            assert(fabsf(blur_occlusion[3] - 1.0f) < 1.0e-5f);
+            assert(fabsf(blur_occlusion[4] - 1.0f) < 1.0e-5f);
+            float copy_occlusion[3] = { 0.25f, 0.5f, 0.75f };
+            float copy_scratch[3];
+            const float copy_depths[3] = { 2.0f, 2.0f, 2.0f };
+            xbox360_ssao_blur_channel(copy_occlusion, copy_scratch, copy_depths,
+                    3, 1, 0, 4.0f);
+            assert(copy_occlusion[0] == 0.25f && copy_occlusion[2] == 0.75f);
+        }
+
         const float black_ao[3] = { 0.0f, 0.0f, 0.0f };
         const float gray_ao[3] = { 0.5f, 0.5f, 0.5f };
         assert(xbox360_apply_ssao(0xFFFFFFFFu, 0.5f, 1.0f, black_ao) == 0xFF808080u);
@@ -573,6 +598,14 @@ int main() {
         assert(xbox360_glow_extract(0xFF000000u, 0.5f, 1.0f) == 0u);
         assert(xbox360_glow_extract(0x00000000u, 0.0f, 1.0f) == 0u);
         assert(xbox360_glow_extract(0xFF808080u, 0.4f, 1.0f) != 0u);
+        assert(xbox360_glow_extract(0xFFFFFFFFu, 0.5f, 1.0f) ==
+                xbox360_glow_extract(0xFFFFFFFFu, 0.5f, 1.0f, 12.0f));
+        assert(xbox360_glow_extract(0xFF808080u, 0.4f, 1.0f, 0.75f) ==
+                xbox360_glow_extract(0xFF808080u, 0.4f, 1.0f, 12.0f));
+        /* A cap at the threshold removes the brightest glow completely. */
+        assert(xbox360_glow_extract(0xFFFFFFFFu, 0.5f, 1.0f, 0.5f) == 0u);
+        assert(xbox360_glow_extract(0xFFFFFFFFu, 0.5f, 1.0f, sqrtf(-1.0f)) == 0xFFFFFFFFu);
+        assert(xbox360_glow_extract(0xFFFFFFFFu, 0.5f, 1.0f, 0.0f) == 0xFFFFFFFFu);
         assert(xbox360_glow_blend(0xFF202020u, 0xFF404040u, 0, 1.0f) == 0xFF606060u);
         assert(xbox360_glow_blend(0xFF202020u, 0xFF404040u, 1, 1.0f) == 0xFF585858u);
         assert(xbox360_glow_blend(0xFF202020u, 0xFF404040u, 3, 1.0f) == 0xFF404040u);
@@ -686,6 +719,35 @@ int main() {
         assert(fabsf(xbox360_particle_initial_phase(2, 4, 1.0f, 1.0f, 1.0f) -
                 0.625f) < 1.0e-6f);
         assert(xbox360_particle_initial_phase(0, 4, 0.0f, 1.0f, 1.0f) == 0.0f);
+
+        /* Draw-order permutations: index, shortest remaining life first,
+         * farthest view depth first. Ties keep storage order. */
+        const float order_lifetimes[4] = { 2.0f, 0.5f, 1.0f, 0.25f };
+        const float order_depths[4] = { -1.0f, -5.0f, -3.0f, -5.0f };
+        int particle_order[4];
+        assert(xbox360_particle_draw_order(XBOX360_PARTICLES_DRAW_INDEX, 4,
+                order_lifetimes, order_depths, particle_order) == 4);
+        assert(particle_order[0] == 0 && particle_order[1] == 1 &&
+                particle_order[2] == 2 && particle_order[3] == 3);
+        assert(xbox360_particle_draw_order(XBOX360_PARTICLES_DRAW_LIFETIME, 4,
+                order_lifetimes, order_depths, particle_order) == 4);
+        assert(particle_order[0] == 3 && particle_order[1] == 1 &&
+                particle_order[2] == 2 && particle_order[3] == 0);
+        assert(xbox360_particle_draw_order(XBOX360_PARTICLES_DRAW_VIEW_DEPTH, 4,
+                order_lifetimes, order_depths, particle_order) == 4);
+        assert(particle_order[0] == 1 && particle_order[1] == 3 &&
+                particle_order[2] == 2 && particle_order[3] == 0);
+        const float nan_order_keys[2] = { sqrtf(-1.0f), 1.0f };
+        assert(xbox360_particle_draw_order(XBOX360_PARTICLES_DRAW_LIFETIME, 2,
+                nan_order_keys, NULL, particle_order) == 2);
+        assert(particle_order[0] == 1 && particle_order[1] == 0);
+        assert(xbox360_particle_draw_order(XBOX360_PARTICLES_DRAW_LIFETIME, 2,
+                NULL, NULL, particle_order) == 2);
+        assert(particle_order[0] == 0 && particle_order[1] == 1);
+        assert(xbox360_particle_draw_order(XBOX360_PARTICLES_DRAW_INDEX, 0,
+                NULL, NULL, particle_order) == 0);
+        assert(xbox360_particle_draw_order(XBOX360_PARTICLES_DRAW_INDEX, 2,
+                NULL, NULL, NULL) == 0);
     }
 
     /* Particle ramps interpolate endpoint colors and scalar curves through
@@ -753,6 +815,47 @@ int main() {
                 5.0f, 7.0f, 11.0f, result);
         assert(fabsf(result[0] - 5.0f) < 1.0e-6f);
         assert(result[1] == 0.0f && result[2] == 0.0f);
+    }
+
+    /* Point-texture emission selects a bounded row-major index and
+     * directed points rotate velocity through Godot's tangent frame. */
+    {
+        assert(xbox360_particle_point_texture_index(0.0f, 4) == 0);
+        assert(xbox360_particle_point_texture_index(0.25f, 4) == 1);
+        assert(xbox360_particle_point_texture_index(0.999f, 4) == 3);
+        assert(xbox360_particle_point_texture_index(1.0f, 4) == 3);
+        assert(xbox360_particle_point_texture_index(-1.0f, 4) == 0);
+        assert(xbox360_particle_point_texture_index(0.5f, 0) == -1);
+
+        const float direction[3] = { 1.0f, 0.0f, 0.0f };
+        const float forward_normal[3] = { 0.0f, 0.0f, 1.0f };
+        const float right_normal[3] = { 1.0f, 0.0f, 0.0f };
+        const float zero_normal[3] = { 0.0f, 0.0f, 0.0f };
+        float oriented[3] = {};
+        xbox360_particle_orient_to_emission_normal(direction, forward_normal, oriented);
+        assert(fabsf(oriented[0] - 1.0f) < 1.0e-6f);
+        assert(fabsf(oriented[1]) < 1.0e-6f && fabsf(oriented[2]) < 1.0e-6f);
+        xbox360_particle_orient_to_emission_normal(direction, right_normal, oriented);
+        assert(fabsf(oriented[0]) < 1.0e-6f);
+        assert(fabsf(oriented[1] - 1.0f) < 1.0e-6f);
+        assert(fabsf(oriented[2]) < 1.0e-6f);
+        xbox360_particle_orient_to_emission_normal(direction, zero_normal, oriented);
+        assert(fabsf(oriented[0] - 1.0f) < 1.0e-6f);
+        assert(fabsf(oriented[1]) < 1.0e-6f && fabsf(oriented[2]) < 1.0e-6f);
+        const float normal_scaled[3] = { 0.0f, 0.0f, 2.0f };
+        const float direction_z[3] = { 0.0f, 0.0f, 1.0f };
+        xbox360_particle_orient_to_emission_normal(direction_z, normal_scaled, oriented);
+        assert(fabsf(oriented[0]) < 1.0e-6f && fabsf(oriented[1]) < 1.0e-6f);
+        assert(fabsf(oriented[2] - 2.0f) < 1.0e-6f);
+
+        const float normal_2d_up[3] = { 0.0f, 1.0f, 0.0f };
+        const float normal_2d_right[3] = { 1.0f, 0.0f, 0.0f };
+        xbox360_particle_orient_to_emission_normal_2d(direction, normal_2d_up, oriented);
+        assert(fabsf(oriented[0]) < 1.0e-6f);
+        assert(fabsf(oriented[1] - 1.0f) < 1.0e-6f && oriented[2] == 0.0f);
+        xbox360_particle_orient_to_emission_normal_2d(direction, normal_2d_right, oriented);
+        assert(fabsf(oriented[0] - 1.0f) < 1.0e-6f);
+        assert(fabsf(oriented[1]) < 1.0e-6f && oriented[2] == 0.0f);
     }
 
     /* Particle random sequence is deterministic and stays in [0, 1). */
@@ -875,6 +978,72 @@ int main() {
         assert(xbox360_transparent_triangles_overlap(1.0f, 2.0f, 2.0f, 3.0f));
     }
 
+    /* Transparent ordering with screen-space depth planes. Two triangles that
+     * overlap in depth but do not intersect are ordered where they overlap, not
+     * by their extreme depths. */
+    {
+        Xbox360TransparentOrderTriangle plane_triangle;
+        plane_triangle.x[0] = 0.0f; plane_triangle.y[0] = 0.0f; plane_triangle.depth[0] = 2.0f;
+        plane_triangle.x[1] = 10.0f; plane_triangle.y[1] = 0.0f; plane_triangle.depth[1] = 3.0f;
+        plane_triangle.x[2] = 0.0f; plane_triangle.y[2] = 10.0f; plane_triangle.depth[2] = 4.0f;
+        float plane_a = 0.0f, plane_b = 0.0f, plane_c = 0.0f;
+        assert(xbox360_transparent_depth_plane(plane_triangle, &plane_a, &plane_b, &plane_c));
+        assert(fabsf(plane_a - 0.1f) < 1.0e-4f);
+        assert(fabsf(plane_b - 0.2f) < 1.0e-4f);
+        assert(fabsf(plane_c - 2.0f) < 1.0e-4f);
+        assert(fabsf(xbox360_transparent_plane_depth(plane_a, plane_b, plane_c, 10.0f, 10.0f) - 5.0f) < 1.0e-3f);
+        Xbox360TransparentOrderTriangle degenerate;
+        degenerate.x[0] = 0.0f; degenerate.y[0] = 0.0f; degenerate.depth[0] = 1.0f;
+        degenerate.x[1] = 1.0f; degenerate.y[1] = 1.0f; degenerate.depth[1] = 2.0f;
+        degenerate.x[2] = 2.0f; degenerate.y[2] = 2.0f; degenerate.depth[2] = 3.0f;
+        assert(!xbox360_transparent_depth_plane(degenerate, &plane_a, &plane_b, &plane_c));
+
+        /* S is nearer than F over the whole shared area, but its farthest
+         * vertex (8) is nearer than F's flat depth (20), so the farthest-vertex
+         * key alone would draw S first. */
+        Xbox360TransparentOrderTriangle pair[2];
+        pair[0].x[0] = 0.0f; pair[0].y[0] = 0.0f; pair[0].depth[0] = 2.0f;
+        pair[0].x[1] = 10.0f; pair[0].y[1] = 0.0f; pair[0].depth[1] = 3.0f;
+        pair[0].x[2] = 0.0f; pair[0].y[2] = 10.0f; pair[0].depth[2] = 8.0f;
+        pair[1].x[0] = 0.0f; pair[1].y[0] = 0.0f; pair[1].depth[0] = 20.0f;
+        pair[1].x[1] = 10.0f; pair[1].y[1] = 0.0f; pair[1].depth[1] = 20.0f;
+        pair[1].x[2] = 0.0f; pair[1].y[2] = 10.0f; pair[1].depth[2] = 20.0f;
+        assert(xbox360_transparent_triangle_depth_relation(pair[1], pair[0]) == 1);
+        assert(xbox360_transparent_triangle_depth_relation(pair[0], pair[1]) == -1);
+        int pair_order[2] = { 0, 1 };
+        assert(xbox360_order_transparent_triangles(pair, 2, pair_order));
+        assert(pair_order[0] == 1 && pair_order[1] == 0);
+        int swapped_order[2] = { 0, 1 };
+        assert(xbox360_order_transparent_triangles(pair, 2, swapped_order));
+        assert(swapped_order[0] == 1 && swapped_order[1] == 0);
+
+        /* Coplanar triangles have no depth-plane winner, so submission order
+         * stays. Screen-disjoint triangles keep the farthest-vertex order. */
+        Xbox360TransparentOrderTriangle coplanar[2];
+        for (int i = 0; i < 2; ++i) {
+            const float offset = (float)i * 1.0f;
+            coplanar[i].x[0] = offset; coplanar[i].y[0] = 0.0f; coplanar[i].depth[0] = 5.0f;
+            coplanar[i].x[1] = offset + 10.0f; coplanar[i].y[1] = 0.0f; coplanar[i].depth[1] = 5.0f;
+            coplanar[i].x[2] = offset; coplanar[i].y[2] = 10.0f; coplanar[i].depth[2] = 5.0f;
+        }
+        assert(xbox360_transparent_triangle_depth_relation(coplanar[0], coplanar[1]) == 0);
+        int coplanar_order[2] = { 0, 1 };
+        assert(xbox360_order_transparent_triangles(coplanar, 2, coplanar_order));
+        assert(coplanar_order[0] == 0 && coplanar_order[1] == 1);
+        Xbox360TransparentOrderTriangle disjoint[2];
+        disjoint[0].x[0] = 0.0f; disjoint[0].y[0] = 0.0f; disjoint[0].depth[0] = 9.0f;
+        disjoint[0].x[1] = 10.0f; disjoint[0].y[1] = 0.0f; disjoint[0].depth[1] = 9.0f;
+        disjoint[0].x[2] = 0.0f; disjoint[0].y[2] = 10.0f; disjoint[0].depth[2] = 9.0f;
+        disjoint[1].x[0] = 50.0f; disjoint[1].y[0] = 0.0f; disjoint[1].depth[0] = 2.0f;
+        disjoint[1].x[1] = 60.0f; disjoint[1].y[1] = 0.0f; disjoint[1].depth[1] = 2.0f;
+        disjoint[1].x[2] = 50.0f; disjoint[1].y[2] = 10.0f; disjoint[1].depth[2] = 2.0f;
+        int disjoint_order[2] = { 0, 1 };
+        assert(xbox360_order_transparent_triangles(disjoint, 2, disjoint_order));
+        assert(disjoint_order[0] == 0 && disjoint_order[1] == 1);
+        assert(xbox360_order_transparent_triangles(nullptr, 2, disjoint_order) == false);
+        assert(xbox360_order_transparent_triangles(disjoint, 0, disjoint_order));
+    }
+
     /* 2D canvas batch key groups identical texture/blend/flags. */
     {
         const void *texture = (const void *)0x1234;
@@ -892,6 +1061,79 @@ int main() {
             xbox360_linear_to_srgb_channel(0.5f)) < 1.0e-6f);
     assert(fabsf(xbox360_linear_light_scale_channel(0.0f, 2.0f) - 0.0f) < 1.0e-6f);
     assert(fabsf(xbox360_linear_light_scale_channel(0.5f, 0.0f) - 0.0f) < 1.0e-6f);
+
+    /* Linear-light vertex lighting: sRGB inputs decode, diffuse and specular
+     * mix in linear, and the result re-encodes for the 8-bit scene buffer. */
+    {
+        const float half = 0.5f;
+        const float albedo[3] = { half, half, half };
+        const float white[3] = { 1.0f, 1.0f, 1.0f };
+        const float tint[3] = { 1.0f, 1.0f, 1.0f };
+        Xbox360LinearLightAccum accum;
+        float out[3];
+
+        /* No ambient and no lights stay black. */
+        xbox360_linear_light_accumulator_clear(accum);
+        xbox360_linear_light_resolve(albedo, accum, out);
+        assert(fabsf(out[0]) < 1.0e-6f);
+        assert(fabsf(out[2]) < 1.0e-6f);
+
+        /* Half-grey ambient on half-grey albedo is not the display-space 0.25:
+         * the linear product is 0.2140 * 0.2140, which encodes near 0.238. */
+        xbox360_linear_light_add_ambient(accum, albedo, 1.0f);
+        xbox360_linear_light_resolve(albedo, accum, out);
+        const float expected = xbox360_linear_to_srgb_channel(
+                xbox360_srgb_to_linear_channel(half) * xbox360_srgb_to_linear_channel(half));
+        assert(fabsf(out[0] - expected) < 1.0e-6f);
+        assert(fabsf(out[0] - 0.25f) > 0.005f);
+
+        /* A full white light at full diffuse scale returns the albedo. */
+        xbox360_linear_light_accumulator_clear(accum);
+        xbox360_linear_light_add_term(accum, white, 1.0f, false, 0.0f, tint);
+        xbox360_linear_light_resolve(albedo, accum, out);
+        assert(fabsf(out[0] - half) < 1.0e-6f);
+
+        /* Half energy in linear light encodes above the display-space 0.25. */
+        xbox360_linear_light_accumulator_clear(accum);
+        xbox360_linear_light_add_term(accum, white, 0.5f, false, 0.0f, tint);
+        xbox360_linear_light_resolve(albedo, accum, out);
+        assert(out[0] > 0.35f);
+        assert(fabsf(out[0] - 0.25f) > 0.05f);
+
+        /* Specular radiance adds in linear light, so one unit saturates. */
+        xbox360_linear_light_accumulator_clear(accum);
+        xbox360_linear_light_add_term(accum, white, 1.0f, false, 1.0f, tint);
+        xbox360_linear_light_resolve(albedo, accum, out);
+        assert(fabsf(out[0] - 1.0f) < 1.0e-6f);
+
+        /* A negative light subtracts, and negative illumination clamps to
+         * black instead of wrapping through the encoder. */
+        xbox360_linear_light_accumulator_clear(accum);
+        xbox360_linear_light_add_ambient(accum, white, 1.0f);
+        xbox360_linear_light_add_term(accum, white, 0.5f, false, 0.0f, tint);
+        xbox360_linear_light_add_term(accum, white, 2.0f, true, 0.0f, tint);
+        xbox360_linear_light_resolve(albedo, accum, out);
+        assert(fabsf(out[0]) < 1.0e-6f);
+
+        /* A zero metallic diffuse scale removes ambient and diffuse light. */
+        xbox360_linear_light_accumulator_clear(accum);
+        xbox360_linear_light_add_ambient(accum, white, 0.0f);
+        xbox360_linear_light_resolve(albedo, accum, out);
+        assert(fabsf(out[0]) < 1.0e-6f);
+
+        /* Non-finite inputs do not propagate: a NaN intensity is ignored and
+         * a NaN albedo channel resolves to black. */
+        xbox360_linear_light_accumulator_clear(accum);
+        xbox360_linear_light_add_term(accum, white, NAN, false, 0.0f, tint);
+        xbox360_linear_light_resolve(albedo, accum, out);
+        assert(fabsf(out[0]) < 1.0e-6f);
+        const float bad_albedo[3] = { NAN, half, half };
+        xbox360_linear_light_accumulator_clear(accum);
+        xbox360_linear_light_add_term(accum, white, 1.0f, false, 0.0f, tint);
+        xbox360_linear_light_resolve(bad_albedo, accum, out);
+        assert(out[0] == 0.0f);
+        assert(out[0] == out[0]);
+    }
     /* Renderer selection keeps CPU unless GPU is correct and faster. */
     {
         assert(xbox360_select_renderer_backend(0, 1, 1, 10.0f, 5.0f, 1.1f, 5.0f, 0) == XBOX360_RENDERER_CPU);
@@ -1078,17 +1320,15 @@ int main() {
         assert(!xbox360_decode_eac_rg11s_image(rg_block, 0, 3, cropped));
     }
 
-    /* Particle emission-shape contract: the pinned 3.5.3 enum, shell sampling
-     * and rejection of the point-texture shapes. */
+    /* Particle emission-shape contract: the pinned 3.5.3 enum values and the
+     * sphere shell sampling. */
     {
-        assert(xbox360_particle_emission_shape_supported(XBOX360_PARTICLE_EMISSION_POINT));
-        assert(xbox360_particle_emission_shape_supported(XBOX360_PARTICLE_EMISSION_SPHERE));
-        assert(xbox360_particle_emission_shape_supported(XBOX360_PARTICLE_EMISSION_BOX));
-        assert(xbox360_particle_emission_shape_supported(XBOX360_PARTICLE_EMISSION_RING));
-        assert(!xbox360_particle_emission_shape_supported(XBOX360_PARTICLE_EMISSION_POINTS));
-        assert(!xbox360_particle_emission_shape_supported(XBOX360_PARTICLE_EMISSION_DIRECTED_POINTS));
-        assert(!xbox360_particle_emission_shape_supported(6));
-        assert(!xbox360_particle_emission_shape_supported(-1));
+        assert(XBOX360_PARTICLE_EMISSION_POINT == 0);
+        assert(XBOX360_PARTICLE_EMISSION_SPHERE == 1);
+        assert(XBOX360_PARTICLE_EMISSION_BOX == 2);
+        assert(XBOX360_PARTICLE_EMISSION_POINTS == 3);
+        assert(XBOX360_PARTICLE_EMISSION_DIRECTED_POINTS == 4);
+        assert(XBOX360_PARTICLE_EMISSION_RING == 5);
 
         float position[3];
         for (int i = 0; i <= 10; ++i) {

@@ -9,9 +9,21 @@
 #include "main/main.h"
 #include "os_xbox360.h"
 #include "sidecar_path.h"
+#include "xsdk/log.h"
+#include "xsdk/splash.h"
+
+/* The PCK and the first scene take several seconds to load on a console. Show
+ * the xsdk logo during that time instead of a black screen; the Godot boot
+ * image then replaces it until the first scene frame. */
+static const uint32_t BOOT_SPLASH_MS = 1500;
 
 int main(int argc, char *argv[]) {
     OS_Xbox360 os;
+
+    const NTSTATUS splash_status = xsdk_splash_show(BOOT_SPLASH_MS);
+    if (!NT_SUCCESS(splash_status)) {
+        xsdk_log_write("godot: xsdk_splash_show failed: 0x%08X", (unsigned)splash_status);
+    }
 
     const CharString executable_path_utf8 = os.get_executable_path().utf8();
     const char *executable = executable_path_utf8.get_data();

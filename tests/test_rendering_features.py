@@ -19,12 +19,39 @@ class RenderingFeatureTests(unittest.TestCase):
             ])
             subprocess.check_call([str(exe)])
 
+    def test_canvas_ordering_clip_and_blend_combinations(self):
+        with tempfile.TemporaryDirectory() as temp:
+            exe = Path(temp) / "canvas_combinations"
+            subprocess.check_call([
+                "c++", "-std=c++11", "-Wall", "-Wextra", "-Werror",
+                "-I", str(PORT), str(ROOT / "tests/test_canvas_combinations.cpp"), "-o", str(exe),
+            ])
+            subprocess.check_call([str(exe)])
+
+    def test_mixed_2d_and_3d_frame_composition(self):
+        with tempfile.TemporaryDirectory() as temp:
+            exe = Path(temp) / "frame_composition"
+            subprocess.check_call([
+                "c++", "-std=c++11", "-Wall", "-Wextra", "-Werror",
+                "-I", str(PORT), str(ROOT / "tests/test_frame_composition.cpp"), "-o", str(exe),
+            ])
+            subprocess.check_call([str(exe)])
+
     def test_software_3d_reference_images(self):
         with tempfile.TemporaryDirectory() as temp:
             exe = Path(temp) / "software_3d_reference"
             subprocess.check_call([
                 "c++", "-std=c++11", "-Wall", "-Wextra", "-Werror",
                 "-I", str(PORT), str(ROOT / "tests/test_software_3d_reference.cpp"), "-o", str(exe),
+            ])
+            subprocess.check_call([str(exe)])
+
+    def test_msaa_surface_storage_and_resolve(self):
+        with tempfile.TemporaryDirectory() as temp:
+            exe = Path(temp) / "msaa"
+            subprocess.check_call([
+                "c++", "-std=c++11", "-Wall", "-Wextra", "-Werror",
+                "-I", str(PORT), str(ROOT / "tests/test_msaa.cpp"), "-o", str(exe),
             ])
             subprocess.check_call([str(exe)])
 
@@ -51,6 +78,13 @@ class RenderingFeatureTests(unittest.TestCase):
         self.assertIn("xbox360_tonemap_aces_fitted_curve", features)
         self.assertNotIn("case XBOX360_TONE_ACES:\n        case XBOX360_TONE_ACES_FITTED:", features)
         self.assertIn("xbox360_canvas_light_blend", features)
+        self.assertIn("xbox360_msaa_sample_offset", features)
+        self.assertIn("renderer.set_sample_buffers(p_color, p_depth, p_samples);", rasterizer_header)
+        self.assertIn("renderer.sync_samples();", renderer)
+        self.assertIn("renderer.resolve_samples();", renderer)
+        self.assertIn("VIEWPORT_MSAA_4X", renderer)
+        self.assertIn("render_target_configure_msaa", renderer)
+        self.assertIn("scene_xbox360.set_sample_surfaces(", renderer)
         self.assertIn("xbox360_sky_ray_from_inverse_projection", features)
         self.assertIn("xbox360_sky_panorama_uv", features)
         self.assertIn("xbox360_sky_apply_energy", features)
@@ -222,6 +256,19 @@ class RenderingFeatureTests(unittest.TestCase):
         self.assertIn("update_particle_appearance(p)", renderer)
         self.assertIn("xbox360_particle_sample_ramp_rgba8", features)
         self.assertIn("xbox360_particle_ring_position", features)
+        self.assertIn("xbox360_particle_draw_order", features)
+        self.assertIn("XBOX360_PARTICLES_DRAW_VIEW_DEPTH", features)
+        self.assertIn("xbox360_ssao_bilateral_weight", features)
+        self.assertIn("xbox360_ssao_blur_channel", features)
+        self.assertIn("xbox360_auto_exposure_delta", features)
+        self.assertIn("particles_get_draw_order", renderer)
+        self.assertIn("particles_get_active_remaining_lifetime", renderer)
+        self.assertIn("2D particle view-depth draw order is unsupported", renderer)
+        self.assertIn("xbox360_ssao_blur_channel(occlusion_a, blur_scratch, depth_buffer", renderer)
+        self.assertIn("xbox360_ssao_blur_channel(occlusion_b, blur_scratch, depth_buffer", renderer)
+        self.assertIn("xbox360_auto_exposure_delta(frame_delta)", renderer)
+        self.assertIn("environment->glow_hdr_luminance_cap", renderer)
+        self.assertIn("gpu_backend->reject_canvas_item()", renderer)
         self.assertIn("xbox360_particle_randomized_parameter", features)
         self.assertIn("xbox360_particle_initial_phase", features)
         self.assertIn("particles->randomness", renderer)
@@ -251,10 +298,48 @@ class RenderingFeatureTests(unittest.TestCase):
         self.assertIn("xbox360_canvas_normal_light_factor", features)
         self.assertIn("xbox360_transparent_triangle_depth_key", renderer)
         self.assertIn("xbox360_linear_light_scale_channel", features)
+        self.assertIn("xbox360_linear_light_accumulator_clear", features)
+        self.assertIn("xbox360_linear_light_add_ambient", features)
+        self.assertIn("xbox360_linear_light_add_term", features)
+        self.assertIn("xbox360_linear_light_resolve", features)
+        self.assertIn("xbox360_linear_light_resolve(albedo_srgb, linear_light, shaded_srgb)", renderer)
+        self.assertIn("xbox360_linear_light_add_term(linear_light, light_srgb", renderer)
         self.assertIn("xbox360_particle_turbulence_force", features)
+        self.assertIn("xbox360_particle_point_texture_index", features)
+        self.assertIn("xbox360_particle_orient_to_emission_normal", features)
+        self.assertIn("xbox360_particle_orient_to_emission_normal_2d", features)
+        self.assertIn("process_disable_z", renderer)
+        self.assertIn("VELOCITY.z = 0.0;", renderer)
+        self.assertIn("xbox360_particle_orient_to_emission_normal_2d", renderer)
+        self.assertIn("struct ParticlePointTextureCache", rasterizer_header)
+        self.assertIn("emission_points_cache", rasterizer_header)
+        self.assertIn("emission_normals_cache", rasterizer_header)
+        self.assertIn("emission_colors_cache", rasterizer_header)
+        self.assertIn("update_point_cache", renderer)
+        self.assertIn('value.get_type() == Variant::OBJECT', renderer)
+        self.assertIn("Object::cast_to<Texture>(object)", renderer)
+        self.assertIn("return texture->get_rid()", renderer)
+        self.assertIn("image->get_pixel(x, y)", renderer)
+        self.assertIn("emission_shape == XBOX360_PARTICLE_EMISSION_POINTS ||", renderer)
+        self.assertIn("emission_shape == XBOX360_PARTICLE_EMISSION_DIRECTED_POINTS", renderer)
+        self.assertIn("xbox360_particle_point_texture_index", renderer)
+        self.assertIn("xbox360_particle_orient_to_emission_normal", renderer)
+        self.assertIn("emission_color.r", renderer)
+        self.assertIn("directed-point emission requires a valid emission normal texture", renderer)
+        self.assertIn("point emission requires a valid point texture and positive point count", renderer)
+        self.assertIn("custom ShaderMaterial process shaders are unsupported", renderer)
+        self.assertIn("process_shader->code.find(\"'s ParticlesMaterial.\")", renderer)
+        self.assertIn('get_int("trail_divisor", 1)', renderer)
+        self.assertIn("particle trail history is not implemented", renderer)
+        self.assertIn("unsupported_process_shader_logged", rasterizer_header)
+        self.assertIn("unsupported_trails_logged", rasterizer_header)
         self.assertIn("xbox360_resolve_msaa_samples", features)
         self.assertIn("xbox360_transparent_triangle_depth_span", features)
         self.assertIn("xbox360_transparent_triangles_overlap", features)
+        self.assertIn("xbox360_transparent_depth_plane", features)
+        self.assertIn("xbox360_transparent_triangle_depth_relation", features)
+        self.assertIn("xbox360_order_transparent_triangles", renderer)
+        self.assertNotIn("xbox360_sort_transparent_back_to_front", features)
         self.assertIn("xbox360_canvas_batch_key", features)
         self.assertIn("xbox360_decode_etc1_block", features)
         self.assertIn("xbox360_decode_etc1_image", features)
@@ -285,10 +370,13 @@ class RenderingFeatureTests(unittest.TestCase):
         self.assertIn("unsupported compressed image format", renderer)
         self.assertIn("xbox360_texture_format_support", renderer)
         self.assertIn("xbox360_shader_has_custom_code(shader_utf8.get_data())", renderer)
+        self.assertIn("xbox360_canvas_shader_constant_tint(shader_utf8.get_data()", renderer)
+        self.assertIn("item_modulate *= canvas_shader_tint;", renderer)
+        self.assertIn("xbox360_canvas_shader_constant_tint", (PORT / "material_helpers.h").read_text(encoding="utf-8"))
         self.assertIn("xbox360_nine_patch_clamp_margins(margins, source.size.x, source.size.y, patch_margins)", renderer)
         self.assertIn("particles spawn at the emitter origin", renderer)
         self.assertIn("xbox360_particle_sphere_shell_position(sphere_radius", renderer)
-        self.assertIn("xbox360_particle_emission_shape_supported", features)
+        self.assertIn("XBOX360_PARTICLE_EMISSION_DIRECTED_POINTS", features)
         self.assertIn("xbox360_particle_sphere_shell_position", features)
         for helper in (
                 "xbox360_decode_bc2_block", "xbox360_decode_bc2_image",

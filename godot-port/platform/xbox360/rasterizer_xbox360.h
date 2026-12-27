@@ -86,6 +86,15 @@ class RasterizerStorageXbox360 : public RasterizerStorageDummy {
             bool valid;
             ParticleTextureCache() : revision(0), width(0), height(0), valid(false) {}
         };
+        struct ParticlePointTextureCache {
+            RID texture;
+            uint32_t revision;
+            int width;
+            int height;
+            Vector<Color> pixels;
+            bool valid;
+            ParticlePointTextureCache() : revision(0), width(0), height(0), valid(false) {}
+        };
         struct Particle {
             Vector3 position;
             Vector3 velocity;
@@ -148,6 +157,13 @@ class RasterizerStorageXbox360 : public RasterizerStorageDummy {
         ParticleTextureCache radial_accel_curve_cache;
         ParticleTextureCache tangential_accel_curve_cache;
         ParticleTextureCache damping_curve_cache;
+        ParticlePointTextureCache emission_points_cache;
+        ParticlePointTextureCache emission_normals_cache;
+        ParticlePointTextureCache emission_colors_cache;
+        bool missing_emission_points_logged;
+        bool missing_emission_normals_logged;
+        bool unsupported_process_shader_logged;
+        bool unsupported_trails_logged;
         VS::ParticlesDrawOrder draw_order;
         Vector<RID> draw_passes;
         Transform emission_transform;
@@ -159,6 +175,8 @@ class RasterizerStorageXbox360 : public RasterizerStorageDummy {
                 lifetime(1.0f), pre_process_time(0.0f), explosiveness(0.0f), randomness(0.0f),
                 speed_scale(1.0f), frame_remainder(0.0f), time(0.0f), fixed_fps(0),
                 fractional_delta(false), custom_aabb_set(false),
+                missing_emission_points_logged(false), missing_emission_normals_logged(false),
+                unsupported_process_shader_logged(false), unsupported_trails_logged(false),
                 draw_order(VS::PARTICLES_DRAW_ORDER_INDEX), random_state(0x1234567u),
                 last_update_frame(UINT64_MAX) {}
     };
@@ -207,6 +225,11 @@ class RasterizerStorageXbox360 : public RasterizerStorageDummy {
         RID depth_texture;
         uint32_t *pixels;
         float *depth;
+        /* Optional CPU multisample planes, allocated when the viewport asks
+         * for 2x or 4x MSAA and sized width * height * samples. */
+        uint32_t *msaa_color;
+        float *msaa_depth;
+        int msaa_samples;
         int width;
         int height;
         int position_x;
@@ -216,7 +239,8 @@ class RasterizerStorageXbox360 : public RasterizerStorageDummy {
         unsigned int external_texture;
         unsigned int external_depth;
         bool use_fxaa;
-        RenderTargetData() : pixels(NULL), depth(NULL), width(0), height(0),
+        RenderTargetData() : pixels(NULL), depth(NULL), msaa_color(NULL),
+                msaa_depth(NULL), msaa_samples(1), width(0), height(0),
                 position_x(0), position_y(0), flags(0), used(false),
                 external_texture(0), external_depth(0), use_fxaa(false) {}
     };
@@ -327,6 +351,8 @@ public:
     Transform particles_get_emission_transform(RID p_particles) const;
     Transform particles_get_active_transform(RID p_particles, int index) const;
     Color particles_get_active_color(RID p_particles, int index) const;
+    VS::ParticlesDrawOrder particles_get_draw_order(RID p_particles) const;
+    float particles_get_active_remaining_lifetime(RID p_particles, int index) const;
     virtual RID skeleton_create();
     virtual void skeleton_allocate(RID p_skeleton, int p_bones, bool p_2d_skeleton = false);
     virtual void skeleton_set_base_transform_2d(RID p_skeleton, const Transform2D &p_base_transform);
@@ -357,6 +383,7 @@ public:
     RenderTargetData *render_target_get_data(RID p_render_target);
     const RenderTargetData *render_target_get_data(RID p_render_target) const;
     void render_target_update_texture(RID p_render_target);
+    void render_target_configure_msaa(RenderTargetData *p_target);
     virtual RID render_target_create();
     virtual void render_target_set_position(RID p_render_target, int p_x, int p_y);
     virtual void render_target_set_size(RID p_render_target, int p_width, int p_height);
@@ -652,6 +679,8 @@ private:
     uint64_t cache_frame;
     Vector<uint32_t> postprocess_buffer_a;
     Vector<uint32_t> postprocess_buffer_b;
+    /* Two float SSAO channels (radius 1 and 2) plus a blur scratch channel. */
+    Vector<float> ssao_buffer;
     bool unsupported_material_shader_logged;
     bool unsupported_material_chain_logged;
     bool unsupported_shadows_logged;
@@ -662,6 +691,7 @@ private:
     bool unsupported_tangent_logged;
     bool unsupported_skinning_logged;
     uint32_t unsupported_scene_instances_logged;
+    bool transparent_order_conflict_logged;
     bool transparent_target;
     bool sky_ambient_cache_valid;
     RID sky_ambient_cache_panorama;
@@ -708,6 +738,11 @@ private:
 
 public:
     void configure(uint32_t *p_pixels, float *p_depth, int p_width, int p_height);
+    /* Attach the active render target's sample planes, or clear them with
+     * NULL planes when the target is single-sampled. */
+    void set_sample_surfaces(uint32_t *p_color, float *p_depth, int p_samples) {
+        renderer.set_sample_buffers(p_color, p_depth, p_samples);
+    }
     void clear_depth();
     void set_gpu_backend(Xbox360XenosGpuBackend *p_backend) { gpu_backend = p_backend; }
     void set_transparent_target(bool p_transparent) {
@@ -791,6 +826,7 @@ class RasterizerCanvasXbox360 : public RasterizerCanvasDummy {
     bool unsupported_canvas_normal_map_logged;
     bool unsupported_canvas_antialias_logged;
     bool unsupported_canvas_skinning_logged;
+    bool unsupported_canvas_particle_draw_order_logged;
     void prune_texture_cache();
     TextureCacheEntry *get_texture_cache(RID texture);
     void draw_mesh(RID mesh, const Transform2D &transform, const Color &modulate, RID texture);
@@ -810,7 +846,8 @@ public:
             unsupported_unknown_logged(false),
             unsupported_canvas_material_logged(false), unsupported_canvas_normal_map_logged(false),
             unsupported_canvas_antialias_logged(false),
-            unsupported_canvas_skinning_logged(false) {}
+            unsupported_canvas_skinning_logged(false),
+            unsupported_canvas_particle_draw_order_logged(false) {}
     virtual void canvas_render_items(Item *p_item_list, int p_z, const Color &p_modulate, Light *p_light,
             const Transform2D &p_transform);
 };
@@ -849,6 +886,7 @@ public:
     virtual RasterizerStorage *get_storage();
     virtual RasterizerScene *get_scene();
     virtual void initialize();
+    virtual void set_boot_image(const Ref<Image> &p_image, const Color &p_color, bool p_scale, bool p_use_filter = true);
     virtual void begin_frame(double frame_step);
     virtual void set_current_render_target(RID p_render_target);
     virtual void restore_render_target(bool p_3d_was_drawn);

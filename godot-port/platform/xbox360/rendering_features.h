@@ -49,6 +49,48 @@ static inline float xbox360_srgb_to_linear_channel(float value) {
     return value <= 0.04045f ? value / 12.92f : powf((value + 0.055f) / 1.055f, 2.4f);
 }
 
+/* 8-bit sRGB to linear-table. Every constant is the same value that
+ * xbox360_srgb_to_linear_channel(byte / 255.0f) returns, so sampling results
+ * do not change; it only removes a powf call per colour channel per texel,
+ * which is the hottest conversion in the texture and post-process paths. */
+static inline float xbox360_srgb_byte_to_linear(uint32_t byte) {
+    static const float table[256] = {
+0.0f,0.000303526991f,0.000607053982f,0.000910580973f,0.00121410796f,0.00151763496f,0.00182116195f,0.00212468882f,
+0.00242821593f,0.00273174304f,0.00303526991f,0.00334653561f,0.00367650692f,0.00402471703f,0.00439144205f,0.00477695325f,
+0.00518151699f,0.00560539169f,0.00604883255f,0.00651209103f,0.00699541019f,0.00749903172f,0.00802319217f,0.00856812485f,
+0.00913405698f,0.00972121768f,0.010329823f,0.0109600937f,0.0116122449f,0.012286487f,0.0129830306f,0.0137020806f,
+0.0144438436f,0.0152085144f,0.0159962922f,0.0168073755f,0.0176419523f,0.0185002182f,0.0193823613f,0.0202885624f,
+0.0212190095f,0.0221738834f,0.0231533647f,0.0241576303f,0.0251868572f,0.0262412224f,0.0273208916f,0.0284260381f,
+0.0295568332f,0.0307134409f,0.0318960287f,0.0331047624f,0.0343398079f,0.0356013142f,0.036889445f,0.0382043645f,
+0.0395462364f,0.0409151986f,0.0423114114f,0.0437350273f,0.045186203f,0.0466650836f,0.048171822f,0.0497065634f,
+0.0512694679f,0.0528606549f,0.0544802807f,0.0561284944f,0.0578054339f,0.0595112406f,0.061246071f,0.0630100295f,
+0.0648032799f,0.0666259527f,0.068478182f,0.0703601092f,0.0722718611f,0.0742135793f,0.0761853904f,0.0781874284f,
+0.0802198276f,0.0822827145f,0.0843762159f,0.0865004659f,0.0886556059f,0.0908417329f,0.093058981f,0.0953074843f,
+0.0975873619f,0.0998987406f,0.102241747f,0.104616493f,0.107023112f,0.109461717f,0.111932434f,0.114435382f,
+0.116970673f,0.119538434f,0.122138798f,0.124771841f,0.127437696f,0.13013649f,0.132868335f,0.135633349f,
+0.138431624f,0.141263306f,0.144128487f,0.147027284f,0.149959803f,0.152926162f,0.155926466f,0.158960864f,
+0.1620294f,0.165132225f,0.168269396f,0.171441093f,0.174647391f,0.177888408f,0.181164235f,0.18447499f,
+0.187820762f,0.191201672f,0.194617808f,0.198069304f,0.201556236f,0.205078706f,0.20863685f,0.212230727f,
+0.215860531f,0.219526231f,0.223227978f,0.226965889f,0.23074007f,0.234550655f,0.238397658f,0.242281199f,
+0.246201396f,0.25015837f,0.254152179f,0.258182913f,0.262250721f,0.266355664f,0.270497859f,0.274677366f,
+0.278894335f,0.283148795f,0.287440896f,0.291770697f,0.296138316f,0.300543845f,0.304987371f,0.309468955f,
+0.313988745f,0.318546832f,0.323143244f,0.327778131f,0.332451582f,0.337163657f,0.341914445f,0.346704096f,
+0.351532698f,0.356400251f,0.361306876f,0.366252691f,0.371237785f,0.376262218f,0.381326109f,0.386429518f,
+0.391572565f,0.396755308f,0.401977867f,0.407240301f,0.412542701f,0.417885154f,0.423267752f,0.428690553f,
+0.434153706f,0.439657241f,0.445201248f,0.450785846f,0.456411064f,0.462077051f,0.467783839f,0.473531544f,
+0.479320228f,0.48514998f,0.491020888f,0.496933043f,0.502886593f,0.50888145f,0.514917791f,0.520995677f,
+0.527115226f,0.533276498f,0.539479613f,0.545724571f,0.55201149f,0.55834049f,0.56471163f,0.571124911f,
+0.577580512f,0.584078491f,0.590618908f,0.597201884f,0.603827417f,0.610495627f,0.617206633f,0.623960435f,
+0.630757213f,0.637596965f,0.644479752f,0.651405692f,0.658374846f,0.665387332f,0.672443211f,0.679542542f,
+0.686685443f,0.693871915f,0.701102018f,0.708375931f,0.715693653f,0.723055243f,0.730460882f,0.737910569f,
+0.745404363f,0.752942324f,0.760524631f,0.768151283f,0.775822341f,0.783537924f,0.791298032f,0.799102843f,
+0.806952357f,0.814846694f,0.822785854f,0.830769956f,0.838799119f,0.846873283f,0.854992688f,0.863157272f,
+0.871367216f,0.87962234f,0.887923181f,0.896269381f,0.904661357f,0.913098693f,0.921582043f,0.930110872f,
+0.938685894f,0.947306573f,0.955973506f,0.964686275f,0.973445475f,0.982250571f,0.991102219f,1.0f,
+    };
+    return table[byte & 255u];
+}
+
 static inline float xbox360_linear_to_srgb_channel(float value) {
     value = xbox360_clampf(value, 0.0f, 1.0f);
     return value <= 0.0031308f ? value * 12.92f : 1.055f * powf(value, 1.0f / 2.4f) - 0.055f;
@@ -56,9 +98,9 @@ static inline float xbox360_linear_to_srgb_channel(float value) {
 
 static inline uint32_t xbox360_argb_to_linear(uint32_t color) {
     const uint32_t a = (color >> 24) & 255u;
-    const uint32_t r = xbox360_float_to_u8(xbox360_srgb_to_linear_channel(((color >> 16) & 255u) / 255.0f));
-    const uint32_t g = xbox360_float_to_u8(xbox360_srgb_to_linear_channel(((color >> 8) & 255u) / 255.0f));
-    const uint32_t b = xbox360_float_to_u8(xbox360_srgb_to_linear_channel((color & 255u) / 255.0f));
+    const uint32_t r = xbox360_float_to_u8(xbox360_srgb_byte_to_linear((color >> 16) & 255u));
+    const uint32_t g = xbox360_float_to_u8(xbox360_srgb_byte_to_linear((color >> 8) & 255u));
+    const uint32_t b = xbox360_float_to_u8(xbox360_srgb_byte_to_linear(color & 255u));
     return (a << 24) | (r << 16) | (g << 8) | b;
 }
 
@@ -153,8 +195,10 @@ static inline int xbox360_wrap_mip_texel(int index, int size, bool repeat, bool 
 static inline void xbox360_decode_texel_rgba8(const uint8_t *texel, bool srgb,
         float out[4]) {
     for (int channel = 0; channel < 3; ++channel) {
-        const float value = (float)texel[channel] / 255.0f;
-        out[channel] = srgb ? xbox360_srgb_to_linear_channel(value) : value;
+        /* sRGB sources use the byte table; a texel channel already has 8 bits,
+         * so the table value equals the powf conversion without the call. */
+        out[channel] = srgb ? xbox360_srgb_byte_to_linear(texel[channel]) :
+                (float)texel[channel] / 255.0f;
     }
     out[3] = (float)texel[3] / 255.0f;
 }
@@ -646,9 +690,9 @@ static inline float xbox360_auto_exposure_scene_average(const uint32_t *pixels,
     for (size_t i = 0; i < count; ++i) {
         const uint32_t pixel = pixels[i];
         if ((pixel >> 24) == 0u) continue;
-        const float r = xbox360_srgb_to_linear_channel(((pixel >> 16) & 255u) / 255.0f);
-        const float g = xbox360_srgb_to_linear_channel(((pixel >> 8) & 255u) / 255.0f);
-        const float b = xbox360_srgb_to_linear_channel((pixel & 255u) / 255.0f);
+        const float r = xbox360_srgb_byte_to_linear((pixel >> 16) & 255u);
+        const float g = xbox360_srgb_byte_to_linear((pixel >> 8) & 255u);
+        const float b = xbox360_srgb_byte_to_linear(pixel & 255u);
         float maximum = r > g ? r : g;
         if (b > maximum) maximum = b;
         sum += (double)maximum;
@@ -675,6 +719,15 @@ static inline float xbox360_auto_exposure_multiplier(float base_exposure,
         float auto_exposure_value, float grey) {
     const float denominator = auto_exposure_value > 1.0e-5f ? auto_exposure_value : 1.0e-5f;
     return base_exposure * (grey > 0.0f ? grey : 0.0f) / denominator;
+}
+
+/* Frame step for auto-exposure adaptation. A missing, zero or invalid frame
+ * delta falls back to 60 Hz. The step is capped so one long hitch cannot
+ * swing the exposure in a single frame. */
+static inline float xbox360_auto_exposure_delta(float frame_delta) {
+    if (!(frame_delta > 0.0f) || frame_delta != frame_delta) return 1.0f / 60.0f;
+    if (frame_delta > 0.25f) return 0.25f;
+    return frame_delta;
 }
 
 static inline void xbox360_apply_fog(const float color[3], const float fog_color[3],
@@ -1096,6 +1149,65 @@ static inline uint32_t xbox360_apply_ssao(uint32_t color, float occlusion,
     return result;
 }
 
+/* Depth-aware weight for the CPU SSAO blur. sharpness is Godot's
+ * Environment.ssao_bilateral_sharpness: a neighbour stops contributing when
+ * its depth differs from the centre by 1/sharpness of the centre depth. */
+static inline float xbox360_ssao_bilateral_weight(float center_depth,
+        float sample_depth, float sharpness) {
+    if (!(center_depth > 0.0f) || center_depth != center_depth) return 0.0f;
+    if (!(sample_depth > 0.0f) || sample_depth != sample_depth) return 1.0f;
+    if (!(sharpness > 0.0f)) sharpness = 1.0f;
+    if (sharpness > 64.0f) sharpness = 64.0f;
+    const float difference = fabsf(sample_depth - center_depth) / center_depth;
+    return xbox360_clampf(1.0f - difference * sharpness, 0.0f, 1.0f);
+}
+
+/* Bilateral blur of one float SSAO channel. Neighbours are weighted by
+ * xbox360_ssao_bilateral_weight, so an occlusion edge across a depth
+ * discontinuity stays sharp. temp must not alias occlusion. Radius is clamped
+ * to 4; radius 0 copies the channel unchanged. */
+static inline void xbox360_ssao_blur_channel(float *occlusion, float *temp,
+        const float *depths, int width, int height, int radius, float sharpness) {
+    if (!occlusion || !temp || !depths || width <= 0 || height <= 0) return;
+    if (radius > 4) radius = 4;
+    if (radius <= 0) {
+        const size_t count = (size_t)width * (size_t)height;
+        for (size_t i = 0; i < count; ++i) temp[i] = occlusion[i];
+        for (size_t i = 0; i < count; ++i) occlusion[i] = temp[i];
+        return;
+    }
+    for (int y = 0; y < height; ++y) {
+        for (int x = 0; x < width; ++x) {
+            const size_t index = (size_t)y * (size_t)width + (size_t)x;
+            const float center_depth = depths[index];
+            if (!(center_depth > 0.0f) || center_depth != center_depth ||
+                    center_depth >= 3.0e38f) {
+                temp[index] = occlusion[index];
+                continue;
+            }
+            float sum = 0.0f;
+            float weight_sum = 0.0f;
+            for (int dy = -radius; dy <= radius; ++dy) {
+                const int sy = y + dy;
+                if (sy < 0 || sy >= height) continue;
+                for (int dx = -radius; dx <= radius; ++dx) {
+                    const int sx = x + dx;
+                    if (sx < 0 || sx >= width) continue;
+                    const size_t sample_index = (size_t)sy * (size_t)width + (size_t)sx;
+                    const float weight = xbox360_ssao_bilateral_weight(center_depth,
+                            depths[sample_index], sharpness);
+                    if (!(weight > 0.0f)) continue;
+                    sum += occlusion[sample_index] * weight;
+                    weight_sum += weight;
+                }
+            }
+            temp[index] = weight_sum > 0.0f ? sum / weight_sum : occlusion[index];
+        }
+    }
+    const size_t count = (size_t)width * (size_t)height;
+    for (size_t i = 0; i < count; ++i) occlusion[i] = temp[i];
+}
+
 /* Depth-of-field focus factor. Near focus blurs in front of the focus
  * distance; far focus blurs behind it. Transition 0 is a hard step. */
 static inline float xbox360_dof_factor(float depth, float distance, float transition,
@@ -1127,17 +1239,23 @@ static inline uint32_t xbox360_lerp_argb(uint32_t from, uint32_t to, float amoun
 }
 
 /* 8-bit glow extraction. The threshold is clamped below 1 so white pixels
- * still contribute on the CPU byte framebuffer; strength scales extraction. */
+ * still contribute on the CPU byte framebuffer; strength scales extraction.
+ * luminance_cap is Godot's Environment.glow_hdr_luminance_cap: luminance above
+ * the cap is clamped before the threshold, so a low cap removes the brightest
+ * glow. Invalid or non-positive caps use the Godot default of 12. */
 static inline uint32_t xbox360_glow_extract(uint32_t color, float threshold,
-        float strength) {
+        float strength, float luminance_cap = 12.0f) {
     if ((color >> 24) == 0u) return 0;
     if (threshold != threshold || threshold < 0.0f) threshold = 0.0f;
     if (threshold > 0.99f) threshold = 0.99f;
     if (strength != strength || strength <= 0.0f) return 0;
+    if (!(luminance_cap > 0.0f) || luminance_cap != luminance_cap) luminance_cap = 12.0f;
+    if (luminance_cap > 64.0f) luminance_cap = 64.0f;
     const float r = (float)((color >> 16) & 255u) / 255.0f;
     const float g = (float)((color >> 8) & 255u) / 255.0f;
     const float b = (float)(color & 255u) / 255.0f;
-    const float luminance = r * 0.2126f + g * 0.7152f + b * 0.0722f;
+    float luminance = r * 0.2126f + g * 0.7152f + b * 0.0722f;
+    if (luminance > luminance_cap) luminance = luminance_cap;
     if (luminance <= threshold) return 0;
     float factor = (luminance - threshold) / (1.0f - threshold);
     factor = xbox360_clampf(factor, 0.0f, 1.0f) * strength;
@@ -1376,10 +1494,9 @@ static inline float xbox360_ssr_weight(float step_fraction, float roughness,
     return xbox360_clampf(weight * (0.05f + 0.95f * fresnel), 0.0f, 1.0f);
 }
 
-/* Pinned Godot 3.5.3 ParticlesMaterial emission shapes. The POINTS and
- * DIRECTED_POINTS shapes need the emission point texture, which this CPU path
- * does not sample, so they are rejected and documented instead of silently
- * spawning every particle at the emitter origin. */
+/* Pinned Godot 3.5.3 ParticlesMaterial emission shapes. The CPU spawn path has
+ * one branch per shape here, including the POINTS and DIRECTED_POINTS
+ * point-texture shapes, so unknown future shapes are the only rejected ones. */
 enum Xbox360ParticleEmissionShape {
     XBOX360_PARTICLE_EMISSION_POINT = 0,
     XBOX360_PARTICLE_EMISSION_SPHERE = 1,
@@ -1388,13 +1505,6 @@ enum Xbox360ParticleEmissionShape {
     XBOX360_PARTICLE_EMISSION_DIRECTED_POINTS = 4,
     XBOX360_PARTICLE_EMISSION_RING = 5
 };
-
-static inline bool xbox360_particle_emission_shape_supported(int shape) {
-    return shape == XBOX360_PARTICLE_EMISSION_POINT ||
-            shape == XBOX360_PARTICLE_EMISSION_SPHERE ||
-            shape == XBOX360_PARTICLE_EMISSION_BOX ||
-            shape == XBOX360_PARTICLE_EMISSION_RING;
-}
 
 /* Sample the sphere emission shell exactly like the pinned 3.5.3 particle
  * shader: two uniforms map to a point on the surface, not inside the volume. */
@@ -1424,6 +1534,68 @@ static inline uint32_t xbox360_particles_random_u32(uint32_t &state) {
 static inline float xbox360_particles_random01(uint32_t &state) {
     return (float)(xbox360_particles_random_u32(state) >> 8) *
             (1.0f / 16777216.0f);
+}
+
+/* Godot's ParticlesMaterial selects a row-major emission point using a
+ * uniform [0, point_count) index. Keep the helper deterministic for fixtures. */
+static inline int xbox360_particle_point_texture_index(float sample, int point_count) {
+    if (point_count <= 0) return -1;
+    if (!(sample >= 0.0f)) sample = 0.0f;
+    if (sample >= 1.0f) sample = 0.99999994f;
+    const int index = (int)(sample * (float)point_count);
+    return index < point_count ? index : point_count - 1;
+}
+
+/* Match ParticlesMaterial's directed-point tangent frame:
+ * tangent = cross(v0, normal), bitangent = cross(tangent, normal). */
+static inline void xbox360_particle_orient_to_emission_normal(
+        const float direction[3], const float normal[3], float result[3]) {
+    if (!direction || !normal || !result) return;
+    float n[3] = { normal[0], normal[1], normal[2] };
+    const float normal_length = sqrtf(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+    if (!(normal_length > 1.0e-6f)) {
+        result[0] = direction[0];
+        result[1] = direction[1];
+        result[2] = direction[2];
+        return;
+    }
+    /* The pinned ParticlesMaterial shader normalizes its tangent and
+     * bitangent, but uses the sampled normal as-is for the third basis axis. */
+    const float v0[3] = { 0.0f, fabsf(n[2]) < 0.999f ? 0.0f : 1.0f,
+            fabsf(n[2]) < 0.999f ? 1.0f : 0.0f };
+    float tangent[3] = {
+        v0[1] * n[2] - v0[2] * n[1],
+        v0[2] * n[0] - v0[0] * n[2],
+        v0[0] * n[1] - v0[1] * n[0]
+    };
+    const float tangent_length = sqrtf(tangent[0] * tangent[0] +
+            tangent[1] * tangent[1] + tangent[2] * tangent[2]);
+    if (!(tangent_length > 1.0e-6f)) {
+        result[0] = direction[0];
+        result[1] = direction[1];
+        result[2] = direction[2];
+        return;
+    }
+    const float inverse_tangent = 1.0f / tangent_length;
+    tangent[0] *= inverse_tangent; tangent[1] *= inverse_tangent; tangent[2] *= inverse_tangent;
+    const float bitangent[3] = {
+        tangent[1] * n[2] - tangent[2] * n[1],
+        tangent[2] * n[0] - tangent[0] * n[2],
+        tangent[0] * n[1] - tangent[1] * n[0]
+    };
+    result[0] = tangent[0] * direction[0] + bitangent[0] * direction[1] + n[0] * direction[2];
+    result[1] = tangent[1] * direction[0] + bitangent[1] * direction[1] + n[1] * direction[2];
+    result[2] = tangent[2] * direction[0] + bitangent[2] * direction[1] + n[2] * direction[2];
+}
+
+/* FLAG_DISABLE_Z uses the 2D normal texture's XY basis directly, matching
+ * ParticlesMaterial's mat2(normal.xy, normal.yx * vec2(1, -1)) transform. */
+static inline void xbox360_particle_orient_to_emission_normal_2d(
+        const float direction[3], const float normal[3], float result[3]) {
+    if (!direction || !normal || !result) return;
+    result[0] = normal[0] * direction[0] + normal[1] * direction[1];
+    result[1] = normal[1] * direction[0] - normal[0] * direction[1];
+    result[2] = 0.0f;
 }
 
 /* Godot ParticlesMaterial exposes angle and angular velocity in degrees. */
@@ -1462,6 +1634,51 @@ static inline float xbox360_particle_initial_phase(int index, int count,
             (sample - 0.5f) * randomness * inverse_count;
     phase = xbox360_clampf(phase, 0.0f, 1.0f);
     return phase * phase_duration;
+}
+
+/* Pinned Godot 3.5.3 VisualServer::ParticlesDrawOrder values. Draw order is a
+ * painting order: later entries cover earlier entries. */
+enum Xbox360ParticlesDrawOrder {
+    XBOX360_PARTICLES_DRAW_INDEX = 0,
+    XBOX360_PARTICLES_DRAW_LIFETIME = 1,
+    XBOX360_PARTICLES_DRAW_VIEW_DEPTH = 2
+};
+
+static inline float xbox360_particle_order_key(const float *keys, int index) {
+    const float value = keys[index];
+    if (value != value) return 3.402823466e+38f;
+    return value;
+}
+
+/* Stable draw-order permutation for CPU particles. output receives storage
+ * indices in painting order:
+ * - INDEX keeps storage order.
+ * - LIFETIME paints the particle with the least remaining life first, so
+ *   newer particles cover older ones.
+ * - VIEW_DEPTH paints the farthest view-space Z first. View-space Z is
+ *   negative in front of the camera, so the most negative value paints first.
+ * Ties keep storage order and NaN keys paint last. A missing key array falls
+ * back to INDEX order. Returns the number of written indices, or 0 for
+ * invalid arguments. */
+static inline int xbox360_particle_draw_order(int order, int count,
+        const float *remaining_lifetimes, const float *view_depths, int *output) {
+    if (!output || count <= 0) return 0;
+    for (int i = 0; i < count; ++i) output[i] = i;
+    const float *keys = NULL;
+    if (order == XBOX360_PARTICLES_DRAW_LIFETIME) keys = remaining_lifetimes;
+    else if (order == XBOX360_PARTICLES_DRAW_VIEW_DEPTH) keys = view_depths;
+    if (!keys) return count;
+    for (int i = 1; i < count; ++i) {
+        const int item = output[i];
+        const float key = xbox360_particle_order_key(keys, item);
+        int j = i - 1;
+        while (j >= 0 && xbox360_particle_order_key(keys, output[j]) > key) {
+            output[j + 1] = output[j];
+            --j;
+        }
+        output[j + 1] = item;
+    }
+    return count;
 }
 
 /* Sample a horizontal RGBA8 particle ramp with linear interpolation.
@@ -1627,8 +1844,8 @@ static inline int xbox360_select_lod_level(float distance, int lod_count,
 }
 
 /* Scale one sRGB colour channel in linear light and return an sRGB channel.
- * This is a helper for evaluating a linear-light shading path; the 3D renderer
- * still performs most lighting in display colour space. */
+ * The scene renderer uses the accumulator helpers below for its lighting; this
+ * single-channel form stays for small colour operations. */
 static inline float xbox360_linear_light_scale_channel(float srgb_color, float multiplier) {
     if (srgb_color != srgb_color || multiplier != multiplier) return srgb_color;
     if (srgb_color < 0.0f) srgb_color = 0.0f;
@@ -1640,9 +1857,77 @@ static inline float xbox360_linear_light_scale_channel(float srgb_color, float m
     return xbox360_linear_to_srgb_channel(linear);
 }
 
-/* Transparent-triangle sort key. Using the farthest vertex depth is more
- * conservative than the mean depth for back-to-front ordering, but it is still
- * not exact for intersecting or cyclic geometry. */
+/* Linear-light 3D vertex lighting. Ambient, light and specular-tint colours
+ * arrive as sRGB floats (the authored value divided by 255). They are decoded
+ * to linear, the diffuse and specular terms mix there, and the result is
+ * encoded back to sRGB for the 8-bit scene buffer. The scene renderer keeps
+ * the light geometry (direction, cone, attenuation) in rasterizer_xbox360.cpp
+ * and passes the resulting intensity here. */
+struct Xbox360LinearLightAccum {
+    float illumination[3];
+    float specular[3];
+};
+
+static inline void xbox360_linear_light_accumulator_clear(Xbox360LinearLightAccum &accum) {
+    for (int i = 0; i < 3; ++i) {
+        accum.illumination[i] = 0.0f;
+        accum.specular[i] = 0.0f;
+    }
+}
+
+static inline float xbox360_linear_light_clamp01(float value) {
+    if (!(value >= 0.0f)) return 0.0f;
+    return value > 1.0f ? 1.0f : value;
+}
+
+static inline void xbox360_linear_light_add_ambient(Xbox360LinearLightAccum &accum,
+        const float ambient_srgb[3], float diffuse_scale) {
+    if (!ambient_srgb || !(diffuse_scale >= 0.0f)) return;
+    for (int i = 0; i < 3; ++i) {
+        const float ambient = xbox360_srgb_to_linear_channel(
+                xbox360_linear_light_clamp01(ambient_srgb[i]));
+        accum.illumination[i] += ambient * diffuse_scale;
+    }
+}
+
+static inline void xbox360_linear_light_add_term(Xbox360LinearLightAccum &accum,
+        const float light_srgb[3], float intensity, bool negative,
+        float specular_intensity, const float tint_srgb[3]) {
+    if (!light_srgb || !(intensity == intensity) || intensity < 0.0f) return;
+    const float sign = negative ? -1.0f : 1.0f;
+    const bool has_specular = tint_srgb && specular_intensity > 0.0f &&
+            specular_intensity == specular_intensity;
+    for (int i = 0; i < 3; ++i) {
+        const float light = xbox360_srgb_to_linear_channel(
+                xbox360_linear_light_clamp01(light_srgb[i]));
+        accum.illumination[i] += sign * light * intensity;
+        if (has_specular) {
+            const float tint = xbox360_srgb_to_linear_channel(
+                    xbox360_linear_light_clamp01(tint_srgb[i]));
+            accum.specular[i] += sign * light * specular_intensity * tint;
+        }
+    }
+}
+
+static inline void xbox360_linear_light_resolve(const float albedo_srgb[3],
+        const Xbox360LinearLightAccum &accum, float out_srgb[3]) {
+    if (!albedo_srgb || !out_srgb) return;
+    for (int i = 0; i < 3; ++i) {
+        float illumination = accum.illumination[i];
+        if (!(illumination == illumination)) illumination = 0.0f;
+        if (illumination < 0.0f) illumination = 0.0f;
+        if (illumination > 4.0f) illumination = 4.0f;
+        float linear = xbox360_srgb_to_linear_channel(
+                xbox360_linear_light_clamp01(albedo_srgb[i])) * illumination;
+        const float specular = accum.specular[i];
+        if (specular == specular) linear += specular;
+        out_srgb[i] = xbox360_linear_to_srgb_channel(linear);
+    }
+}
+
+/* Transparent-triangle sort key. The farthest vertex depth gives the first
+ * order pass in xbox360_order_transparent_triangles(); the screen-space depth
+ * planes then correct pairs that overlap. */
 static inline float xbox360_transparent_triangle_depth_key(float d0, float d1, float d2) {
     float key = d0;
     if (d1 != d1 || d2 != d2 || d0 != d0) return 0.0f;
@@ -1650,27 +1935,6 @@ static inline float xbox360_transparent_triangle_depth_key(float d0, float d1, f
     if (d2 > key) key = d2;
     if (key != key) return 0.0f;
     return key;
-}
-
-/* Back-to-front transparent ordering. Stable for equal depths and independent
- * of input order when depths differ. */
-static inline int xbox360_sort_transparent_back_to_front(float *depths, int *indices, int count) {
-    if (!depths || !indices || count <= 0) return 0;
-    for (int i = 0; i < count; ++i) indices[i] = i;
-    for (int i = 1; i < count; ++i) {
-        const int index = indices[i];
-        const float depth = depths[index];
-        int j = i - 1;
-        while (j >= 0) {
-            const int other = indices[j];
-            const float other_depth = depths[other];
-            if (!(other_depth < depth)) break;
-            indices[j + 1] = other;
-            --j;
-        }
-        indices[j + 1] = index;
-    }
-    return count;
 }
 
 
@@ -1751,6 +2015,37 @@ static inline uint32_t xbox360_resolve_msaa_samples(const uint32_t *samples, int
     return result;
 }
 
+/* Sample position inside one pixel for CPU multisampling. Count 2 uses two
+ * diagonal samples; count 4 uses the rotated-grid layout; other counts fall
+ * back to the pixel centre (single-sample behaviour). Offsets are relative to
+ * the pixel's upper-left corner and stay inside [0, 1). */
+static inline void xbox360_msaa_sample_offset(int sample, int count, float *out_x,
+        float *out_y) {
+    static const float sample_4x[4][2] = {
+        { 0.375f, 0.125f },
+        { 0.875f, 0.375f },
+        { 0.125f, 0.625f },
+        { 0.625f, 0.875f }
+    };
+    static const float sample_2x[2][2] = {
+        { 0.25f, 0.25f },
+        { 0.75f, 0.75f }
+    };
+    float x = 0.5f;
+    float y = 0.5f;
+    if (count == 4) {
+        const int index = sample >= 0 && sample < 4 ? sample : 0;
+        x = sample_4x[index][0];
+        y = sample_4x[index][1];
+    } else if (count == 2) {
+        const int index = sample >= 0 && sample < 2 ? sample : 0;
+        x = sample_2x[index][0];
+        y = sample_2x[index][1];
+    }
+    if (out_x) *out_x = x;
+    if (out_y) *out_y = y;
+}
+
 /* Depth span of a transparent triangle and an overlap test for two spans.
  * These helpers support conservative transparent ordering diagnostics; the
  * renderer still uses the farthest-vertex depth key and is not exact for
@@ -1776,6 +2071,139 @@ static inline bool xbox360_transparent_triangles_overlap(float min_a, float max_
     if (min_a > max_a) { const float swap = min_a; min_a = max_a; max_a = swap; }
     if (min_b > max_b) { const float swap = min_b; min_b = max_b; max_b = swap; }
     return !(max_a < min_b || max_b < min_a);
+}
+
+/* Screen-space triangle for transparent ordering. After the perspective
+ * divide, depth is affine over the triangle in screen space, so each triangle
+ * has a depth plane d = a*x + b*y + c. Ordering with these planes is more
+ * exact than the farthest-vertex key: two triangles that share screen area are
+ * compared where they overlap, not by their extreme depths. */
+struct Xbox360TransparentOrderTriangle {
+    float x[3];
+    float y[3];
+    float depth[3];
+};
+
+/* Solve the screen-space depth plane through the three vertices. Returns false
+ * for a degenerate screen triangle, for example one collapsed to a line. */
+static inline bool xbox360_transparent_depth_plane(
+        const Xbox360TransparentOrderTriangle &triangle, float *a, float *b, float *c) {
+    const double x0 = triangle.x[0], y0 = triangle.y[0];
+    const double x1 = triangle.x[1], y1 = triangle.y[1];
+    const double x2 = triangle.x[2], y2 = triangle.y[2];
+    const double det = x0 * (y1 - y2) - y0 * (x1 - x2) + (x1 * y2 - x2 * y1);
+    if (!(det > 1.0e-9 || det < -1.0e-9)) return false;
+    const double d0 = triangle.depth[0], d1 = triangle.depth[1], d2 = triangle.depth[2];
+    if (a) *a = (float)((d0 * (y1 - y2) - y0 * (d1 - d2) + (d1 * y2 - d2 * y1)) / det);
+    if (b) *b = (float)((x0 * (d1 - d2) - d0 * (x1 - x2) + (x1 * d2 - x2 * d1)) / det);
+    if (c) *c = (float)((x0 * (y1 * d2 - y2 * d1) - y0 * (x1 * d2 - x2 * d1) +
+            d0 * (x1 * y2 - x2 * y1)) / det);
+    return true;
+}
+
+static inline float xbox360_transparent_plane_depth(float a, float b, float c,
+        float x, float y) {
+    return a * x + b * y + c;
+}
+
+/* Compare two triangles where they share screen area. Returns 1 when the first
+ * triangle is behind the second over the whole shared area, -1 when it is in
+ * front, and 0 when the pair is ambiguous: the screen boxes miss each other or
+ * the depth planes cross inside the shared box. */
+static inline int xbox360_transparent_triangle_depth_relation(
+        const Xbox360TransparentOrderTriangle &first,
+        const Xbox360TransparentOrderTriangle &second) {
+    float a0 = 0.0f, b0 = 0.0f, c0 = 0.0f;
+    float a1 = 0.0f, b1 = 0.0f, c1 = 0.0f;
+    if (!xbox360_transparent_depth_plane(first, &a0, &b0, &c0)) return 0;
+    if (!xbox360_transparent_depth_plane(second, &a1, &b1, &c1)) return 0;
+    float left = first.x[0], right = first.x[0];
+    float top = first.y[0], bottom = first.y[0];
+    for (int i = 1; i < 3; ++i) {
+        if (first.x[i] < left) left = first.x[i];
+        if (first.x[i] > right) right = first.x[i];
+        if (first.y[i] < top) top = first.y[i];
+        if (first.y[i] > bottom) bottom = first.y[i];
+    }
+    float second_left = second.x[0], second_right = second.x[0];
+    float second_top = second.y[0], second_bottom = second.y[0];
+    for (int i = 1; i < 3; ++i) {
+        if (second.x[i] < second_left) second_left = second.x[i];
+        if (second.x[i] > second_right) second_right = second.x[i];
+        if (second.y[i] < second_top) second_top = second.y[i];
+        if (second.y[i] > second_bottom) second_bottom = second.y[i];
+    }
+    if (second_left > left) left = second_left;
+    if (second_right < right) right = second_right;
+    if (second_top > top) top = second_top;
+    if (second_bottom < bottom) bottom = second_bottom;
+    if (!(right > left) || !(bottom > top)) return 0;
+    float minimum = 0.0f;
+    float maximum = 0.0f;
+    for (int corner = 0; corner < 4; ++corner) {
+        const float sx = (corner & 1) ? right : left;
+        const float sy = (corner & 2) ? bottom : top;
+        const float difference = xbox360_transparent_plane_depth(a0, b0, c0, sx, sy) -
+                xbox360_transparent_plane_depth(a1, b1, c1, sx, sy);
+        if (corner == 0) { minimum = difference; maximum = difference; }
+        if (difference < minimum) minimum = difference;
+        if (difference > maximum) maximum = difference;
+    }
+    /* Larger depth is farther from the camera. */
+    if (minimum > 0.0f) return 1;
+    if (maximum < 0.0f) return -1;
+    return 0;
+}
+
+/* Back-to-front transparent ordering with a Newell-style pass. The order starts
+ * from the farthest-vertex key, then adjacent pairs swap when their depth
+ * planes prove that the later triangle is behind the earlier one over their
+ * shared screen area. Returns true when no adjacent pair is provably wrong.
+ * Returns false when the pairwise relations form a cycle; the order is then the
+ * best available pass result, and the caller reports the conflict once. This
+ * fixes ordering for triangles that overlap in depth but do not intersect. It
+ * does not split geometry, so intersecting or cyclic triangles stay
+ * approximate. */
+static inline bool xbox360_order_transparent_triangles(
+        const Xbox360TransparentOrderTriangle *triangles, int count, int *order) {
+    if (!order) return false;
+    if (count <= 0) return true;
+    if (!triangles) return false;
+    for (int i = 0; i < count; ++i) {
+        const float key = xbox360_transparent_triangle_depth_key(
+                triangles[i].depth[0], triangles[i].depth[1], triangles[i].depth[2]);
+        int j = i - 1;
+        while (j >= 0) {
+            const int other = order[j];
+            const float other_key = xbox360_transparent_triangle_depth_key(
+                    triangles[other].depth[0], triangles[other].depth[1],
+                    triangles[other].depth[2]);
+            if (!(other_key < key)) break;
+            order[j + 1] = other;
+            --j;
+        }
+        order[j + 1] = i;
+    }
+    const int max_passes = count > 2 ? count : 2;
+    for (int pass = 0; pass < max_passes; ++pass) {
+        bool swapped = false;
+        for (int i = 0; i + 1 < count; ++i) {
+            const int near_index = order[i];
+            const int far_index = order[i + 1];
+            if (xbox360_transparent_triangle_depth_relation(
+                    triangles[far_index], triangles[near_index]) == 1) {
+                order[i] = far_index;
+                order[i + 1] = near_index;
+                swapped = true;
+            }
+        }
+        if (!swapped) break;
+    }
+    for (int i = 0; i + 1 < count; ++i) {
+        if (xbox360_transparent_triangle_depth_relation(
+                triangles[order[i + 1]], triangles[order[i]]) == 1) return false;
+    }
+    return true;
 }
 
 /* Compute a grouping key for 2D canvas draw batching. Items with the same key

@@ -156,6 +156,10 @@ void Xbox360XenosGpuBackend::mark_unsupported() {
     frame_plan.reject(XBOX360_XENOS_REJECT_UNSUPPORTED_FEATURE);
 }
 
+void Xbox360XenosGpuBackend::reject_canvas_item() {
+    (void)frame_plan.record_canvas_item();
+}
+
 bool Xbox360XenosGpuBackend::append_vertex(
         float p_x, float p_y, float p_z, float p_w, uint32_t p_argb) {
     if (!vertex_buffer || fence_guard.blocks_gpu_buffer_writes() || !frame_plan.can_append(1)) {

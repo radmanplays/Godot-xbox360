@@ -110,6 +110,44 @@ int main() {
     assert(plan.can_submit(6));
     assert(!plan.can_submit(12));
 
+    /* CanvasItems, screen blits, nested Viewports and transparent draws each
+     * reject the frame with a named reason and never record. */
+    const uint32_t extra_reasons[4] = {
+        XBOX360_XENOS_REJECT_CANVAS_ITEM,
+        XBOX360_XENOS_REJECT_SCREEN_BLIT,
+        XBOX360_XENOS_REJECT_NESTED_VIEWPORT,
+        XBOX360_XENOS_REJECT_TRANSPARENT_DRAW
+    };
+    for (int i = 0; i < 4; ++i) {
+        plan.begin_frame(true, 9);
+        assert(plan.record_clear());
+        assert(plan.begin_scene(true));
+        assert(plan.record_vertices(6));
+        bool recorded = true;
+        if (i == 0) recorded = plan.record_canvas_item();
+        else if (i == 1) recorded = plan.record_screen_blit();
+        else if (i == 2) recorded = plan.record_nested_viewport();
+        else recorded = plan.record_transparent_draw();
+        assert(!recorded);
+        assert((plan.rejection_mask_value() & extra_reasons[i]) != 0);
+        assert(!plan.is_supported());
+        assert(!plan.can_append(3));
+        assert(!plan.can_submit(6));
+        assert(plan.vertex_count() == 6);
+    }
+
+    /* Rejections accumulate: a frame that hits two different limits reports
+     * both reasons and stays rejected after the second one. */
+    plan.begin_frame(true, 9);
+    assert(plan.record_clear());
+    assert(plan.begin_scene(true));
+    assert(plan.record_vertices(9));
+    plan.reject(XBOX360_XENOS_REJECT_TRANSPARENT_DRAW);
+    plan.reject(XBOX360_XENOS_REJECT_UNSUPPORTED_FEATURE);
+    assert((plan.rejection_mask_value() & XBOX360_XENOS_REJECT_TRANSPARENT_DRAW) != 0);
+    assert((plan.rejection_mask_value() & XBOX360_XENOS_REJECT_UNSUPPORTED_FEATURE) != 0);
+    assert(!plan.can_submit(9));
+
     /* reject(0) falls back to the unsupported-feature reason. */
     plan.begin_frame(true, 9);
     assert(plan.record_clear());
