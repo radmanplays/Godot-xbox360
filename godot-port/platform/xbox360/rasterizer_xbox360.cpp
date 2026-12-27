@@ -690,16 +690,27 @@ void RasterizerCanvasXbox360::canvas_render_items(Item *item, int p_z, const Col
         const int item_light_mode = storage && item_material.is_valid() ?
                 storage->material_get_canvas_light_mode(item_material) :
                 (int)XBOX360_CANVAS_LIGHT_MODE_SHADED;
+        /* Header-only materials contribute blend/light render modes, which this
+         * path implements. A shader whose fragment body is a single constant
+         * tint statement also runs: the item colour is multiplied by that
+         * tint, which is what the statement does in Godot's fragment stage.
+         * Every other body keeps the unsupported diagnostic. */
+        Color canvas_shader_tint(1.0f, 1.0f, 1.0f, 1.0f);
+        bool canvas_shader_tint_applies = false;
         if (ci->material.is_valid() || ci->material_owner) {
-            /* Header-only materials contribute blend/light render modes, which
-             * this path implements. Only a real shader body needs the
-             * unsupported diagnostic. */
             bool custom_shader_code = false;
             if (storage && item_material.is_valid()) {
                 const RID item_shader = storage->material_get_shader(item_material);
                 if (item_shader.is_valid()) {
                     const CharString shader_utf8 = storage->shader_get_code(item_shader).utf8();
-                    custom_shader_code = xbox360_shader_has_custom_code(shader_utf8.get_data());
+                    float shader_tint[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+                    if (xbox360_canvas_shader_constant_tint(shader_utf8.get_data(), shader_tint)) {
+                        canvas_shader_tint = Color(shader_tint[0], shader_tint[1],
+                                shader_tint[2], shader_tint[3]);
+                        canvas_shader_tint_applies = true;
+                    } else {
+                        custom_shader_code = xbox360_shader_has_custom_code(shader_utf8.get_data());
+                    }
                 }
             }
             if (custom_shader_code) {
@@ -816,7 +827,10 @@ void RasterizerCanvasXbox360::canvas_render_items(Item *item, int p_z, const Col
         for (int render_pass = 0; render_pass < pass_count; ++render_pass) {
             const bool base_pass = draw_base && render_pass == 0;
             const int light_index = draw_base ? render_pass - 1 : render_pass;
-            const Color item_modulate = base_pass ? base_item_modulate : ci->final_modulate;
+            Color item_modulate = base_pass ? base_item_modulate : ci->final_modulate;
+            if (canvas_shader_tint_applies) {
+                item_modulate *= canvas_shader_tint;
+            }
             canvas.reset_clip();
             if (ci->final_clip_owner) {
                 set_clip_rect(canvas, ci->final_clip_rect);

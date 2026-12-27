@@ -109,6 +109,112 @@ static inline bool xbox360_shader_has_custom_code(const char *source) {
             xbox360_shader_source_has_token(source, source_end, "vertex");
 }
 
+static inline const char *xbox360_shader_skip_space(const char *cursor, const char *end) {
+    while (cursor < end && (*cursor == ' ' || *cursor == '\t' || *cursor == '\n' || *cursor == '\r')) {
+        ++cursor;
+    }
+    return cursor;
+}
+
+static inline bool xbox360_shader_match_text(const char **cursor, const char *end, const char *text) {
+    const char *scan = *cursor;
+    for (const char *expected = text; *expected; ++expected, ++scan) {
+        if (scan >= end || *scan != *expected) return false;
+    }
+    *cursor = scan;
+    return true;
+}
+
+static inline bool xbox360_shader_parse_number(const char **cursor, const char *end, float *value) {
+    const char *scan = *cursor;
+    bool negative = false;
+    if (scan < end && (*scan == '-' || *scan == '+')) {
+        negative = *scan == '-';
+        ++scan;
+    }
+    double result = 0.0;
+    bool any_digit = false;
+    while (scan < end && *scan >= '0' && *scan <= '9') {
+        result = result * 10.0 + (double)(*scan - '0');
+        ++scan;
+        any_digit = true;
+    }
+    if (scan < end && *scan == '.') {
+        ++scan;
+        double scale = 0.1;
+        while (scan < end && *scan >= '0' && *scan <= '9') {
+            result += (double)(*scan - '0') * scale;
+            scale *= 0.1;
+            ++scan;
+            any_digit = true;
+        }
+    }
+    if (!any_digit) return false;
+    if (value) *value = (float)(negative ? -result : result);
+    *cursor = scan;
+    return true;
+}
+
+/* CanvasItem fragment-tint subset. The CPU canvas runs no shader interpreter,
+ * so it accepts one narrowly defined body: a `canvas_item` shader with no
+ * uniforms whose fragment function is exactly one statement,
+ *   COLOR = COLOR * vec4(r, g, b, a);
+ * or the `COLOR *= vec4(r, g, b, a);` form. The four numbers are returned as
+ * written and the caller multiplies the item colour by them, which is what
+ * that statement does in Godot's fragment stage. Any other body returns false
+ * and keeps the unsupported diagnostic. */
+static inline bool xbox360_canvas_shader_constant_tint(const char *source, float tint[4]) {
+    if (!source || !tint) return false;
+    const char *end = source + strlen(source);
+    const char *shader_type = xbox360_shader_find_token(source, end, "shader_type");
+    if (!shader_type) return false;
+    const char *type_end = xbox360_shader_statement_end(shader_type, end);
+    if (!xbox360_shader_source_has_token(shader_type, type_end, "canvas_item")) return false;
+    if (xbox360_shader_source_has_token(source, end, "uniform")) return false;
+    const char *function = xbox360_shader_find_token(type_end, end, "void");
+    if (!function) return false;
+    const char *cursor = xbox360_shader_skip_space(function + 4, end);
+    if (!xbox360_shader_match_text(&cursor, end, "fragment")) return false;
+    cursor = xbox360_shader_skip_space(cursor, end);
+    if (!xbox360_shader_match_text(&cursor, end, "(")) return false;
+    cursor = xbox360_shader_skip_space(cursor, end);
+    if (!xbox360_shader_match_text(&cursor, end, ")")) return false;
+    cursor = xbox360_shader_skip_space(cursor, end);
+    if (!xbox360_shader_match_text(&cursor, end, "{")) return false;
+    cursor = xbox360_shader_skip_space(cursor, end);
+    if (!xbox360_shader_match_text(&cursor, end, "COLOR")) return false;
+    cursor = xbox360_shader_skip_space(cursor, end);
+    if (xbox360_shader_match_text(&cursor, end, "*=")) {
+        /* The compound form keeps the sampled colour on the left. */
+    } else {
+        if (!xbox360_shader_match_text(&cursor, end, "=")) return false;
+        cursor = xbox360_shader_skip_space(cursor, end);
+        if (!xbox360_shader_match_text(&cursor, end, "COLOR")) return false;
+        cursor = xbox360_shader_skip_space(cursor, end);
+        if (!xbox360_shader_match_text(&cursor, end, "*")) return false;
+    }
+    cursor = xbox360_shader_skip_space(cursor, end);
+    if (!xbox360_shader_match_text(&cursor, end, "vec4")) return false;
+    cursor = xbox360_shader_skip_space(cursor, end);
+    if (!xbox360_shader_match_text(&cursor, end, "(")) return false;
+    for (int channel = 0; channel < 4; ++channel) {
+        cursor = xbox360_shader_skip_space(cursor, end);
+        if (!xbox360_shader_parse_number(&cursor, end, &tint[channel])) return false;
+        cursor = xbox360_shader_skip_space(cursor, end);
+        if (channel < 3) {
+            if (!xbox360_shader_match_text(&cursor, end, ",")) return false;
+        } else if (!xbox360_shader_match_text(&cursor, end, ")")) {
+            return false;
+        }
+    }
+    cursor = xbox360_shader_skip_space(cursor, end);
+    if (!xbox360_shader_match_text(&cursor, end, ";")) return false;
+    cursor = xbox360_shader_skip_space(cursor, end);
+    if (!xbox360_shader_match_text(&cursor, end, "}")) return false;
+    cursor = xbox360_shader_skip_space(cursor, end);
+    return cursor == end;
+}
+
 static inline int xbox360_material_cull_mode_from_shader_source(const char *source) {
     if (!source) return XBOX360_MATERIAL_CULL_BACK;
     const char *source_end = source + strlen(source);
