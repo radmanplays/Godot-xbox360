@@ -127,6 +127,8 @@ class RenderingFeatureTests(unittest.TestCase):
         self.assertIn("texture_normal", renderer)
         self.assertIn("normal_texture_sampling.sampling, uv.x, uv.y", renderer)
         self.assertIn("xbox360_apply_tangent_space_normal_map", renderer)
+        self.assertIn("xbox360_interpolate_normal_map_frame", features)
+        self.assertIn("xbox360_interpolate_normal_map_frame", (ROOT / "tests/test_rendering_features.cpp").read_text(encoding="utf-8"))
         self.assertIn("xbox360_particle_turbulence_force", renderer)
         self.assertIn("storage->skeleton_get_bone_count(instance->skeleton)", renderer)
         self.assertIn("storage->skeleton_bone_get_transform(instance->skeleton, bone)", renderer)
