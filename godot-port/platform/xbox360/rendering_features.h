@@ -1194,9 +1194,9 @@ static inline float xbox360_shadow_pcf_visibility(const float *samples,
 }
 
 /* Normal-map helpers. Godot 3.5 decodes normal-map RGB as tangent-space
- * normals in [-1,1]. The port has no normal-map decode path yet. This
- * helper converts 0..1 RGB to a unit tangent-space normal, with NaN and
- * zero-length guards. */
+ * normals in [-1,1]. This helper converts 0..1 RGB to a unit tangent-space
+ * normal, with NaN and zero-length guards. The renderer currently applies
+ * decoded normals at vertices; per-fragment sampling remains separate work. */
 static inline void xbox360_normal_map_decode(float r, float g, float b, float out_normal[3]) {
     if (!out_normal) return;
     if (!(r == r)) r = 0.5f;
@@ -1303,7 +1303,6 @@ static inline bool xbox360_interpolate_normal_map_frame(
     if (!(tangent_length_sq > 1.0e-12) || tangent_length_sq != tangent_length_sq) return false;
     const double inverse_tangent_length = 1.0 / sqrt(tangent_length_sq);
     for (int component = 0; component < 3; ++component) {
-        normal[component] *= 1.0;
         tangent[component] *= inverse_tangent_length;
         if (!(normal[component] == normal[component]) ||
                 !(tangent[component] == tangent[component]) ||
