@@ -527,6 +527,41 @@ int main() {
                 nullptr, false);
         assert(fabsf(pbr_accum.specular[0]) < 1.0e-6f);
 
+        /* Ambient reflection: a constant environment, faded out by roughness. */
+        assert(xbox360_pbr_ambient_weight(0.0f) == 1.0f);
+        assert(fabsf(xbox360_pbr_ambient_weight(0.25f) - 0.75f) < 1.0e-6f);
+        assert(xbox360_pbr_ambient_weight(1.0f) == 0.0f);
+        assert(xbox360_pbr_ambient_weight(3.0f) == 0.0f);
+        assert(xbox360_pbr_ambient_weight(NAN) == 0.0f);
+
+        Xbox360LinearLightAccum ambient_accum;
+        const float view_fresnel[3] = { 0.5f, 0.5f, 0.5f };
+        xbox360_linear_light_accumulator_clear(ambient_accum);
+        xbox360_linear_light_add_ambient_specular(ambient_accum, white_light,
+                view_fresnel, 0.0f);
+        assert(fabsf(ambient_accum.specular[0] - 0.5f) < 1.0e-6f);
+        assert(ambient_accum.illumination[0] == 0.0f);
+        xbox360_linear_light_accumulator_clear(ambient_accum);
+        xbox360_linear_light_add_ambient_specular(ambient_accum, white_light,
+                view_fresnel, 0.5f);
+        assert(fabsf(ambient_accum.specular[0] - 0.25f) < 1.0e-6f);
+        xbox360_linear_light_accumulator_clear(ambient_accum);
+        xbox360_linear_light_add_ambient_specular(ambient_accum, white_light,
+                view_fresnel, 1.0f);
+        assert(ambient_accum.specular[0] == 0.0f);
+        xbox360_linear_light_add_ambient_specular(ambient_accum, white_light,
+                view_fresnel, NAN);
+        assert(ambient_accum.specular[0] == 0.0f);
+        xbox360_linear_light_add_ambient_specular(ambient_accum, white_light,
+                nullptr, 0.0f);
+        assert(ambient_accum.specular[0] == 0.0f);
+        const float nan_fresnel_channel[3] = { NAN, 0.5f, 0.5f };
+        xbox360_linear_light_accumulator_clear(ambient_accum);
+        xbox360_linear_light_add_ambient_specular(ambient_accum, white_light,
+                nan_fresnel_channel, 0.0f);
+        assert(ambient_accum.specular[0] == 0.0f);
+        assert(fabsf(ambient_accum.specular[1] - 0.5f) < 1.0e-6f);
+
         uint32_t aa_pixels[8 * 8];
         Xbox360SoftwareCanvas aa_canvas;
         aa_canvas.configure(aa_pixels, 8, 8);
