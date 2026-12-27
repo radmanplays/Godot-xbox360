@@ -1449,6 +1449,47 @@ void RasterizerStorageXbox360::render_target_set_position(RID p_render_target, i
     target->position_y = p_y;
 }
 
+/* Allocate or release the CPU sample planes for the target's current size and
+ * requested MSAA mode. A failed or oversized allocation falls back to a
+ * single sample with one diagnostic instead of leaving partial storage. */
+void RasterizerStorageXbox360::render_target_configure_msaa(RenderTargetData *p_target) {
+    if (!p_target) return;
+    if (p_target->msaa_color) memdelete_arr(p_target->msaa_color);
+    if (p_target->msaa_depth) memdelete_arr(p_target->msaa_depth);
+    p_target->msaa_color = NULL;
+    p_target->msaa_depth = NULL;
+    const int samples = p_target->msaa_samples;
+    if (samples <= 1 || p_target->width <= 0 || p_target->height <= 0) return;
+    const uint64_t pixel_count = (uint64_t)p_target->width * (uint64_t)p_target->height;
+    const uint64_t sample_count = pixel_count * (uint64_t)samples;
+    /* Eight bytes per sample (32-bit colour plus float depth); keep the extra
+     * surfaces inside a 32 MiB budget. */
+    if (sample_count > (4u * 1024u * 1024u) ||
+            sample_count > (uint64_t)SIZE_MAX / sizeof(uint32_t) ||
+            sample_count > (uint64_t)SIZE_MAX / sizeof(float)) {
+        p_target->msaa_samples = 1;
+        report_unsupported_render_target_effect(UNSUPPORTED_RT_MEMORY_LIMIT,
+                "render-target multisample allocation above the 32 MiB budget");
+        return;
+    }
+    uint32_t *new_color = memnew_arr(uint32_t, (size_t)sample_count);
+    float *new_depth = memnew_arr(float, (size_t)sample_count);
+    if (!new_color || !new_depth) {
+        if (new_color) memdelete_arr(new_color);
+        if (new_depth) memdelete_arr(new_depth);
+        p_target->msaa_samples = 1;
+        report_unsupported_render_target_effect(UNSUPPORTED_RT_ALLOCATION,
+                "render-target multisample allocation failure");
+        return;
+    }
+    for (uint64_t i = 0; i < sample_count; ++i) {
+        new_color[i] = 0x00000000u;
+        new_depth[i] = FLT_MAX;
+    }
+    p_target->msaa_color = new_color;
+    p_target->msaa_depth = new_depth;
+}
+
 void RasterizerStorageXbox360::render_target_set_size(RID p_render_target, int p_width, int p_height) {
     RenderTargetData *target = render_target_get_data(p_render_target);
     ERR_FAIL_NULL(target);
@@ -1460,8 +1501,12 @@ void RasterizerStorageXbox360::render_target_set_size(RID p_render_target, int p
     if (p_width == 0 || p_height == 0) {
         if (target->pixels) memdelete_arr(target->pixels);
         if (target->depth) memdelete_arr(target->depth);
+        if (target->msaa_color) memdelete_arr(target->msaa_color);
+        if (target->msaa_depth) memdelete_arr(target->msaa_depth);
         target->pixels = NULL;
         target->depth = NULL;
+        target->msaa_color = NULL;
+        target->msaa_depth = NULL;
         target->width = 0;
         target->height = 0;
         target->used = false;
@@ -1504,6 +1549,7 @@ void RasterizerStorageXbox360::render_target_set_size(RID p_render_target, int p
     target->width = p_width;
     target->height = p_height;
     target->used = false;
+    render_target_configure_msaa(target);
     texture_allocate(target->texture, p_width, p_height, 1, Image::FORMAT_RGBA8);
     if (target->depth_texture.is_valid())
         texture_allocate(target->depth_texture, p_width, p_height, 1, Image::FORMAT_RGBA8);
@@ -1572,9 +1618,22 @@ void RasterizerStorageXbox360::render_target_clear_used(RID p_render_target) {
 }
 
 void RasterizerStorageXbox360::render_target_set_msaa(RID p_render_target, VS::ViewportMSAA p_msaa) {
-    (void)p_render_target;
-    if (p_msaa != VS::VIEWPORT_MSAA_DISABLED)
-        report_unsupported_render_target_effect(UNSUPPORTED_RT_MSAA, "multisample antialiasing");
+    RenderTargetData *target = render_target_get_data(p_render_target);
+    ERR_FAIL_NULL(target);
+    int samples = 1;
+    if (p_msaa == VS::VIEWPORT_MSAA_2X) samples = 2;
+    else if (p_msaa == VS::VIEWPORT_MSAA_4X) samples = 4;
+    else if (p_msaa != VS::VIEWPORT_MSAA_DISABLED) {
+        /* 8x, 16x and external multisampling need storage this CPU path does
+         * not allocate. Keep 1x and report the request once. */
+        report_unsupported_render_target_effect(UNSUPPORTED_RT_MSAA,
+                "multisample antialiasing above 4x");
+        return;
+    }
+    if (target->msaa_samples == samples &&
+            (samples == 1 || target->msaa_color)) return;
+    target->msaa_samples = samples;
+    render_target_configure_msaa(target);
 }
 
 void RasterizerStorageXbox360::render_target_set_use_fxaa(RID p_render_target, bool p_fxaa) {
@@ -3221,6 +3280,8 @@ bool RasterizerStorageXbox360::free(RID p_rid) {
             RasterizerStorageDummy::free(target->depth_texture);
         if (target->pixels) memdelete_arr(target->pixels);
         if (target->depth) memdelete_arr(target->depth);
+        if (target->msaa_color) memdelete_arr(target->msaa_color);
+        if (target->msaa_depth) memdelete_arr(target->msaa_depth);
         memdelete(target);
         return true;
     }
@@ -4755,6 +4816,9 @@ void RasterizerSceneXbox360::render_scene(const Transform &p_cam_transform,
         gpu_backend->mark_unsupported();
     }
 
+    /* Reseed the sample planes from the base surfaces: an earlier clear or a
+     * 2D overlay may have changed them since the last resolve. */
+    renderer.sync_samples();
     renderer.clear_depth();
     ++cache_frame;
     transparent_triangles.clear();
@@ -5012,6 +5076,10 @@ void RasterizerSceneXbox360::render_scene(const Transform &p_cam_transform,
         }
     }
     transparent_triangles.clear();
+
+    /* Collapse multisampled geometry into the base colour/depth surfaces
+     * before post-processing, which reads them directly. */
+    renderer.resolve_samples();
 
     /* CPU screen-space reflection: reconstruct view-space position and a
      * depth-gradient normal, reflect the view ray, then march it through the
@@ -5662,6 +5730,13 @@ void RasterizerXbox360::configure_current_render_target() {
     scene_xbox360.set_transparent_target(transparent_target);
     scene_xbox360.configure(current_framebuffer, current_depthbuffer,
             (int)current_width, (int)current_height);
+    RasterizerStorageXbox360::RenderTargetData *sample_target =
+            current_render_target.is_valid() ?
+            storage_xbox360.render_target_get_data(current_render_target) : NULL;
+    scene_xbox360.set_sample_surfaces(
+            sample_target ? sample_target->msaa_color : NULL,
+            sample_target ? sample_target->msaa_depth : NULL,
+            sample_target ? sample_target->msaa_samples : 1);
 }
 
 void RasterizerXbox360::set_current_render_target(RID p_render_target) {

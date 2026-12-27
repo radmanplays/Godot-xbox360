@@ -46,6 +46,15 @@ class RenderingFeatureTests(unittest.TestCase):
             ])
             subprocess.check_call([str(exe)])
 
+    def test_msaa_surface_storage_and_resolve(self):
+        with tempfile.TemporaryDirectory() as temp:
+            exe = Path(temp) / "msaa"
+            subprocess.check_call([
+                "c++", "-std=c++11", "-Wall", "-Wextra", "-Werror",
+                "-I", str(PORT), str(ROOT / "tests/test_msaa.cpp"), "-o", str(exe),
+            ])
+            subprocess.check_call([str(exe)])
+
     def test_texture_format_classification(self):
         with tempfile.TemporaryDirectory() as temp:
             exe = Path(temp) / "texture_format_helpers"
@@ -69,6 +78,13 @@ class RenderingFeatureTests(unittest.TestCase):
         self.assertIn("xbox360_tonemap_aces_fitted_curve", features)
         self.assertNotIn("case XBOX360_TONE_ACES:\n        case XBOX360_TONE_ACES_FITTED:", features)
         self.assertIn("xbox360_canvas_light_blend", features)
+        self.assertIn("xbox360_msaa_sample_offset", features)
+        self.assertIn("renderer.set_sample_buffers(p_color, p_depth, p_samples);", rasterizer_header)
+        self.assertIn("renderer.sync_samples();", renderer)
+        self.assertIn("renderer.resolve_samples();", renderer)
+        self.assertIn("VIEWPORT_MSAA_4X", renderer)
+        self.assertIn("render_target_configure_msaa", renderer)
+        self.assertIn("scene_xbox360.set_sample_surfaces(", renderer)
         self.assertIn("xbox360_sky_ray_from_inverse_projection", features)
         self.assertIn("xbox360_sky_panorama_uv", features)
         self.assertIn("xbox360_sky_apply_energy", features)

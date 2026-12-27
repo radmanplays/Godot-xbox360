@@ -225,6 +225,11 @@ class RasterizerStorageXbox360 : public RasterizerStorageDummy {
         RID depth_texture;
         uint32_t *pixels;
         float *depth;
+        /* Optional CPU multisample planes, allocated when the viewport asks
+         * for 2x or 4x MSAA and sized width * height * samples. */
+        uint32_t *msaa_color;
+        float *msaa_depth;
+        int msaa_samples;
         int width;
         int height;
         int position_x;
@@ -234,7 +239,8 @@ class RasterizerStorageXbox360 : public RasterizerStorageDummy {
         unsigned int external_texture;
         unsigned int external_depth;
         bool use_fxaa;
-        RenderTargetData() : pixels(NULL), depth(NULL), width(0), height(0),
+        RenderTargetData() : pixels(NULL), depth(NULL), msaa_color(NULL),
+                msaa_depth(NULL), msaa_samples(1), width(0), height(0),
                 position_x(0), position_y(0), flags(0), used(false),
                 external_texture(0), external_depth(0), use_fxaa(false) {}
     };
@@ -377,6 +383,7 @@ public:
     RenderTargetData *render_target_get_data(RID p_render_target);
     const RenderTargetData *render_target_get_data(RID p_render_target) const;
     void render_target_update_texture(RID p_render_target);
+    void render_target_configure_msaa(RenderTargetData *p_target);
     virtual RID render_target_create();
     virtual void render_target_set_position(RID p_render_target, int p_x, int p_y);
     virtual void render_target_set_size(RID p_render_target, int p_width, int p_height);
@@ -731,6 +738,11 @@ private:
 
 public:
     void configure(uint32_t *p_pixels, float *p_depth, int p_width, int p_height);
+    /* Attach the active render target's sample planes, or clear them with
+     * NULL planes when the target is single-sampled. */
+    void set_sample_surfaces(uint32_t *p_color, float *p_depth, int p_samples) {
+        renderer.set_sample_buffers(p_color, p_depth, p_samples);
+    }
     void clear_depth();
     void set_gpu_backend(Xbox360XenosGpuBackend *p_backend) { gpu_backend = p_backend; }
     void set_transparent_target(bool p_transparent) {
