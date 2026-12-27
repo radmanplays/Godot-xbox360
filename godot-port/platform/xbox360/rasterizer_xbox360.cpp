@@ -1331,18 +1331,18 @@ static Color xbox360_shade_vertex(const Color &base, const Vector3 &normal,
                 (emitted >> 24) / 255.0f);
     }
     const float diffuse_scale = xbox360_metallic_diffuse_scale(material_metallic);
-    const float specular_tint_r = xbox360_metallic_specular_tint(base.r,
-            material_metallic, material_specular);
-    const float specular_tint_g = xbox360_metallic_specular_tint(base.g,
-            material_metallic, material_specular);
-    const float specular_tint_b = xbox360_metallic_specular_tint(base.b,
-            material_metallic, material_specular);
-    float illumination_r = MAX(0.0f, ambient.r) * diffuse_scale;
-    float illumination_g = MAX(0.0f, ambient.g) * diffuse_scale;
-    float illumination_b = MAX(0.0f, ambient.b) * diffuse_scale;
-    float specular_r = 0.0f;
-    float specular_g = 0.0f;
-    float specular_b = 0.0f;
+    const float specular_tint[3] = {
+        xbox360_metallic_specular_tint(base.r, material_metallic, material_specular),
+        xbox360_metallic_specular_tint(base.g, material_metallic, material_specular),
+        xbox360_metallic_specular_tint(base.b, material_metallic, material_specular)
+    };
+    /* Lighting mixes in linear light: decode the sRGB ambient, light and tint
+     * colours, accumulate diffuse and specular there, then encode back to
+     * sRGB for the 8-bit scene buffer. */
+    const float ambient_srgb[3] = { ambient.r, ambient.g, ambient.b };
+    Xbox360LinearLightAccum linear_light;
+    xbox360_linear_light_accumulator_clear(linear_light);
+    xbox360_linear_light_add_ambient(linear_light, ambient_srgb, diffuse_scale);
     Vector3 to_view = -view_position;
     if (to_view.length_squared() > 1.0e-8f) to_view.normalize();
 
@@ -1379,28 +1379,23 @@ static Color xbox360_shade_vertex(const Color &base, const Vector3 &normal,
 
         const float diffuse = MAX(0.0f, normal.dot(to_light)) * light.energy *
                 attenuation * diffuse_scale;
-        const float sign = light.negative ? -1.0f : 1.0f;
-        illumination_r += sign * light.color.r * diffuse;
-        illumination_g += sign * light.color.g * diffuse;
-        illumination_b += sign * light.color.b * diffuse;
+        float specular = 0.0f;
         if (material_specular > 0.0f || material_metallic > 0.0f) {
             Vector3 halfway = to_light + to_view;
             if (halfway.length_squared() > 1.0e-8f) halfway.normalize();
-            const float specular = xbox360_specular_factor(normal.dot(halfway),
+            specular = xbox360_specular_factor(normal.dot(halfway),
                     normal.dot(to_light), normal.dot(to_view), material_roughness, 1.0f) *
                     light.energy * attenuation;
-            specular_r += sign * light.color.r * specular * specular_tint_r;
-            specular_g += sign * light.color.g * specular * specular_tint_g;
-            specular_b += sign * light.color.b * specular * specular_tint_b;
         }
+        const float light_srgb[3] = { light.color.r, light.color.g, light.color.b };
+        xbox360_linear_light_add_term(linear_light, light_srgb, diffuse,
+                light.negative, specular, specular_tint);
     }
 
-    illumination_r = CLAMP(illumination_r, 0.0f, 4.0f);
-    illumination_g = CLAMP(illumination_g, 0.0f, 4.0f);
-    illumination_b = CLAMP(illumination_b, 0.0f, 4.0f);
-    Color shaded(base.r * illumination_r + specular_r,
-            base.g * illumination_g + specular_g,
-            base.b * illumination_b + specular_b, base.a);
+    const float albedo_srgb[3] = { base.r, base.g, base.b };
+    float shaded_srgb[3];
+    xbox360_linear_light_resolve(albedo_srgb, linear_light, shaded_srgb);
+    Color shaded(shaded_srgb[0], shaded_srgb[1], shaded_srgb[2], base.a);
     if (emission_enabled) {
         const uint32_t emitted = xbox360_apply_emission(color_to_argb(shaded),
                 color_to_argb(emission), emission_energy, emission_operator, true);
