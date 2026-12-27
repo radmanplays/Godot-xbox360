@@ -562,6 +562,25 @@ int main() {
         assert(ambient_accum.specular[0] == 0.0f);
         assert(fabsf(ambient_accum.specular[1] - 0.5f) < 1.0e-6f);
 
+        /* Shadow-map depth helpers: bias, single sample, PCF average. */
+        assert(fabsf(xbox360_shadow_depth_bias(0.5f, 0.01f) - 0.49f) < 1.0e-6f);
+        assert(fabsf(xbox360_shadow_depth_bias(0.999f, 0.01f) - 0.989f) < 1.0e-6f);
+        assert(fabsf(xbox360_shadow_depth_bias(0.001f, -0.01f) - 0.011f) < 1.0e-6f);
+        assert(xbox360_shadow_depth_bias(NAN, 0.01f) == 0.0f);
+        assert(xbox360_shadow_depth_bias(0.5f, NAN) == 0.5f);
+        assert(xbox360_shadow_sample_visibility(0.5f, 0.49f, 0.0f) == 1.0f);
+        assert(xbox360_shadow_sample_visibility(0.49f, 0.5f, 0.0f) == 0.0f);
+        assert(xbox360_shadow_sample_visibility(0.49f, 0.5f, 0.02f) == 1.0f);
+        assert(xbox360_shadow_sample_visibility(NAN, 0.5f, 0.0f) == 1.0f);
+        const float shadow_samples[4] = { 0.5f, 0.5f, 0.5f, 0.5f };
+        assert(fabsf(xbox360_shadow_pcf_visibility(shadow_samples, 4, 0.49f, 0.0f) - 1.0f) < 1.0e-6f);
+        const float mixed_samples[4] = { 0.5f, 0.4f, 0.6f, 0.5f };
+        assert(fabsf(xbox360_shadow_pcf_visibility(mixed_samples, 4, 0.5f, 0.0f) - 0.75f) < 1.0e-6f);
+        assert(xbox360_shadow_pcf_visibility(nullptr, 4, 0.5f, 0.0f) == 1.0f);
+        assert(xbox360_shadow_pcf_visibility(shadow_samples, 0, 0.5f, 0.0f) == 1.0f);
+        const float nan_samples[4] = { NAN, 0.5f, 0.5f, 0.5f };
+        assert(fabsf(xbox360_shadow_pcf_visibility(nan_samples, 4, 0.5f, 0.0f) - 1.0f) < 1.0e-6f);
+
         uint32_t aa_pixels[8 * 8];
         Xbox360SoftwareCanvas aa_canvas;
         aa_canvas.configure(aa_pixels, 8, 8);
