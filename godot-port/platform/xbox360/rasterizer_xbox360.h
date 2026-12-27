@@ -684,6 +684,7 @@ private:
     bool unsupported_tangent_logged;
     bool unsupported_skinning_logged;
     uint32_t unsupported_scene_instances_logged;
+    bool transparent_order_conflict_logged;
     bool transparent_target;
     bool sky_ambient_cache_valid;
     RID sky_ambient_cache_panorama;

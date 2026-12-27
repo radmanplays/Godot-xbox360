@@ -359,14 +359,6 @@ int main() {
     xbox360_adjust_color(colorful, 0.5f, 1.0f, 1.0f, adjusted);
     assert(fabsf(adjusted[0] - colorful[0]) < 1.0e-6f);
 
-    /* Stable back-to-front transparent ordering. */
-    float depths[5] = {2.0f, 10.0f, 2.0f, 5.0f, 1.0f};
-    int order[5];
-    assert(xbox360_sort_transparent_back_to_front(depths, order, 5) == 5);
-    const int expected_order[5] = {1, 3, 0, 2, 4};
-    for (int i = 0; i < 5; ++i) assert(order[i] == expected_order[i]);
-    assert(xbox360_sort_transparent_back_to_front(nullptr, order, 5) == 0);
-
     /* 3D alpha scissor parameter: cut out an alpha=0.25 fragment at 0.5,
      * keep it at 0.25. */
     uint32_t pixels[8 * 8];
@@ -984,6 +976,72 @@ int main() {
         assert(xbox360_transparent_triangles_overlap(1.0f, 3.0f, 2.0f, 4.0f));
         assert(!xbox360_transparent_triangles_overlap(1.0f, 2.0f, 3.0f, 4.0f));
         assert(xbox360_transparent_triangles_overlap(1.0f, 2.0f, 2.0f, 3.0f));
+    }
+
+    /* Transparent ordering with screen-space depth planes. Two triangles that
+     * overlap in depth but do not intersect are ordered where they overlap, not
+     * by their extreme depths. */
+    {
+        Xbox360TransparentOrderTriangle plane_triangle;
+        plane_triangle.x[0] = 0.0f; plane_triangle.y[0] = 0.0f; plane_triangle.depth[0] = 2.0f;
+        plane_triangle.x[1] = 10.0f; plane_triangle.y[1] = 0.0f; plane_triangle.depth[1] = 3.0f;
+        plane_triangle.x[2] = 0.0f; plane_triangle.y[2] = 10.0f; plane_triangle.depth[2] = 4.0f;
+        float plane_a = 0.0f, plane_b = 0.0f, plane_c = 0.0f;
+        assert(xbox360_transparent_depth_plane(plane_triangle, &plane_a, &plane_b, &plane_c));
+        assert(fabsf(plane_a - 0.1f) < 1.0e-4f);
+        assert(fabsf(plane_b - 0.2f) < 1.0e-4f);
+        assert(fabsf(plane_c - 2.0f) < 1.0e-4f);
+        assert(fabsf(xbox360_transparent_plane_depth(plane_a, plane_b, plane_c, 10.0f, 10.0f) - 5.0f) < 1.0e-3f);
+        Xbox360TransparentOrderTriangle degenerate;
+        degenerate.x[0] = 0.0f; degenerate.y[0] = 0.0f; degenerate.depth[0] = 1.0f;
+        degenerate.x[1] = 1.0f; degenerate.y[1] = 1.0f; degenerate.depth[1] = 2.0f;
+        degenerate.x[2] = 2.0f; degenerate.y[2] = 2.0f; degenerate.depth[2] = 3.0f;
+        assert(!xbox360_transparent_depth_plane(degenerate, &plane_a, &plane_b, &plane_c));
+
+        /* S is nearer than F over the whole shared area, but its farthest
+         * vertex (8) is nearer than F's flat depth (20), so the farthest-vertex
+         * key alone would draw S first. */
+        Xbox360TransparentOrderTriangle pair[2];
+        pair[0].x[0] = 0.0f; pair[0].y[0] = 0.0f; pair[0].depth[0] = 2.0f;
+        pair[0].x[1] = 10.0f; pair[0].y[1] = 0.0f; pair[0].depth[1] = 3.0f;
+        pair[0].x[2] = 0.0f; pair[0].y[2] = 10.0f; pair[0].depth[2] = 8.0f;
+        pair[1].x[0] = 0.0f; pair[1].y[0] = 0.0f; pair[1].depth[0] = 20.0f;
+        pair[1].x[1] = 10.0f; pair[1].y[1] = 0.0f; pair[1].depth[1] = 20.0f;
+        pair[1].x[2] = 0.0f; pair[1].y[2] = 10.0f; pair[1].depth[2] = 20.0f;
+        assert(xbox360_transparent_triangle_depth_relation(pair[1], pair[0]) == 1);
+        assert(xbox360_transparent_triangle_depth_relation(pair[0], pair[1]) == -1);
+        int pair_order[2] = { 0, 1 };
+        assert(xbox360_order_transparent_triangles(pair, 2, pair_order));
+        assert(pair_order[0] == 1 && pair_order[1] == 0);
+        int swapped_order[2] = { 0, 1 };
+        assert(xbox360_order_transparent_triangles(pair, 2, swapped_order));
+        assert(swapped_order[0] == 1 && swapped_order[1] == 0);
+
+        /* Coplanar triangles have no depth-plane winner, so submission order
+         * stays. Screen-disjoint triangles keep the farthest-vertex order. */
+        Xbox360TransparentOrderTriangle coplanar[2];
+        for (int i = 0; i < 2; ++i) {
+            const float offset = (float)i * 1.0f;
+            coplanar[i].x[0] = offset; coplanar[i].y[0] = 0.0f; coplanar[i].depth[0] = 5.0f;
+            coplanar[i].x[1] = offset + 10.0f; coplanar[i].y[1] = 0.0f; coplanar[i].depth[1] = 5.0f;
+            coplanar[i].x[2] = offset; coplanar[i].y[2] = 10.0f; coplanar[i].depth[2] = 5.0f;
+        }
+        assert(xbox360_transparent_triangle_depth_relation(coplanar[0], coplanar[1]) == 0);
+        int coplanar_order[2] = { 0, 1 };
+        assert(xbox360_order_transparent_triangles(coplanar, 2, coplanar_order));
+        assert(coplanar_order[0] == 0 && coplanar_order[1] == 1);
+        Xbox360TransparentOrderTriangle disjoint[2];
+        disjoint[0].x[0] = 0.0f; disjoint[0].y[0] = 0.0f; disjoint[0].depth[0] = 9.0f;
+        disjoint[0].x[1] = 10.0f; disjoint[0].y[1] = 0.0f; disjoint[0].depth[1] = 9.0f;
+        disjoint[0].x[2] = 0.0f; disjoint[0].y[2] = 10.0f; disjoint[0].depth[2] = 9.0f;
+        disjoint[1].x[0] = 50.0f; disjoint[1].y[0] = 0.0f; disjoint[1].depth[0] = 2.0f;
+        disjoint[1].x[1] = 60.0f; disjoint[1].y[1] = 0.0f; disjoint[1].depth[1] = 2.0f;
+        disjoint[1].x[2] = 50.0f; disjoint[1].y[2] = 10.0f; disjoint[1].depth[2] = 2.0f;
+        int disjoint_order[2] = { 0, 1 };
+        assert(xbox360_order_transparent_triangles(disjoint, 2, disjoint_order));
+        assert(disjoint_order[0] == 0 && disjoint_order[1] == 1);
+        assert(xbox360_order_transparent_triangles(nullptr, 2, disjoint_order) == false);
+        assert(xbox360_order_transparent_triangles(disjoint, 0, disjoint_order));
     }
 
     /* 2D canvas batch key groups identical texture/blend/flags. */

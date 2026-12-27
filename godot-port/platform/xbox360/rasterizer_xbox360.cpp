@@ -3595,6 +3595,7 @@ RasterizerSceneXbox360::RasterizerSceneXbox360(RasterizerStorageXbox360 *p_stora
     unsupported_tangent_logged = false;
     unsupported_skinning_logged = false;
     unsupported_scene_instances_logged = 0;
+    transparent_order_conflict_logged = false;
     transparent_target = false;
     sky_ambient_cache_valid = false;
     sky_ambient_cache_revision = 0;
@@ -4954,17 +4955,32 @@ void RasterizerSceneXbox360::render_scene(const Transform &p_cam_transform,
     /* Render opaque geometry first, then transparent triangles back-to-front.
      * Blended fragments do not write depth in the software rasterizer, so the
      * depth buffer still rejects transparent fragments hidden by opaque ones.
-     * The stable helper keeps equal-depth triangles in submission order. */
+     * Ordering starts from the farthest-vertex key and then compares the
+     * screen-space depth planes where two triangles share screen area, so an
+     * overlapping but non-intersecting pair is ordered correctly. Equal depths
+     * keep submission order. A depth cycle is reported once and stays
+     * approximate; geometry is not split. */
     const int transparent_count = transparent_triangles.size();
     if (transparent_count > 0) {
-        Vector<float> transparent_depths;
+        Vector<Xbox360TransparentOrderTriangle> transparent_keys;
         Vector<int> transparent_order;
-        transparent_depths.resize(transparent_count);
+        transparent_keys.resize(transparent_count);
         transparent_order.resize(transparent_count);
-        for (int i = 0; i < transparent_count; ++i)
-            transparent_depths.write[i] = transparent_triangles[i].depth;
-        xbox360_sort_transparent_back_to_front(transparent_depths.ptrw(),
-                transparent_order.ptrw(), transparent_count);
+        for (int i = 0; i < transparent_count; ++i) {
+            const TransparentTriangle &triangle = transparent_triangles[i];
+            Xbox360TransparentOrderTriangle &key = transparent_keys.write[i];
+            for (int vertex = 0; vertex < 3; ++vertex) {
+                key.x[vertex] = triangle.vertices[vertex].x;
+                key.y[vertex] = triangle.vertices[vertex].y;
+                key.depth[vertex] = triangle.vertices[vertex].depth;
+            }
+        }
+        const bool transparent_order_exact = xbox360_order_transparent_triangles(
+                transparent_keys.ptr(), transparent_count, transparent_order.ptrw());
+        if (!transparent_order_exact && !transparent_order_conflict_logged) {
+            transparent_order_conflict_logged = true;
+            print_verbose("Xbox 360: transparent triangles form a depth cycle; draw order is approximate");
+        }
         for (int order_index = 0; order_index < transparent_count; ++order_index) {
             const int triangle_index = transparent_order[order_index];
             if (triangle_index < 0 || triangle_index >= transparent_count) continue;
