@@ -613,6 +613,47 @@ int main() {
         const float nan_samples[4] = { NAN, 0.5f, 0.5f, 0.5f };
         assert(fabsf(xbox360_shadow_pcf_visibility(nan_samples, 4, 0.5f, 0.0f) - 1.0f) < 1.0e-6f);
 
+        /* Fog colour-ramp RGB sampling: four RGB stops, clamped, NaN-safe. */
+        const float fog_color_ramp[4][3] = {
+            { 0.0f, 0.0f, 0.0f },
+            { 0.25f, 0.5f, 0.75f },
+            { 0.75f, 0.5f, 0.25f },
+            { 1.0f, 1.0f, 1.0f }
+        };
+        float fog_rgb[3];
+        xbox360_fog_color_ramp_sample(fog_color_ramp, 0.0f, fog_rgb);
+        assert(fabsf(fog_rgb[0]) < 1.0e-6f);
+        assert(fabsf(fog_rgb[1]) < 1.0e-6f);
+        assert(fabsf(fog_rgb[2]) < 1.0e-6f);
+        xbox360_fog_color_ramp_sample(fog_color_ramp, 1.0f, fog_rgb);
+        assert(fabsf(fog_rgb[0] - 1.0f) < 1.0e-6f);
+        assert(fabsf(fog_rgb[1] - 1.0f) < 1.0e-6f);
+        assert(fabsf(fog_rgb[2] - 1.0f) < 1.0e-6f);
+        xbox360_fog_color_ramp_sample(fog_color_ramp, 0.5f, fog_rgb);
+        assert(fabsf(fog_rgb[0] - 0.5f) < 1.0e-6f);
+        assert(fabsf(fog_rgb[1] - 0.5f) < 1.0e-6f);
+        assert(fabsf(fog_rgb[2] - 0.5f) < 1.0e-6f);
+        xbox360_fog_color_ramp_sample(fog_color_ramp, -1.0f, fog_rgb);
+        assert(fabsf(fog_rgb[0]) < 1.0e-6f);
+        xbox360_fog_color_ramp_sample(fog_color_ramp, 2.0f, fog_rgb);
+        assert(fabsf(fog_rgb[0] - 1.0f) < 1.0e-6f);
+        xbox360_fog_color_ramp_sample(fog_color_ramp, NAN, fog_rgb);
+        assert(fabsf(fog_rgb[0]) < 1.0e-6f);
+        assert(fabsf(fog_rgb[1]) < 1.0e-6f);
+        assert(fabsf(fog_rgb[2]) < 1.0e-6f);
+        xbox360_fog_color_ramp_sample(nullptr, 0.5f, fog_rgb);
+        assert(fabsf(fog_rgb[0]) < 1.0e-6f);
+        assert(fabsf(fog_rgb[1]) < 1.0e-6f);
+        assert(fabsf(fog_rgb[2]) < 1.0e-6f);
+        const float nan_color_ramp[4][3] = {
+            { NAN, 0.0f, 0.0f }, { 0.25f, 0.5f, 0.75f },
+            { 0.75f, 0.5f, 0.25f }, { 1.0f, 1.0f, 1.0f }
+        };
+        xbox360_fog_color_ramp_sample(nan_color_ramp, 0.0f, fog_rgb);
+        assert(fog_rgb[0] == 0.0f);
+        xbox360_fog_color_ramp_sample(fog_color_ramp, 0.5f, nullptr);
+
+
         uint32_t aa_pixels[8 * 8];
         Xbox360SoftwareCanvas aa_canvas;
         aa_canvas.configure(aa_pixels, 8, 8);
