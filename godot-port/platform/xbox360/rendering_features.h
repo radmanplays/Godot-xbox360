@@ -1115,6 +1115,41 @@ static inline float xbox360_metallic_specular_tint(float albedo, float metallic,
             specular * (1.0f - metallic);
 }
 
+/* Schlick Fresnel for the vertex-lit PBR approximation. `f0` holds the linear
+ * reflectance at normal incidence for each colour channel: albedo for metals,
+ * the scalar specular value for dielectrics. The result boosts reflectance at
+ * grazing angles and stays within [0, 1] per channel. A non-finite `ndoth`
+ * copies `f0` unchanged instead of producing a NaN tint. */
+static inline void xbox360_pbr_fresnel(float ndoth, const float f0[3],
+        float fresnel[3]) {
+    if (!f0 || !fresnel) return;
+    float angle = ndoth;
+    const bool valid_angle = angle == angle;
+    if (valid_angle) angle = xbox360_clampf(angle, 0.0f, 1.0f);
+    const float grazing = valid_angle ? powf(1.0f - angle, 5.0f) : 0.0f;
+    for (int i = 0; i < 3; ++i) {
+        const float base = xbox360_clampf(f0[i], 0.0f, 1.0f);
+        fresnel[i] = valid_angle ? base + (1.0f - base) * grazing : base;
+    }
+}
+
+/* Energy left for the diffuse lobe after specular reflection. Metals lose
+ * their diffuse response, and the average Fresnel reflectance is removed from
+ * dielectric diffuse so diffuse plus specular cannot exceed the incoming
+ * light. Non-finite Fresnel channels count as zero reflectance. */
+static inline float xbox360_pbr_diffuse_weight(float metallic,
+        const float fresnel[3]) {
+    if (!fresnel) return 0.0f;
+    float reflectance = 0.0f;
+    for (int i = 0; i < 3; ++i) {
+        const float value = fresnel[i];
+        if (value == value) reflectance += xbox360_clampf(value, 0.0f, 1.0f);
+    }
+    reflectance = xbox360_clampf(reflectance / 3.0f, 0.0f, 1.0f);
+    return xbox360_clampf(1.0f - xbox360_clampf(metallic, 0.0f, 1.0f),
+            0.0f, 1.0f) * (1.0f - reflectance);
+}
+
 /* Screen-space ambient occlusion sample. A neighbour that is closer to the
  * camera than the centre point occludes it; the contribution reaches full
  * strength once the positive depth difference exceeds radius + bias. */
@@ -1890,22 +1925,32 @@ static inline void xbox360_linear_light_add_ambient(Xbox360LinearLightAccum &acc
     }
 }
 
-static inline void xbox360_linear_light_add_term(Xbox360LinearLightAccum &accum,
-        const float light_srgb[3], float intensity, bool negative,
-        float specular_intensity, const float tint_srgb[3]) {
+static inline void xbox360_linear_light_add_diffuse(Xbox360LinearLightAccum &accum,
+        const float light_srgb[3], float intensity, bool negative) {
     if (!light_srgb || !(intensity == intensity) || intensity < 0.0f) return;
     const float sign = negative ? -1.0f : 1.0f;
-    const bool has_specular = tint_srgb && specular_intensity > 0.0f &&
-            specular_intensity == specular_intensity;
     for (int i = 0; i < 3; ++i) {
         const float light = xbox360_srgb_to_linear_channel(
                 xbox360_linear_light_clamp01(light_srgb[i]));
         accum.illumination[i] += sign * light * intensity;
-        if (has_specular) {
-            const float tint = xbox360_srgb_to_linear_channel(
-                    xbox360_linear_light_clamp01(tint_srgb[i]));
-            accum.specular[i] += sign * light * specular_intensity * tint;
-        }
+    }
+}
+
+/* Add a specular term whose tint is already linear light. The sRGB decoder in
+ * `xbox360_linear_light_add_diffuse` must not run on Fresnel reflectance
+ * values, because they are physical linear weights, not authored sRGB colours.
+ * Specular has its own accumulator call for that reason. */
+static inline void xbox360_linear_light_add_specular_linear(
+        Xbox360LinearLightAccum &accum, const float light_srgb[3],
+        float intensity, const float linear_tint[3], bool negative) {
+    if (!light_srgb || !linear_tint) return;
+    if (!(intensity == intensity) || intensity <= 0.0f) return;
+    const float sign = negative ? -1.0f : 1.0f;
+    for (int i = 0; i < 3; ++i) {
+        const float light = xbox360_srgb_to_linear_channel(
+                xbox360_linear_light_clamp01(light_srgb[i]));
+        accum.specular[i] += sign * light * intensity *
+                xbox360_linear_light_clamp01(linear_tint[i]);
     }
 }
 

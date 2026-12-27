@@ -481,6 +481,52 @@ int main() {
         assert(fabsf(xbox360_metallic_specular_tint(0.8f, 0.0f, 0.5f) - 0.5f) < 1.0e-6f);
         assert(fabsf(xbox360_metallic_specular_tint(0.8f, 0.5f, 0.5f) - 0.65f) < 1.0e-6f);
 
+        /* Schlick Fresnel and the energy left for diffuse reflection. */
+        const float pbr_f0[3] = { 0.04f, 0.5f, 1.0f };
+        float pbr_fresnel[3];
+        xbox360_pbr_fresnel(1.0f, pbr_f0, pbr_fresnel);
+        assert(fabsf(pbr_fresnel[0] - 0.04f) < 1.0e-6f);
+        assert(fabsf(pbr_fresnel[1] - 0.5f) < 1.0e-6f);
+        assert(pbr_fresnel[2] == 1.0f);
+        xbox360_pbr_fresnel(0.0f, pbr_f0, pbr_fresnel);
+        for (int i = 0; i < 3; ++i) assert(fabsf(pbr_fresnel[i] - 1.0f) < 1.0e-6f);
+        xbox360_pbr_fresnel(0.5f, pbr_f0, pbr_fresnel);
+        assert(fabsf(pbr_fresnel[0] - (0.04f + 0.96f * 0.03125f)) < 1.0e-6f);
+        xbox360_pbr_fresnel(NAN, pbr_f0, pbr_fresnel);
+        assert(pbr_fresnel[0] == 0.04f);
+        assert(pbr_fresnel[1] == 0.5f);
+        xbox360_pbr_fresnel(0.5f, nullptr, pbr_fresnel);
+        assert(pbr_fresnel[0] == 0.04f);
+
+        const float half_fresnel[3] = { 0.5f, 0.5f, 0.5f };
+        assert(fabsf(xbox360_pbr_diffuse_weight(0.0f, half_fresnel) - 0.5f) < 1.0e-6f);
+        assert(fabsf(xbox360_pbr_diffuse_weight(0.5f, half_fresnel) - 0.25f) < 1.0e-6f);
+        assert(xbox360_pbr_diffuse_weight(1.0f, half_fresnel) == 0.0f);
+        const float open_fresnel[3] = { 0.0f, 0.0f, 0.0f };
+        assert(xbox360_pbr_diffuse_weight(0.0f, open_fresnel) == 1.0f);
+        const float nan_fresnel[3] = { NAN, 0.0f, 0.0f };
+        assert(xbox360_pbr_diffuse_weight(0.0f, nan_fresnel) == 1.0f);
+        assert(xbox360_pbr_diffuse_weight(0.0f, nullptr) == 0.0f);
+
+        /* Specular tint is linear reflectance, so it must not run through the
+         * sRGB decoder in xbox360_linear_light_add_term(). */
+        Xbox360LinearLightAccum pbr_accum;
+        xbox360_linear_light_accumulator_clear(pbr_accum);
+        const float white_light[3] = { 1.0f, 1.0f, 1.0f };
+        const float half_tint[3] = { 0.5f, 0.5f, 0.5f };
+        xbox360_linear_light_add_specular_linear(pbr_accum, white_light, 2.0f,
+                half_tint, false);
+        assert(fabsf(pbr_accum.specular[0] - 1.0f) < 1.0e-6f);
+        xbox360_linear_light_add_specular_linear(pbr_accum, white_light, 2.0f,
+                half_tint, true);
+        assert(fabsf(pbr_accum.specular[0]) < 1.0e-6f);
+        xbox360_linear_light_add_specular_linear(pbr_accum, white_light, NAN,
+                half_tint, false);
+        assert(fabsf(pbr_accum.specular[0]) < 1.0e-6f);
+        xbox360_linear_light_add_specular_linear(pbr_accum, white_light, 1.0f,
+                nullptr, false);
+        assert(fabsf(pbr_accum.specular[0]) < 1.0e-6f);
+
         uint32_t aa_pixels[8 * 8];
         Xbox360SoftwareCanvas aa_canvas;
         aa_canvas.configure(aa_pixels, 8, 8);
@@ -1089,20 +1135,21 @@ int main() {
 
         /* A full white light at full diffuse scale returns the albedo. */
         xbox360_linear_light_accumulator_clear(accum);
-        xbox360_linear_light_add_term(accum, white, 1.0f, false, 0.0f, tint);
+        xbox360_linear_light_add_diffuse(accum, white, 1.0f, false);
         xbox360_linear_light_resolve(albedo, accum, out);
         assert(fabsf(out[0] - half) < 1.0e-6f);
 
         /* Half energy in linear light encodes above the display-space 0.25. */
         xbox360_linear_light_accumulator_clear(accum);
-        xbox360_linear_light_add_term(accum, white, 0.5f, false, 0.0f, tint);
+        xbox360_linear_light_add_diffuse(accum, white, 0.5f, false);
         xbox360_linear_light_resolve(albedo, accum, out);
         assert(out[0] > 0.35f);
         assert(fabsf(out[0] - 0.25f) > 0.05f);
 
         /* Specular radiance adds in linear light, so one unit saturates. */
         xbox360_linear_light_accumulator_clear(accum);
-        xbox360_linear_light_add_term(accum, white, 1.0f, false, 1.0f, tint);
+        xbox360_linear_light_add_diffuse(accum, white, 1.0f, false);
+        xbox360_linear_light_add_specular_linear(accum, white, 1.0f, tint, false);
         xbox360_linear_light_resolve(albedo, accum, out);
         assert(fabsf(out[0] - 1.0f) < 1.0e-6f);
 
@@ -1110,8 +1157,8 @@ int main() {
          * black instead of wrapping through the encoder. */
         xbox360_linear_light_accumulator_clear(accum);
         xbox360_linear_light_add_ambient(accum, white, 1.0f);
-        xbox360_linear_light_add_term(accum, white, 0.5f, false, 0.0f, tint);
-        xbox360_linear_light_add_term(accum, white, 2.0f, true, 0.0f, tint);
+        xbox360_linear_light_add_diffuse(accum, white, 0.5f, false);
+        xbox360_linear_light_add_diffuse(accum, white, 2.0f, true);
         xbox360_linear_light_resolve(albedo, accum, out);
         assert(fabsf(out[0]) < 1.0e-6f);
 
@@ -1124,12 +1171,12 @@ int main() {
         /* Non-finite inputs do not propagate: a NaN intensity is ignored and
          * a NaN albedo channel resolves to black. */
         xbox360_linear_light_accumulator_clear(accum);
-        xbox360_linear_light_add_term(accum, white, NAN, false, 0.0f, tint);
+        xbox360_linear_light_add_diffuse(accum, white, NAN, false);
         xbox360_linear_light_resolve(albedo, accum, out);
         assert(fabsf(out[0]) < 1.0e-6f);
         const float bad_albedo[3] = { NAN, half, half };
         xbox360_linear_light_accumulator_clear(accum);
-        xbox360_linear_light_add_term(accum, white, 1.0f, false, 0.0f, tint);
+        xbox360_linear_light_add_diffuse(accum, white, 1.0f, false);
         xbox360_linear_light_resolve(bad_albedo, accum, out);
         assert(out[0] == 0.0f);
         assert(out[0] == out[0]);
