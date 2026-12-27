@@ -4,6 +4,10 @@ This roadmap tracks work that can be implemented or validated through source cha
 
 Status is based on the source currently in this branch. A checked item means the code or automated build exists; it does not imply full Godot feature parity.
 
+## Work batches
+
+The port work runs in batches. The first four batches are merged on `main`. Batch 1 fixed docs honesty. Batch 2 added host tests. Batch 3 added renderer features: transparent ordering, the mesh LOD decision and the CanvasItem shader subset. Batch 4 added CPU 2x/4x multisample render targets. Batch 5 is linear-light vertex shading and the [feature-gap audit](GODOT_FEATURE_GAP_AUDIT.md). Batch 5 is open until PR #14 merges. There is no fixed total number of batches. Later batches take the open rows below in the order that host tests can prove them.
+
 ## Stage 0 — reproducible toolchain and source integration
 
 - [x] Pin the Godot 3.5.3 source revision and xsdk revision.
@@ -78,6 +82,26 @@ Status is based on the source currently in this branch. A checked item means the
 - [ ] Exercise XAM message-box/text-input success, cancellation, error, repeated dialogs and exit deferral on target hardware.
 - [x] Compile the Mbed TLS-enabled platform and pass the socket/error-classification host fixtures as recorded above; the current-source PowerPC Debug/Release workflow completed successfully.
 - [ ] Validate DNS, TCP/UDP connect/send/receive, nonblocking waits, timeout/EINTR behavior, close/error handling and a real TLS handshake on Xbox 360 or a supported emulator. The handshake is a runtime gate, not evidence supplied by host fixtures or cross-compilation.
+
+### Audited engine areas with no platform work yet
+
+These rows come from [`GODOT_FEATURE_GAP_AUDIT.md`](GODOT_FEATURE_GAP_AUDIT.md). Source text and build options are the only evidence. No row claims that these areas work on the console.
+
+- [ ] Enable or explicitly drop ENet high-level multiplayer. `detect.py` sets `module_enet_enabled = False`, so `NetworkedMultiplayerENet` is not compiled. No test can cover a module that is absent.
+- [ ] Enable or explicitly drop UPnP port mapping. `module_upnp_enabled = False` removes the `UPNP` class. This title has no NAT path to map, so the row stays open until that decision is written down.
+- [ ] Keep or name the GDNative block. `module_gdnative_enabled = False` stops `NativeScript` and GDNative libraries from loading. The blocked dynamic-library row does not name GDNative.
+- [ ] Add WebM video playback or a tested rejection. `module_webm_enabled = False` leaves `VideoStreamWebM` and `VideoPlayer` without a decoder. The Theora and VPX libraries stay enabled, but no code path uses them.
+- [ ] Decide on mobile VR. `module_mobile_vr_enabled = False` removes `MobileVRInterface`. The blocked external XR row covers XR in general, not this module.
+- [ ] Complete audio buses, effects and capture. Only the xsdk output driver is ported. `AudioServer` bus layout, `AudioEffect*`, `AudioEffectCapture` and `AudioStreamMicrophone` need an audio input path that the xsdk code does not call yet.
+- [ ] Test the high-level networking classes on the socket layer. `HTTPClient`, `HTTPRequest`, `WebSocketClient/Server`, `StreamPeerTCP/UDP` and `PacketPeerUDP` sit above the ported POSIX socket code. The roadmap tests the socket layer only, so these classes stay unproven.
+- [ ] Exercise `Crypto`, `Hashing` and `StreamPeerTLS` on Mbed TLS. The module compiles, but no test calls these classes. The real TLS handshake gate above still applies.
+- [ ] Test runtime resource loading from the sidecar PCK. `Image.load` and `ResourceLoader.load` need the PCK mount path. The export rows build an unencrypted PCK and never load from it.
+- [ ] Add PCK encryption support or a tested rejection. The exporter writes an unencrypted PCK only. Godot's encryption key path is not wired, and this gap had no row before the audit.
+- [ ] Test thread primitives beyond pool sizing. `Thread`, `Mutex`, `Semaphore` and `ThreadPool` run on the six xsdk hardware threads, but only the pool size is checked. No test yet shows that waits and joins work.
+
+### Out of scope for platform work
+
+Physics 2D/3D, animation and `AnimationTree`, navigation and GUI controls need no Xbox 360 platform code, because they use the OS, file, thread and rendering services that Stage 1 and Stage 2 already track; the port does not test them and does not claim that they work on the console.
 
 ## Stage 2 — 2D rendering
 
