@@ -7,6 +7,24 @@ import shutil
 import sys
 import tempfile
 
+# Suffix of the same-directory temporary file used to publish a staged patch.
+PATCH_TEMP_SUFFIX = ".xbox360-patch-tmp"
+
+# Every source file this patch edits. Keep this list as the single source of
+# truth: it drives both staging and the compatible-tree check.
+REQUIRED_SOURCE_PATHS = [
+    Path("SConstruct"),
+    Path("drivers/SCsub"),
+    Path("drivers/unix/SCsub"),
+    Path("drivers/unix/os_unix.cpp"),
+    Path("drivers/unix/net_socket_posix.cpp"),
+    Path("drivers/unix/ip_unix.cpp"),
+    Path("drivers/unix/file_access_unix.cpp"),
+    Path("drivers/unix/dir_access_unix.cpp"),
+    Path("thirdparty/mbedtls/library/entropy_poll.c"),
+    Path("thirdparty/mbedtls/library/net_sockets.c"),
+]
+
 def replace_once(path, old, new):
     text = path.read_text(encoding="utf-8")
     if new in text:
@@ -94,18 +112,18 @@ def apply_transaction(root, relative_paths, patch_callback):
         # Prepare every replacement before changing the source tree. The final
         # os.replace operations are same-filesystem atomic file replacements.
         replacements = []
-        for relative_path in relative_paths:
-            staged = staged_root / relative_path
-            destination = root / relative_path
-            if not staged.is_file():
-                continue
-            if staged.read_bytes() == destination.read_bytes():
-                continue
-            temporary_file = destination.with_name(destination.name + ".xbox360-patch-tmp")
-            shutil.copy2(staged, temporary_file)
-            replacements.append((temporary_file, destination))
-
         try:
+            for relative_path in relative_paths:
+                staged = staged_root / relative_path
+                destination = root / relative_path
+                if not staged.is_file() or not destination.is_file():
+                    continue
+                if staged.read_bytes() == destination.read_bytes():
+                    continue
+                temporary_file = destination.with_name(destination.name + PATCH_TEMP_SUFFIX)
+                shutil.copy2(staged, temporary_file)
+                replacements.append((temporary_file, destination))
+
             for temporary_file, destination in replacements:
                 os.replace(temporary_file, destination)
         finally:
@@ -124,7 +142,7 @@ def _patch_tree(root):
     dir_access = root / "drivers/unix/dir_access_unix.cpp"
     mbedtls_entropy_poll = root / "thirdparty/mbedtls/library/entropy_poll.c"
     mbedtls_net_sockets = root / "thirdparty/mbedtls/library/net_sockets.c"
-    required_sources = [root / "SConstruct", drivers_scsub, unix_scsub, os_unix, net_socket, ip_unix, file_access, dir_access, mbedtls_entropy_poll, mbedtls_net_sockets]
+    required_sources = [root / relative_path for relative_path in REQUIRED_SOURCE_PATHS]
     missing_sources = [str(path.relative_to(root)) for path in required_sources if not path.is_file()]
     if missing_sources:
         print("Not a compatible Godot source tree; missing: " + ", ".join(missing_sources), file=sys.stderr)
@@ -719,19 +737,7 @@ def main():
         print("Usage: patch_godot_xbox360.py <godot-source>", file=sys.stderr)
         return 2
     root = Path(sys.argv[1]).resolve()
-    required_paths = [
-        Path("SConstruct"),
-        Path("drivers/SCsub"),
-        Path("drivers/unix/SCsub"),
-        Path("drivers/unix/os_unix.cpp"),
-        Path("drivers/unix/net_socket_posix.cpp"),
-        Path("drivers/unix/ip_unix.cpp"),
-        Path("drivers/unix/file_access_unix.cpp"),
-        Path("drivers/unix/dir_access_unix.cpp"),
-        Path("thirdparty/mbedtls/library/entropy_poll.c"),
-        Path("thirdparty/mbedtls/library/net_sockets.c"),
-    ]
-    result = apply_transaction(root, required_paths, _patch_tree)
+    result = apply_transaction(root, REQUIRED_SOURCE_PATHS, _patch_tree)
     if result == 0:
         print("Applied Godot 3.5.3 Xbox 360 Unix compatibility patch.")
     return result
