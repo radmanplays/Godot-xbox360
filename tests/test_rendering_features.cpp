@@ -562,6 +562,18 @@ int main() {
         assert(ambient_accum.specular[0] == 0.0f);
         assert(fabsf(ambient_accum.specular[1] - 0.5f) < 1.0e-6f);
 
+        /* Fog ramp sampling: four stops, clamped, NaN-safe. */
+        const float fog_ramp[4] = { 0.0f, 0.25f, 0.75f, 1.0f };
+        assert(fabsf(xbox360_fog_ramp_sample(fog_ramp, 0.0f) - 0.0f) < 1.0e-6f);
+        assert(fabsf(xbox360_fog_ramp_sample(fog_ramp, 1.0f) - 1.0f) < 1.0e-6f);
+        assert(fabsf(xbox360_fog_ramp_sample(fog_ramp, 0.5f) - 0.5f) < 1.0e-6f);
+        assert(fabsf(xbox360_fog_ramp_sample(fog_ramp, -1.0f) - 0.0f) < 1.0e-6f);
+        assert(fabsf(xbox360_fog_ramp_sample(fog_ramp, 2.0f) - 1.0f) < 1.0e-6f);
+        assert(xbox360_fog_ramp_sample(fog_ramp, NAN) == 0.0f);
+        assert(xbox360_fog_ramp_sample(nullptr, 0.5f) == 0.0f);
+        const float nan_ramp[4] = { NAN, 0.25f, 0.75f, 1.0f };
+        assert(xbox360_fog_ramp_sample(nan_ramp, 0.0f) == 0.0f);
+
         /* Shadow-map depth helpers: bias, single sample, PCF average. */
         assert(fabsf(xbox360_shadow_depth_bias(0.5f, 0.01f) - 0.49f) < 1.0e-6f);
         assert(fabsf(xbox360_shadow_depth_bias(0.999f, 0.01f) - 0.989f) < 1.0e-6f);
