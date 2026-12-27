@@ -574,9 +574,15 @@ static inline void xbox360_sky_mix_ambient_srgb(const float ambient_srgb[3],
     }
 }
 
-/* Apply one Godot Transform2D stored as {xx, xy, yx, yy, ox, oy}. */
+/* Apply one Godot Transform2D stored as {xx, xy, yx, yy, ox, oy}. A missing
+ * transform leaves the point unchanged. */
 static inline void xbox360_canvas_transform_point(const float transform[6],
         float x, float y, float &r_x, float &r_y) {
+    if (!transform) {
+        r_x = x;
+        r_y = y;
+        return;
+    }
     r_x = transform[0] * x + transform[2] * y + transform[4];
     r_y = transform[1] * x + transform[3] * y + transform[5];
 }

@@ -1704,5 +1704,25 @@ int main() {
         assert(glyph_pixels[1 * glyph_width + 10] == 0xFF101010u);
     }
 
+    /* 2D Transform2D point application. */
+    {
+        const float identity[6] = {1.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f};
+        float x = 0.0f, y = 0.0f;
+        xbox360_canvas_transform_point(identity, 2.0f, 3.0f, x, y);
+        assert(fabsf(x - 2.0f) < 1.0e-6f);
+        assert(fabsf(y - 3.0f) < 1.0e-6f);
+        const float translate[6] = {1.0f, 0.0f, 0.0f, 1.0f, 10.0f, 20.0f};
+        xbox360_canvas_transform_point(translate, 2.0f, 3.0f, x, y);
+        assert(fabsf(x - 12.0f) < 1.0e-6f);
+        assert(fabsf(y - 23.0f) < 1.0e-6f);
+        const float scale_rotate[6] = {2.0f, 0.0f, 0.0f, 3.0f, 0.0f, 0.0f};
+        xbox360_canvas_transform_point(scale_rotate, 1.0f, 1.0f, x, y);
+        assert(fabsf(x - 2.0f) < 1.0e-6f);
+        assert(fabsf(y - 3.0f) < 1.0e-6f);
+        xbox360_canvas_transform_point(nullptr, 7.0f, 8.0f, x, y);
+        assert(fabsf(x - 7.0f) < 1.0e-6f);
+        assert(fabsf(y - 8.0f) < 1.0e-6f);
+    }
+
     return 0;
 }

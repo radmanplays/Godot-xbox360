@@ -98,6 +98,7 @@ class RenderingFeatureTests(unittest.TestCase):
         self.assertIn("xbox360_sky_mix_ambient_srgb(ambient_srgb, sky_linear", renderer)
         self.assertIn("ambient sky contribution has no usable sky panorama; using ambient colour", renderer)
         self.assertIn("xbox360_sky_argb_from_linear", features)
+        self.assertIn("xbox360_canvas_transform_point", features)
         self.assertIn("Image::FORMAT_RGBE9995", renderer)
         self.assertIn("source_is_linear_rgbe", renderer)
         self.assertIn("xbox360_sky_rgbe9995_to_argb(rgbe)", renderer)
