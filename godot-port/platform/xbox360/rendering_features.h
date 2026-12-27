@@ -1158,6 +1158,41 @@ static inline float xbox360_pbr_ambient_weight(float roughness) {
     return 1.0f - xbox360_clampf(roughness, 0.0f, 1.0f);
 }
 
+/* Shadow-map depth helpers. These are the CPU-side building blocks for a
+ * future shadow pass: a bias keeps acne down, and a small PCF average softens
+ * the edge. Full shadow-map rendering (light-space transforms, depth targets,
+ * cascades) is still open. */
+static inline float xbox360_shadow_depth_bias(float fragment_depth, float bias) {
+    if (!(fragment_depth == fragment_depth)) return 0.0f;
+    if (!(bias == bias)) bias = 0.0f;
+    float result = fragment_depth - bias;
+    if (result < 0.0f) result = 0.0f;
+    if (result > 1.0f) result = 1.0f;
+    return result;
+}
+
+static inline float xbox360_shadow_sample_visibility(float shadow_depth,
+        float fragment_depth, float bias) {
+    if (!(shadow_depth == shadow_depth) || !(fragment_depth == fragment_depth)) return 1.0f;
+    const float biased = xbox360_shadow_depth_bias(fragment_depth, bias);
+    if (shadow_depth + 1.0e-5f >= biased) return 1.0f;
+    return 0.0f;
+}
+
+static inline float xbox360_shadow_pcf_visibility(const float *samples,
+        int sample_count, float fragment_depth, float bias) {
+    if (!samples || sample_count <= 0) return 1.0f;
+    float visible = 0.0f;
+    int used = 0;
+    for (int i = 0; i < sample_count; ++i) {
+        if (!(samples[i] == samples[i])) continue;
+        visible += xbox360_shadow_sample_visibility(samples[i], fragment_depth, bias);
+        ++used;
+    }
+    if (used == 0) return 1.0f;
+    return visible / (float)used;
+}
+
 /* Screen-space ambient occlusion sample. A neighbour that is closer to the
  * camera than the centre point occludes it; the contribution reaches full
  * strength once the positive depth difference exceeds radius + bias. */
