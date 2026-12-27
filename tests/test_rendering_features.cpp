@@ -574,6 +574,26 @@ int main() {
         const float nan_ramp[4] = { NAN, 0.25f, 0.75f, 1.0f };
         assert(xbox360_fog_ramp_sample(nan_ramp, 0.0f) == 0.0f);
 
+        /* Normal-map decode: 0..1 RGB to unit tangent normal, NaN-safe. */
+        float nm[3];
+        xbox360_normal_map_decode(0.5f, 0.5f, 1.0f, nm);
+        assert(fabsf(nm[0]) < 1.0e-6f);
+        assert(fabsf(nm[1]) < 1.0e-6f);
+        assert(fabsf(nm[2] - 1.0f) < 1.0e-6f);
+        xbox360_normal_map_decode(1.0f, 0.0f, 0.5f, nm);
+        assert(fabsf(nm[0] - 0.70710678f) < 1.0e-5f);
+        assert(fabsf(nm[1] + 0.70710678f) < 1.0e-5f);
+        assert(fabsf(nm[2]) < 1.0e-6f);
+        xbox360_normal_map_decode(NAN, NAN, NAN, nm);
+        assert(fabsf(nm[0]) < 1.0e-6f);
+        assert(fabsf(nm[1]) < 1.0e-6f);
+        assert(fabsf(nm[2] - 1.0f) < 1.0e-6f);
+        xbox360_normal_map_decode(0.5f, 0.5f, 0.5f, nm);
+        assert(fabsf(nm[0]) < 1.0e-6f);
+        assert(fabsf(nm[1]) < 1.0e-6f);
+        assert(fabsf(nm[2] - 1.0f) < 1.0e-6f);
+        xbox360_normal_map_decode(0.5f, 0.5f, 0.5f, nullptr);
+
         /* Shadow-map depth helpers: bias, single sample, PCF average. */
         assert(fabsf(xbox360_shadow_depth_bias(0.5f, 0.01f) - 0.49f) < 1.0e-6f);
         assert(fabsf(xbox360_shadow_depth_bias(0.999f, 0.01f) - 0.989f) < 1.0e-6f);

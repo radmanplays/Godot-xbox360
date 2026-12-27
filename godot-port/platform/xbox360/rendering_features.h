@@ -1193,6 +1193,36 @@ static inline float xbox360_shadow_pcf_visibility(const float *samples,
     return visible / (float)used;
 }
 
+/* Normal-map helpers. Godot 3.5 decodes normal-map RGB as tangent-space
+ * normals in [-1,1]. The port has no normal-map decode path yet. This
+ * helper converts 0..1 RGB to a unit tangent-space normal, with NaN and
+ * zero-length guards. */
+static inline void xbox360_normal_map_decode(float r, float g, float b, float out_normal[3]) {
+    if (!out_normal) return;
+    if (!(r == r)) r = 0.5f;
+    if (!(g == g)) g = 0.5f;
+    if (!(b == b)) b = 1.0f;
+    if (r < 0.0f) r = 0.0f;
+    if (r > 1.0f) r = 1.0f;
+    if (g < 0.0f) g = 0.0f;
+    if (g > 1.0f) g = 1.0f;
+    if (b < 0.0f) b = 0.0f;
+    if (b > 1.0f) b = 1.0f;
+    const float x = r * 2.0f - 1.0f;
+    const float y = g * 2.0f - 1.0f;
+    const float z = b * 2.0f - 1.0f;
+    const float len = sqrtf(x * x + y * y + z * z);
+    if (len <= 0.0f || !(len == len)) {
+        out_normal[0] = 0.0f;
+        out_normal[1] = 0.0f;
+        out_normal[2] = 1.0f;
+        return;
+    }
+    out_normal[0] = x / len;
+    out_normal[1] = y / len;
+    out_normal[2] = z / len;
+}
+
 /* Fog colour-ramp helpers. Godot 3.5 can tint fog with a gradient texture;
  * the port has no such texture path yet. This helper samples a four-stop
  * ramp so the math and clamping are ready and testable. */
