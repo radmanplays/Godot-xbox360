@@ -318,6 +318,7 @@ class RenderingFeatureTests(unittest.TestCase):
         self.assertIn("xbox360_shadow_depth_bias", features)
         self.assertIn("xbox360_shadow_sample_visibility", features)
         self.assertIn("xbox360_shadow_pcf_visibility", features)
+        self.assertIn("xbox360_fog_ramp_sample", features)
         self.assertIn("xbox360_pbr_fresnel(MAX(0.0f, normal.dot(to_view))", renderer)
         self.assertIn("xbox360_particle_turbulence_force", features)
         self.assertIn("xbox360_particle_point_texture_index", features)

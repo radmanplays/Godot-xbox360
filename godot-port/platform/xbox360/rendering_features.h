@@ -1193,6 +1193,29 @@ static inline float xbox360_shadow_pcf_visibility(const float *samples,
     return visible / (float)used;
 }
 
+/* Fog colour-ramp helpers. Godot 3.5 can tint fog with a gradient texture;
+ * the port has no such texture path yet. This helper samples a four-stop
+ * ramp so the math and clamping are ready and testable. */
+static inline float xbox360_fog_ramp_sample(const float ramp[4], float t) {
+    if (!ramp) return 0.0f;
+    if (!(t == t)) t = 0.0f;
+    if (t < 0.0f) t = 0.0f;
+    if (t > 1.0f) t = 1.0f;
+    const float scaled = t * 3.0f;
+    const int index = (int)floorf(scaled);
+    const int next = index < 3 ? index + 1 : 3;
+    const float fraction = scaled - (float)index;
+    float a = ramp[index];
+    float b = ramp[next];
+    if (!(a == a)) a = 0.0f;
+    if (!(b == b)) b = a;
+    if (a < 0.0f) a = 0.0f;
+    if (a > 1.0f) a = 1.0f;
+    if (b < 0.0f) b = 0.0f;
+    if (b > 1.0f) b = 1.0f;
+    return a + (b - a) * fraction;
+}
+
 /* Screen-space ambient occlusion sample. A neighbour that is closer to the
  * camera than the centre point occludes it; the contribution reaches full
  * strength once the positive depth difference exceeds radius + bias. */

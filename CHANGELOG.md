@@ -1,6 +1,7 @@
 # Changelog
 
 ## 0.7.0-experimental — 20 December 2026
+- Added a fog colour-ramp sampling helper: a four-stop ramp with clamping and NaN handling. Full fog colour ramps and gradient textures remain open. Host numeric tests pass; target rendering is unverified.
 - Added CPU-side shadow-map depth helpers: a depth bias, a single-sample visibility test and a small PCF average. They handle NaN and out-of-range values and clamp the biased depth. Full shadow-map rendering (light-space transforms, depth targets, cascades) remains open. Host numeric tests pass; target rendering is unverified.
 - Added an ambient reflection term to the CPU vertex-lit material path. The ambient environment colour now adds a specular term that uses the per-channel Fresnel reflectance at the view angle, and roughness fades it out. It goes into the linear-light specular accumulator, so no sRGB decode runs on the reflectance values. This is a constant environment colour, not a cubemap or prefiltered reflection probe, and it stays vertex-lit. Host numeric and source-wiring tests pass; target rendering is unverified.
 - Gave diffuse light its own linear-light accumulator call. The diffuse term no longer passes two unused specular arguments to the mixed `xbox360_linear_light_add_term` helper, and that helper is removed. Diffuse now uses `xbox360_linear_light_add_diffuse`, so the sRGB-decoding path can add only diffuse light, and specular keeps `xbox360_linear_light_add_specular_linear`.
