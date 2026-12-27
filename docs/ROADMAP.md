@@ -4,6 +4,10 @@ This roadmap tracks work that can be implemented or validated through source cha
 
 Status is based on the source currently in this branch. A checked item means the code or automated build exists; it does not imply full Godot feature parity.
 
+## Work batches
+
+The port work runs in batches. The first four batches are merged on `main`. Batch 1 fixed docs honesty. Batch 2 added host tests. Batch 3 added renderer features: transparent ordering, the mesh LOD decision and the CanvasItem shader subset. Batch 4 added CPU 2x/4x multisample render targets. Batch 5 is linear-light vertex shading and the [feature-gap audit](GODOT_FEATURE_GAP_AUDIT.md). Batch 5 is open until PR #14 merges. There is no fixed total number of batches. Later batches take the open rows below in the order that host tests can prove them.
+
 ## Stage 0 — reproducible toolchain and source integration
 
 - [x] Pin the Godot 3.5.3 source revision and xsdk revision.
@@ -79,6 +83,26 @@ Status is based on the source currently in this branch. A checked item means the
 - [x] Compile the Mbed TLS-enabled platform and pass the socket/error-classification host fixtures as recorded above; the current-source PowerPC Debug/Release workflow completed successfully.
 - [ ] Validate DNS, TCP/UDP connect/send/receive, nonblocking waits, timeout/EINTR behavior, close/error handling and a real TLS handshake on Xbox 360 or a supported emulator. The handshake is a runtime gate, not evidence supplied by host fixtures or cross-compilation.
 
+### Audited engine areas with no platform work yet
+
+These rows come from [`GODOT_FEATURE_GAP_AUDIT.md`](GODOT_FEATURE_GAP_AUDIT.md). Source text and build options are the only evidence. No row claims that these areas work on the console.
+
+- [ ] Enable or explicitly drop ENet high-level multiplayer. `detect.py` sets `module_enet_enabled = False`, so `NetworkedMultiplayerENet` is not compiled. No test can cover a module that is absent.
+- [ ] Enable or explicitly drop UPnP port mapping. `module_upnp_enabled = False` removes the `UPNP` class. This title has no NAT path to map, so the row stays open until that decision is written down.
+- [ ] Keep or name the GDNative block. `module_gdnative_enabled = False` stops `NativeScript` and GDNative libraries from loading. The blocked dynamic-library row does not name GDNative.
+- [ ] Add WebM video playback or a tested rejection. `module_webm_enabled = False` leaves `VideoStreamWebM` and `VideoPlayer` without a decoder. The Theora and VPX libraries stay enabled, but no code path uses them.
+- [ ] Decide on mobile VR. `module_mobile_vr_enabled = False` removes `MobileVRInterface`. The blocked external XR row covers XR in general, not this module.
+- [ ] Complete audio buses, effects and capture. Only the xsdk output driver is ported. `AudioServer` bus layout, `AudioEffect*`, `AudioEffectCapture` and `AudioStreamMicrophone` need an audio input path that the xsdk code does not call yet.
+- [ ] Test the high-level networking classes on the socket layer. `HTTPClient`, `HTTPRequest`, `WebSocketClient/Server`, `StreamPeerTCP/UDP` and `PacketPeerUDP` sit above the ported POSIX socket code. The roadmap tests the socket layer only, so these classes stay unproven.
+- [ ] Exercise `Crypto`, `Hashing` and `StreamPeerTLS` on Mbed TLS. The module compiles, but no test calls these classes. The real TLS handshake gate above still applies.
+- [ ] Test runtime resource loading from the sidecar PCK. `Image.load` and `ResourceLoader.load` need the PCK mount path. The export rows build an unencrypted PCK and never load from it.
+- [ ] Add PCK encryption support or a tested rejection. The exporter writes an unencrypted PCK only. Godot's encryption key path is not wired, and this gap had no row before the audit.
+- [ ] Test thread primitives beyond pool sizing. `Thread`, `Mutex`, `Semaphore` and `ThreadPool` run on the six xsdk hardware threads, but only the pool size is checked. No test yet shows that waits and joins work.
+
+### Out of scope for platform work
+
+Physics 2D/3D, animation and `AnimationTree`, navigation and GUI controls need no Xbox 360 platform code, because they use the OS, file, thread and rendering services that Stage 1 and Stage 2 already track; the port does not test them and does not claim that they work on the console.
+
 ## Stage 2 — 2D rendering
 
 - [x] Add the 1280×720 CPU framebuffer and xsdk presentation path.
@@ -152,7 +176,7 @@ Status is based on the source currently in this branch. A checked item means the
 - [x] Add fog sun scattering: the first non-negative directional light applies GLES3's `pow(max(dot(view, -light), 0), 8)` sun colour weight before fog transmission; the legacy depth-fog gradient overload remains a GLES3 no-op. Host helper/source tests pass; target rendering unverified.
 - [x] Add render-target FXAA publication filter: compact luma-edge blend applied to RGBA8 texture data when a render target publishes its texture. Host helper/source tests pass; it is not full NVIDIA FXAA and target rendering is unverified.
 - [ ] Implement shadow maps, reflection/GI probes, sky radiance/irradiance/reflection maps, fog colour ramps/gradient textures and external/advanced XR or GPU paths. Sky background sampling, constant-average ambient sky contribution, auto exposure, height fog, transparent transmission, fog sun scattering, SSR, FXAA and depth/height fog are implemented separately; unsupported environment requests are still diagnosed while depth fog, tonemap/adjustment and the approximate SSAO/DOF/glow pass stay active.
-- [ ] Evaluate a linear-light 3D shading and gamma-correct output path. Lighting, fog transmission and post-process currently run mostly in display colour space; sky energy and tonemap already use linear helpers. A linear-light channel scaling helper (`xbox360_linear_light_scale_channel`) is implemented and host-tested; full pipeline conversion remains open.
+- [x] Evaluate a linear-light 3D shading and gamma-correct output path. CPU vertex lighting now decodes sRGB ambient, light and specular-tint inputs to linear, mixes diffuse and specular there, and re-encodes the shaded colour to sRGB for the 8-bit scene buffer (`xbox360_linear_light_accumulator_clear`/`_add_ambient`/`_add_term`/`_resolve` in `rendering_features.h`, called from `xbox360_shade_vertex`). Texture decode, fog transmission and the post-process chain keep their existing colour-space steps, so this is not a whole-pipeline conversion. Host numeric and source-wiring tests pass; target rendering is unverified.
 - [ ] Improve transparent ordering beyond average triangle depth and cover intersecting/cyclic geometry. The scene pass starts from the farthest-vertex depth key, then compares screen-space depth planes where two triangles share screen area, so an overlapping but non-intersecting pair is ordered correctly and equal depths keep submission order. Geometry is not split and a depth cycle is reported once, so intersecting transparency stays approximate. A host reference scene in `tests/test_software_3d_reference.cpp` draws an overlapping translucent pair in that order, pins the frame pixels and digest, and checks that the reversed order blends the other way. Depth-span and overlap helpers (`xbox360_transparent_triangle_depth_span`, `xbox360_transparent_triangles_overlap`) remain available. Host helper tests pass; target rendering is unverified.
 - [x] Add host reference-image tests for the supported 3D feature matrix. `tests/test_software_3d_reference.cpp` adds fixed digests and pixel checks for perspective textured sampling, alpha-scissor cutouts and translucent composites; intersecting-transparency and full-scene golden images remain follow-up work.
 - [x] Integrate an initial Godot Xenos raster path for opaque, untextured 3D triangles. `xenos_gpu_backend.cpp` reuses the pinned bootstrap vertex/pixel shader containers, stages CPU-prepared position/colour vertices, issues triangle-list draws with depth testing, resolves to the present buffer and waits on a fence. The backend now has a fail-closed frame plan, explicit-clear gating, bounded primitive recording and a fence-lifetime guard. The CPU reference rasterizer still runs for correctness, so no speedup is claimed; current-head CI and console correctness must still be verified.
@@ -167,7 +191,7 @@ Status is based on the source currently in this branch. A checked item means the
 - [ ] Implement per-fragment normal mapping and a documented PBR/material subset, or keep those requests explicitly rejected; vertex-lit mip-0 normal mapping and approximate metallic/specular are intentionally partial.
 - [ ] Resolve automatic mesh LOD support against the pinned Godot 3.5 surface API; the distance-threshold selector helper is not connected to per-surface LOD data.
 - [ ] Add shadow-map, reflection/GI probe, sky radiance/irradiance/reflection, fog-ramp and gradient-texture paths, or retain tested unsupported diagnostics for each.
-- [ ] Define and test a linear-light 3D pipeline through texture decode, lighting, fog, post-processing, tonemapping and final display encoding; the isolated channel-scaling helper does not establish pipeline correctness.
+- [ ] Define and test a linear-light 3D pipeline through texture decode, lighting, fog, post-processing, tonemapping and final display encoding. Vertex lighting now mixes in linear light with sRGB input decode and output re-encode, but texture decode, fog transmission and the post-process chain keep their existing steps; the lighting change alone does not establish whole-pipeline correctness.
 - [ ] Add intersecting and cyclic transparent-geometry scenes and improve sorting beyond the plane-based pass where the CPU renderer can do so; the scene pass now orders overlapping non-intersecting triangles by their screen-space depth planes, but geometry is still not split, so interpenetrating triangles stay approximate.
 - [x] Build the pinned Vulkan4xenon dependency/test/benchmark artifacts in the dedicated compatibility workflow [50867961176](https://github.com/radmanplays/Godot-xbox360/actions/runs/50867961176); this validates the dependency build only, not a Godot adapter.
 - [ ] Complete the Vulkan4xenon shader fixtures and host capability/resource-limit checks, implement the adapter behind `xbox360_gpu_device.h`, and validate the same smoke scene on physical hardware. Keep the direct-xsdk triangle path as a bring-up reference unless the backend decision is revisited with evidence.

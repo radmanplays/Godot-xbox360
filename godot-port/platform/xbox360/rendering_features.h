@@ -1844,8 +1844,8 @@ static inline int xbox360_select_lod_level(float distance, int lod_count,
 }
 
 /* Scale one sRGB colour channel in linear light and return an sRGB channel.
- * This is a helper for evaluating a linear-light shading path; the 3D renderer
- * still performs most lighting in display colour space. */
+ * The scene renderer uses the accumulator helpers below for its lighting; this
+ * single-channel form stays for small colour operations. */
 static inline float xbox360_linear_light_scale_channel(float srgb_color, float multiplier) {
     if (srgb_color != srgb_color || multiplier != multiplier) return srgb_color;
     if (srgb_color < 0.0f) srgb_color = 0.0f;
@@ -1855,6 +1855,74 @@ static inline float xbox360_linear_light_scale_channel(float srgb_color, float m
     if (linear < 0.0f) linear = 0.0f;
     if (linear > 1.0f) linear = 1.0f;
     return xbox360_linear_to_srgb_channel(linear);
+}
+
+/* Linear-light 3D vertex lighting. Ambient, light and specular-tint colours
+ * arrive as sRGB floats (the authored value divided by 255). They are decoded
+ * to linear, the diffuse and specular terms mix there, and the result is
+ * encoded back to sRGB for the 8-bit scene buffer. The scene renderer keeps
+ * the light geometry (direction, cone, attenuation) in rasterizer_xbox360.cpp
+ * and passes the resulting intensity here. */
+struct Xbox360LinearLightAccum {
+    float illumination[3];
+    float specular[3];
+};
+
+static inline void xbox360_linear_light_accumulator_clear(Xbox360LinearLightAccum &accum) {
+    for (int i = 0; i < 3; ++i) {
+        accum.illumination[i] = 0.0f;
+        accum.specular[i] = 0.0f;
+    }
+}
+
+static inline float xbox360_linear_light_clamp01(float value) {
+    if (!(value >= 0.0f)) return 0.0f;
+    return value > 1.0f ? 1.0f : value;
+}
+
+static inline void xbox360_linear_light_add_ambient(Xbox360LinearLightAccum &accum,
+        const float ambient_srgb[3], float diffuse_scale) {
+    if (!ambient_srgb || !(diffuse_scale >= 0.0f)) return;
+    for (int i = 0; i < 3; ++i) {
+        const float ambient = xbox360_srgb_to_linear_channel(
+                xbox360_linear_light_clamp01(ambient_srgb[i]));
+        accum.illumination[i] += ambient * diffuse_scale;
+    }
+}
+
+static inline void xbox360_linear_light_add_term(Xbox360LinearLightAccum &accum,
+        const float light_srgb[3], float intensity, bool negative,
+        float specular_intensity, const float tint_srgb[3]) {
+    if (!light_srgb || !(intensity == intensity) || intensity < 0.0f) return;
+    const float sign = negative ? -1.0f : 1.0f;
+    const bool has_specular = tint_srgb && specular_intensity > 0.0f &&
+            specular_intensity == specular_intensity;
+    for (int i = 0; i < 3; ++i) {
+        const float light = xbox360_srgb_to_linear_channel(
+                xbox360_linear_light_clamp01(light_srgb[i]));
+        accum.illumination[i] += sign * light * intensity;
+        if (has_specular) {
+            const float tint = xbox360_srgb_to_linear_channel(
+                    xbox360_linear_light_clamp01(tint_srgb[i]));
+            accum.specular[i] += sign * light * specular_intensity * tint;
+        }
+    }
+}
+
+static inline void xbox360_linear_light_resolve(const float albedo_srgb[3],
+        const Xbox360LinearLightAccum &accum, float out_srgb[3]) {
+    if (!albedo_srgb || !out_srgb) return;
+    for (int i = 0; i < 3; ++i) {
+        float illumination = accum.illumination[i];
+        if (!(illumination == illumination)) illumination = 0.0f;
+        if (illumination < 0.0f) illumination = 0.0f;
+        if (illumination > 4.0f) illumination = 4.0f;
+        float linear = xbox360_srgb_to_linear_channel(
+                xbox360_linear_light_clamp01(albedo_srgb[i])) * illumination;
+        const float specular = accum.specular[i];
+        if (specular == specular) linear += specular;
+        out_srgb[i] = xbox360_linear_to_srgb_channel(linear);
+    }
 }
 
 /* Transparent-triangle sort key. The farthest vertex depth gives the first

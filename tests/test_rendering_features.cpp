@@ -1061,6 +1061,79 @@ int main() {
             xbox360_linear_to_srgb_channel(0.5f)) < 1.0e-6f);
     assert(fabsf(xbox360_linear_light_scale_channel(0.0f, 2.0f) - 0.0f) < 1.0e-6f);
     assert(fabsf(xbox360_linear_light_scale_channel(0.5f, 0.0f) - 0.0f) < 1.0e-6f);
+
+    /* Linear-light vertex lighting: sRGB inputs decode, diffuse and specular
+     * mix in linear, and the result re-encodes for the 8-bit scene buffer. */
+    {
+        const float half = 0.5f;
+        const float albedo[3] = { half, half, half };
+        const float white[3] = { 1.0f, 1.0f, 1.0f };
+        const float tint[3] = { 1.0f, 1.0f, 1.0f };
+        Xbox360LinearLightAccum accum;
+        float out[3];
+
+        /* No ambient and no lights stay black. */
+        xbox360_linear_light_accumulator_clear(accum);
+        xbox360_linear_light_resolve(albedo, accum, out);
+        assert(fabsf(out[0]) < 1.0e-6f);
+        assert(fabsf(out[2]) < 1.0e-6f);
+
+        /* Half-grey ambient on half-grey albedo is not the display-space 0.25:
+         * the linear product is 0.2140 * 0.2140, which encodes near 0.238. */
+        xbox360_linear_light_add_ambient(accum, albedo, 1.0f);
+        xbox360_linear_light_resolve(albedo, accum, out);
+        const float expected = xbox360_linear_to_srgb_channel(
+                xbox360_srgb_to_linear_channel(half) * xbox360_srgb_to_linear_channel(half));
+        assert(fabsf(out[0] - expected) < 1.0e-6f);
+        assert(fabsf(out[0] - 0.25f) > 0.005f);
+
+        /* A full white light at full diffuse scale returns the albedo. */
+        xbox360_linear_light_accumulator_clear(accum);
+        xbox360_linear_light_add_term(accum, white, 1.0f, false, 0.0f, tint);
+        xbox360_linear_light_resolve(albedo, accum, out);
+        assert(fabsf(out[0] - half) < 1.0e-6f);
+
+        /* Half energy in linear light encodes above the display-space 0.25. */
+        xbox360_linear_light_accumulator_clear(accum);
+        xbox360_linear_light_add_term(accum, white, 0.5f, false, 0.0f, tint);
+        xbox360_linear_light_resolve(albedo, accum, out);
+        assert(out[0] > 0.35f);
+        assert(fabsf(out[0] - 0.25f) > 0.05f);
+
+        /* Specular radiance adds in linear light, so one unit saturates. */
+        xbox360_linear_light_accumulator_clear(accum);
+        xbox360_linear_light_add_term(accum, white, 1.0f, false, 1.0f, tint);
+        xbox360_linear_light_resolve(albedo, accum, out);
+        assert(fabsf(out[0] - 1.0f) < 1.0e-6f);
+
+        /* A negative light subtracts, and negative illumination clamps to
+         * black instead of wrapping through the encoder. */
+        xbox360_linear_light_accumulator_clear(accum);
+        xbox360_linear_light_add_ambient(accum, white, 1.0f);
+        xbox360_linear_light_add_term(accum, white, 0.5f, false, 0.0f, tint);
+        xbox360_linear_light_add_term(accum, white, 2.0f, true, 0.0f, tint);
+        xbox360_linear_light_resolve(albedo, accum, out);
+        assert(fabsf(out[0]) < 1.0e-6f);
+
+        /* A zero metallic diffuse scale removes ambient and diffuse light. */
+        xbox360_linear_light_accumulator_clear(accum);
+        xbox360_linear_light_add_ambient(accum, white, 0.0f);
+        xbox360_linear_light_resolve(albedo, accum, out);
+        assert(fabsf(out[0]) < 1.0e-6f);
+
+        /* Non-finite inputs do not propagate: a NaN intensity is ignored and
+         * a NaN albedo channel resolves to black. */
+        xbox360_linear_light_accumulator_clear(accum);
+        xbox360_linear_light_add_term(accum, white, NAN, false, 0.0f, tint);
+        xbox360_linear_light_resolve(albedo, accum, out);
+        assert(fabsf(out[0]) < 1.0e-6f);
+        const float bad_albedo[3] = { NAN, half, half };
+        xbox360_linear_light_accumulator_clear(accum);
+        xbox360_linear_light_add_term(accum, white, 1.0f, false, 0.0f, tint);
+        xbox360_linear_light_resolve(bad_albedo, accum, out);
+        assert(out[0] == 0.0f);
+        assert(out[0] == out[0]);
+    }
     /* Renderer selection keeps CPU unless GPU is correct and faster. */
     {
         assert(xbox360_select_renderer_backend(0, 1, 1, 10.0f, 5.0f, 1.1f, 5.0f, 0) == XBOX360_RENDERER_CPU);
