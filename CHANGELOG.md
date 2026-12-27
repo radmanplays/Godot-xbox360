@@ -1,6 +1,7 @@
 # Changelog
 
 ## 0.7.0-experimental — 20 December 2026
+- Added host fixtures for CanvasItem ordering, clip and blend combinations and for mixed 2D/3D composition on one software target. The new tests pin painter order across overlapping items, clip replacement (the canvas has no clip stack), texture sampling under a clip, blend-mode transitions in draw order, and that a 2D overlay leaves uncovered 3D pixels and the 3D depth buffer untouched. They drive the C++ rasterizers, not the Godot VisualServer path, so end-to-end scene fixtures and command batching remain open; target rendering is unverified.
 - Added an experimental in-engine Xenos triangle-raster path using the pinned xSDK shader, vertex-buffer, depth, draw, resolve and fence APIs. The current subset accepts opaque, untextured 3D triangles prepared on the CPU; unsupported features retain software presentation. The CPU reference rasterizer still runs, so no speedup is claimed; target build/runtime correctness and performance remain unverified.
 - Added ETC2 RGB8/RGB8A1/RGBA8 and EAC R11/RG11 decoders with renderer cache wiring, host tests and status-doc updates. Signed EAC and BPTC remain open; target rendering is unverified.
 - Wired BC1-BC5 and ETC1 decoders into the 2D, 3D and particle texture caches before `Image::decompress()`, and added an ETC1 block/image decoder with host tests. ETC2, BPTC and platform formats remain open; target rendering is unverified.

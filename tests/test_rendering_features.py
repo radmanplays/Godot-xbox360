@@ -19,6 +19,24 @@ class RenderingFeatureTests(unittest.TestCase):
             ])
             subprocess.check_call([str(exe)])
 
+    def test_canvas_ordering_clip_and_blend_combinations(self):
+        with tempfile.TemporaryDirectory() as temp:
+            exe = Path(temp) / "canvas_combinations"
+            subprocess.check_call([
+                "c++", "-std=c++11", "-Wall", "-Wextra", "-Werror",
+                "-I", str(PORT), str(ROOT / "tests/test_canvas_combinations.cpp"), "-o", str(exe),
+            ])
+            subprocess.check_call([str(exe)])
+
+    def test_mixed_2d_and_3d_frame_composition(self):
+        with tempfile.TemporaryDirectory() as temp:
+            exe = Path(temp) / "frame_composition"
+            subprocess.check_call([
+                "c++", "-std=c++11", "-Wall", "-Wextra", "-Werror",
+                "-I", str(PORT), str(ROOT / "tests/test_frame_composition.cpp"), "-o", str(exe),
+            ])
+            subprocess.check_call([str(exe)])
+
     def test_software_3d_reference_images(self):
         with tempfile.TemporaryDirectory() as temp:
             exe = Path(temp) / "software_3d_reference"
