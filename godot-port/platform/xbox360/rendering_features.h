@@ -1947,6 +1947,37 @@ static inline uint32_t xbox360_resolve_msaa_samples(const uint32_t *samples, int
     return result;
 }
 
+/* Sample position inside one pixel for CPU multisampling. Count 2 uses two
+ * diagonal samples; count 4 uses the rotated-grid layout; other counts fall
+ * back to the pixel centre (single-sample behaviour). Offsets are relative to
+ * the pixel's upper-left corner and stay inside [0, 1). */
+static inline void xbox360_msaa_sample_offset(int sample, int count, float *out_x,
+        float *out_y) {
+    static const float sample_4x[4][2] = {
+        { 0.375f, 0.125f },
+        { 0.875f, 0.375f },
+        { 0.125f, 0.625f },
+        { 0.625f, 0.875f }
+    };
+    static const float sample_2x[2][2] = {
+        { 0.25f, 0.25f },
+        { 0.75f, 0.75f }
+    };
+    float x = 0.5f;
+    float y = 0.5f;
+    if (count == 4) {
+        const int index = sample >= 0 && sample < 4 ? sample : 0;
+        x = sample_4x[index][0];
+        y = sample_4x[index][1];
+    } else if (count == 2) {
+        const int index = sample >= 0 && sample < 2 ? sample : 0;
+        x = sample_2x[index][0];
+        y = sample_2x[index][1];
+    }
+    if (out_x) *out_x = x;
+    if (out_y) *out_y = y;
+}
+
 /* Depth span of a transparent triangle and an overlap test for two spans.
  * These helpers support conservative transparent ordering diagnostics; the
  * renderer still uses the farthest-vertex depth key and is not exact for
