@@ -62,8 +62,7 @@ public:
     static Result validate_config(const Config &config, const Capabilities &capabilities,
             uint32_t required_features) {
         if (config.width == 0 || config.height == 0 ||
-                config.max_frame_vertices < 6 || (config.max_frame_vertices % 3u) != 0u ||
-                config.memory_budget_bytes == 0) {
+                config.max_frame_vertices < 6 || config.memory_budget_bytes == 0) {
             return RESULT_INVALID_ARGUMENT;
         }
         if (capabilities.max_width == 0 || capabilities.max_height == 0 ||
