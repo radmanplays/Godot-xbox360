@@ -152,8 +152,8 @@ func _verify_pixels(viewport):
 
 func _expect_pixel(image, x, y, expected, tolerance, label, failures):
     var actual = image.get_pixel(x, y)
-    if abs(actual.r - expected.r) > tolerance or \
-            abs(actual.g - expected.g) > tolerance or \
-            abs(actual.b - expected.b) > tolerance or \
-            abs(actual.a - expected.a) > tolerance:
+    if (abs(actual.r - expected.r) > tolerance or
+            abs(actual.g - expected.g) > tolerance or
+            abs(actual.b - expected.b) > tolerance or
+            abs(actual.a - expected.a) > tolerance):
         failures.append(label + " pixel mismatch at (" + str(x) + ", " + str(y) + "): " + str(actual))
