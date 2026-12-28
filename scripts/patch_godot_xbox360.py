@@ -24,6 +24,8 @@ REQUIRED_SOURCE_PATHS = [
     Path("thirdparty/mbedtls/library/entropy_poll.c"),
     Path("thirdparty/mbedtls/library/net_sockets.c"),
     Path("modules/fbx/fbx_parser/FBXCommon.h"),
+    Path("thirdparty/embree/kernels/subdiv/bezier_curve.h"),
+    Path("thirdparty/embree/kernels/geometry/pointi.h"),
 ]
 
 def replace_once(path, old, new):
@@ -144,6 +146,8 @@ def _patch_tree(root):
     mbedtls_entropy_poll = root / "thirdparty/mbedtls/library/entropy_poll.c"
     mbedtls_net_sockets = root / "thirdparty/mbedtls/library/net_sockets.c"
     fbx_common = root / "modules/fbx/fbx_parser/FBXCommon.h"
+    embree_bezier_curve = root / "thirdparty/embree/kernels/subdiv/bezier_curve.h"
+    embree_pointi = root / "thirdparty/embree/kernels/geometry/pointi.h"
     required_sources = [root / relative_path for relative_path in REQUIRED_SOURCE_PATHS]
     missing_sources = [str(path.relative_to(root)) for path in required_sources if not path.is_file()]
     if missing_sources:
@@ -153,6 +157,20 @@ def _patch_tree(root):
     # Godot 3.5.3 FBXCommon.h uses int64_t without including its declaration.
     # Make the upstream header self-contained across host compiler include orders.
     replace_once(fbx_common, "#include <string>", "#include <string>\n#include <cstdint>")
+
+    # Embree's bundled debug stream operators refer to members absent from
+    # these template types. Newer Clang/MinGW compilers diagnose the invalid
+    # members at definition time; apply upstream RenderKit/embree#486 fix.
+    replace_once(
+        embree_bezier_curve,
+        'return cout << "QuadraticBezierCurve ( (" << a.u.lower << ", " << a.u.upper << "), " << a.v0 << ", " << a.v1 << ", " << a.v2 << ")";',
+        'return cout << "QuadraticBezierCurve (" << a.v0 << ", " << a.v1 << ", " << a.v2 << ")";',
+    )
+    replace_once(
+        embree_pointi,
+        'friend __forceinline embree_ostream operator<<(embree_ostream cout, const PointMi& line)\\n    {\\n      return cout << "Line" << M << "i {" << line.v0 << ", " << line.geomID() << ", " << line.primID() << "}";\\n    }',
+        'friend __forceinline embree_ostream operator<<(embree_ostream cout, const PointMi& point)\\n    {\\n      return cout << "Point" << M << "i {" << point.geomID() << ", " << point.primID() << "}";\\n    }',
+    )
 
     replace_once(
         drivers_scsub,
