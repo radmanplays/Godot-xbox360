@@ -1724,5 +1724,74 @@ int main() {
         assert(fabsf(y - 8.0f) < 1.0e-6f);
     }
 
+    /* Deterministic particle value noise: the integer lattice hashes into
+     * [0, 1), the lattice value repeats for the same cell and seed, and the
+     * trilinear blend lands on the corner values at integer coordinates. */
+    {
+        for (int z = -2; z <= 2; ++z) {
+            for (int y = -2; y <= 2; ++y) {
+                for (int x = -2; x <= 2; ++x) {
+                    const float value = xbox360_particle_noise3(x, y, z, 0);
+                    assert(value >= 0.0f && value < 1.0f);
+                    assert(value == xbox360_particle_noise3(x, y, z, 0));
+                }
+            }
+        }
+        /* The seed changes the hash and a different cell changes it too. */
+        assert(fabsf(xbox360_particle_noise3(1, 2, 3, 0) -
+                xbox360_particle_noise3(1, 2, 3, 7)) > 1.0e-4f);
+        assert(fabsf(xbox360_particle_noise3(0, 0, 0, 0) -
+                xbox360_particle_noise3(1, 0, 0, 0)) > 1.0e-4f);
+
+        /* Integer coordinates return the corner value, including negatives. */
+        for (int z = -1; z <= 1; ++z) {
+            for (int y = -1; y <= 1; ++y) {
+                for (int x = -1; x <= 1; ++x) {
+                    const float corner = xbox360_particle_noise3(x, y, z, 0);
+                    assert(fabsf(xbox360_particle_value_noise((float)x, (float)y,
+                            (float)z) - corner) < 1.0e-6f);
+                }
+            }
+        }
+
+        /* The midpoint of a cell is the mean of its eight corners. */
+        float corner_sum = 0.0f;
+        for (int dz = 0; dz <= 1; ++dz)
+            for (int dy = 0; dy <= 1; ++dy)
+                for (int dx = 0; dx <= 1; ++dx)
+                    corner_sum += xbox360_particle_noise3(dx, dy, dz, 0);
+        assert(fabsf(xbox360_particle_value_noise(0.5f, 0.5f, 0.5f) -
+                corner_sum / 8.0f) < 1.0e-6f);
+
+        /* The blend is bounded by its corners and is smooth near a lattice
+         * point, so the force does not jump across a cell edge. */
+        const float near_origin = xbox360_particle_value_noise(0.001f, 0.0f, 0.0f);
+        const float origin = xbox360_particle_noise3(0, 0, 0, 0);
+        assert(fabsf(near_origin - origin) <= 0.002f);
+        const float x0 = xbox360_particle_value_noise(0.25f, 0.0f, 0.0f);
+        const float x1 = xbox360_particle_value_noise(0.75f, 0.0f, 0.0f);
+        const float cell_low = origin < xbox360_particle_noise3(1, 0, 0, 0) ?
+                origin : xbox360_particle_noise3(1, 0, 0, 0);
+        const float cell_high = origin < xbox360_particle_noise3(1, 0, 0, 0) ?
+                xbox360_particle_noise3(1, 0, 0, 0) : origin;
+        assert(x0 >= cell_low && x0 <= cell_high);
+        assert(x1 >= cell_low && x1 <= cell_high);
+
+        /* The turbulence force reuses the same field, so equal inputs give
+         * equal force and a zero strength gives no force at all. */
+        const float position[3] = { 1.5f, -2.25f, 0.75f };
+        float force_a[3];
+        float force_b[3];
+        float force_zero[3];
+        xbox360_particle_turbulence_force(position, 0.5f, 1.0f, 3.0f, force_a);
+        xbox360_particle_turbulence_force(position, 0.5f, 1.0f, 3.0f, force_b);
+        xbox360_particle_turbulence_force(position, 0.5f, 1.0f, 0.0f, force_zero);
+        for (int axis = 0; axis < 3; ++axis) {
+            assert(force_a[axis] == force_b[axis]);
+            assert(force_a[axis] >= -3.0f && force_a[axis] <= 3.0f);
+            assert(force_zero[axis] == 0.0f);
+        }
+    }
+
     return 0;
 }

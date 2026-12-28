@@ -1,6 +1,7 @@
 # Changelog
 
 ## 0.7.0-experimental — 20 December 2026
+- Host-tested the deterministic particle value-noise helpers: `xbox360_particle_noise3` maps an integer lattice cell and a seed into [0, 1), and `xbox360_particle_value_noise` blends the eight corners trilinearly. The tests cover the value range, repeatability, exact corner values on the integer lattice, the cell midpoint, smooth cell edges and the turbulence force that reuses the same field. The turbulence force still runs at zero strength because the pinned ParticlesMaterial has no turbulence controls, so this is not active turbulence, and target rendering is unverified.
 - Added a canvas Transform2D point-application helper: applies one Transform2D to a point, with a null guard. Host numeric tests pass; target rendering is unverified.
 - Added a fog colour-ramp RGB sampling helper: four RGB stops with clamping and NaN handling. Full fog colour ramps and gradient textures remain open. Host numeric tests pass; target rendering is unverified.
 - Added a normal-map decode helper: 0..1 RGB to a unit tangent-space normal with clamping and NaN guards. Full normal-map sampling in the material pipeline remains open. Host numeric tests pass; target rendering is unverified.
