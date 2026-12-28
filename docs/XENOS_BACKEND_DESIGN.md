@@ -70,20 +70,24 @@ The itemized implementation plan, dependency order and acceptance criteria now l
 [\`XENOS_GPU_RENDERER_ROADMAP.md\`](XENOS_GPU_RENDERER_ROADMAP.md). In summary:
 
 1. Harden the bounded frame-recording contract and verify GPU/CPU fallback decisions.
-2. Add whole-frame preflight and complete deferred CPU fallback before skipping CPU raster work.
-3. Move mesh geometry into revisioned GPU vertex/index resources.
-4. Add GPU texture uploads, samplers and a narrow material shader subset.
-5. Add ordered CanvasItem draws and then GPU Viewport/eDRAM target composition.
-6. Expand lighting, skinning, particles and shader support one verified feature at a time.
-7. Prove image parity, lifetime safety and end-to-end performance on physical hardware.
+2. Complete whole-frame preflight and deferred CPU fallback before skipping CPU raster work.
+3. Move large or reused mesh geometry into revisioned GPU vertex/index resources; leave small, frequently changing meshes on CPU unless uploads amortize.
+4. Add resident GPU textures and samplers only for large/stable textures with enough sampled pixels to repay upload and cache costs.
+5. Add ordered CanvasItem batches only for high-volume compatible 2D workloads; keep small UI and low draw counts on CPU. Add GPU Viewport/eDRAM composition only when no CPU readback is needed.
+6. Add lighting only for high-pixel-coverage scenes and skinning only for high-vertex meshes. Keep particle simulation on CPU because the pinned Vulkan4xenon path has no compute stage; consider GPU particle drawing only for large batches with measured benefit.
+7. Prove image parity, lifetime safety and end-to-end performance on physical hardware before treating any candidate as an optimization.
 
-Milestone 0 now has a host-testable \`Xbox360XenosFramePlan\` that tracks device readiness,
-scene ordering, sticky rejection reasons, vertex capacity and triangle-list completeness.
-The Xenos backend preflights capacity for the background quad and each triangle before
-recording. This prevents a malformed or over-capacity partial list from being submitted.
-It does **not** yet perform whole-frame preflight: the CPU renderer still rasterizes eligible
-triangles, and a later CanvasItem or other unsupported operation can still force CPU
-presentation. Do not remove that CPU work until Milestone 1 is complete.
+Milestone 0 now has a host-testable \`Xbox360XenosFramePlan\` with a fixed-capacity
+256-entry typed ledger for clear state, scene start, coalesced opaque-triangle ranges and
+unique rejection events. The ledger is sealed at presentation, and host tests cover
+coalescing, late rejection, sealing, vertex bounds and command-ledger overflow (PR #29
+host validation run 52387094239). The backend still preflights capacity for the background
+quad and each triangle before recording. This is a bounded preflight trace, not a replayable
+command buffer: viewport/target identity, material state, texture revisions and deferred CPU
+replay are not implemented. It does **not** yet perform complete whole-frame preflight: the
+CPU renderer still rasterizes eligible triangles, and a later CanvasItem or other unsupported
+operation can still force CPU presentation. Do not remove that CPU work until the remaining
+Milestone 1 state capture and fallback/replay gates are complete.
 
 ## Verification gates
 
