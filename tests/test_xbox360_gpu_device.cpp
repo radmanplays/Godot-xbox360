@@ -98,6 +98,7 @@ static Xbox360GpuDevice::Capabilities make_capabilities() {
 static void test_capability_and_resource_limits() {
     typedef Xbox360GpuDevice Device;
     const uint32_t required = Device::FEATURE_OPAQUE_TRIANGLES | Device::FEATURE_DEPTH_TEST;
+    Device::Capabilities caps = make_capabilities();
     Device::Config defaults;
     assert(Device::validate_config(defaults, caps, required) == Device::RESULT_OK);
 
@@ -106,7 +107,6 @@ static void test_capability_and_resource_limits() {
     config.height = 720;
     config.max_frame_vertices = 32766;
     config.memory_budget_bytes = 32u * 1024u * 1024u;
-    Device::Capabilities caps = make_capabilities();
 
     assert(Device::validate_config(config, caps, required) == Device::RESULT_OK);
 
