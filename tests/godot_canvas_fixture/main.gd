@@ -131,6 +131,7 @@ func _verify_pixels(viewport):
     _expect_pixel(image, 29, 12, Color(0, 0, 0, 1), 0.12, "outside clipped child", failures)
     _expect_pixel(image, 42, 14, Color(0, 0, 1, 1), 0.12, "z-ordered upper item", failures)
     _expect_pixel(image, 14, 51, Color(0, 1, 0, 1), 0.15, "draw_circle command", failures)
+    _expect_pixel(image, 23, 51, Color(1, 1, 0, 1), 0.2, "draw_line command", failures)
     _expect_pixel(image, 4, 50, Color(1, 0, 0, 1), 0.12, "draw_rect command", failures)
     _expect_pixel(image, 33, 50, Color(0, 0, 1, 1), 0.15, "draw_colored_polygon command", failures)
     _expect_pixel(image, 43, 51, Color(1, 0, 1, 1), 0.15, "draw_texture_rect command", failures)
