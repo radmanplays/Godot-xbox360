@@ -1678,6 +1678,8 @@ int main(void) {
         self.assertIn("nightly-editor-macos-arm64", workflow)
         self.assertIn("refusing to publish an incomplete nightly", workflow)
         self.assertIn("github.event_name != 'pull_request'", workflow)
+        self.assertIn("branches:\n      - main", workflow)
+        self.assertIn("scripts/patch_godot_xbox360.py", workflow)
 
     def test_ci_git_caches_restore_worktree_and_check_required_files(self):
         powerpc = (ROOT / ".github/workflows/powerpc-build.yml").read_text(encoding="utf-8")
