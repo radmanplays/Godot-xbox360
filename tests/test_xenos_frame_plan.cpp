@@ -135,11 +135,16 @@ int main() {
     assert((plan.rejection_mask_value() & XBOX360_XENOS_REJECT_INVALID_ORDER) != 0);
     assert(!plan.can_submit(6));
 
-    /* Zero-draw frames and malformed vertex ranges are never submitted. */
+    /* A clear-only frame is valid; a frame with no clear vertices is not. */
     plan.begin_frame(true, 12);
     assert(plan.record_clear());
     assert(plan.begin_scene(true));
     assert(plan.record_vertices(6));
+    assert(plan.seal_frame());
+    assert(plan.can_submit(6));
+    plan.begin_frame(true, 12);
+    assert(plan.record_clear());
+    assert(plan.begin_scene(true));
     assert(plan.seal_frame());
     assert(!plan.can_submit(6));
 
