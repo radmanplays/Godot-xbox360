@@ -273,6 +273,9 @@ class PortTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             source = Path(temp_dir)
             (source / "drivers/unix").mkdir(parents=True)
+            fbx_header = source / "modules/fbx/fbx_parser/FBXCommon.h"
+            fbx_header.parent.mkdir(parents=True, exist_ok=True)
+            fbx_header.write_text("#include <string>\nconst int64_t SECOND = 1;\n", encoding="utf-8")
             (source / "drivers/SCsub").write_text(
                 'Import("env")\n'
                 'if env["platform"] != "server":\n'
