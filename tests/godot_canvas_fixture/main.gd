@@ -26,9 +26,9 @@ func _add_3d_background(viewport):
 
     var camera = Camera.new()
     camera.translation = Vector3(0, 0, 3)
-    camera.look_at(Vector3.ZERO, Vector3.UP)
     camera.current = true
     world.add_child(camera)
+    camera.look_at(Vector3.ZERO, Vector3.UP)
 
     var mesh_instance = MeshInstance.new()
     var cube = CubeMesh.new()
@@ -60,7 +60,7 @@ func _add_canvas_items(viewport):
     var clip_parent = Control.new()
     clip_parent.rect_position = Vector2(20, 8)
     clip_parent.rect_size = Vector2(8, 8)
-    clip_parent.clip_contents = true
+    clip_parent.rect_clip_content = true
     canvas.add_child(clip_parent)
     var clipped_rect = ColorRect.new()
     clipped_rect.rect_position = Vector2(-4, 0)
@@ -118,7 +118,7 @@ func _add_canvas_items(viewport):
 
 func _verify_pixels(viewport):
     var image = viewport.get_texture().get_data()
-    if image == null or image.empty():
+    if image == null or image.get_width() <= 0 or image.get_height() <= 0:
         push_error("CanvasItem fixture could not read back its Viewport texture.")
         get_tree().quit(1)
         return
