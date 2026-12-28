@@ -287,7 +287,14 @@ class PortTests(unittest.TestCase):
             (source / "SConstruct").write_text("# mock Godot source\n", encoding="utf-8")
             fbx_header = source / "modules/fbx/fbx_parser/FBXCommon.h"
             fbx_header.parent.mkdir(parents=True, exist_ok=True)
-            fbx_header.write_text("#ifndef FBXCOMMON_H\\n#define FBXCOMMON_H\\n#include <string>\\nconst int64_t SECOND = 1;\\n#endif\\n", encoding="utf-8")
+            fbx_header.write_text(
+                "#ifndef FBXCOMMON_H\\n"
+                "#define FBXCOMMON_H\\n"
+                "#include <string>\\n"
+                "const int64_t SECOND = 1;\\n"
+                "#endif\\n",
+                encoding="utf-8",
+            )
             (source / "drivers/unix/SCsub").write_text(
                 'Import("env")\nenv.add_source_files(env.drivers_sources, "*.cpp")\n',
                 encoding="utf-8",
@@ -427,6 +434,8 @@ class PortTests(unittest.TestCase):
             fbx_patched = fbx_header.read_text(encoding="utf-8")
             self.assertIn("#include <cstdint>", fbx_patched)
             self.assertEqual(fbx_patched.count("#include <cstdint>"), 1)
+            subprocess.check_call(["python3", str(patcher), str(source)])
+            self.assertEqual(fbx_header.read_text(encoding="utf-8").count("#include <cstdint>"), 1)
             drivers_scsub = (source / "drivers/SCsub").read_text(encoding="utf-8")
             unix_scsub = (source / "drivers/unix/SCsub").read_text(encoding="utf-8")
             os_unix = (source / "drivers/unix/os_unix.cpp").read_text(encoding="utf-8")
