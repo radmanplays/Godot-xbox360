@@ -455,6 +455,56 @@ int main() {
         assert(fabsf(mapped[0]) < 0.0001f && fabsf(mapped[1]) < 0.0001f && mapped[2] > 0.999f);
     }
 
+    /* Perspective-correct per-fragment normal-map frame interpolation.
+     * The interpolated tangent must remain orthogonal to the normalized normal. */
+    {
+        const float na[3] = {0.0f, 0.0f, 1.0f};
+        const float nb[3] = {0.0f, 1.0f, 1.0f};
+        const float nc[3] = {1.0f, 0.0f, 1.0f};
+        const float ta[3] = {1.0f, 0.0f, 0.0f};
+        const float tb[3] = {1.0f, 0.0f, 0.0f};
+        const float tc[3] = {0.0f, 1.0f, 0.0f};
+        const float wa = 0.2f, wb = 0.3f, wc = 0.5f;
+        const float ia = 0.5f, ib = 0.25f, ic = 0.125f;
+        const float reciprocal = 1.0f / (wa * ia + wb * ib + wc * ic);
+        float normal[3], tangent[3], handedness = 0.0f;
+        assert(xbox360_interpolate_normal_map_frame(na, nb, nc, ta, tb, tc,
+                1.0f, 1.0f, 1.0f, wa, wb, wc, true, ia, ib, ic,
+                reciprocal, normal, tangent, &handedness));
+        const float normal_length = sqrtf(normal[0]*normal[0] +
+                normal[1]*normal[1] + normal[2]*normal[2]);
+        const float tangent_length = sqrtf(tangent[0]*tangent[0] +
+                tangent[1]*tangent[1] + tangent[2]*tangent[2]);
+        const float dot = normal[0]*tangent[0] + normal[1]*tangent[1] +
+                normal[2]*tangent[2];
+        assert(fabsf(normal_length - 1.0f) < 1.0e-5f);
+        assert(fabsf(tangent_length - 1.0f) < 1.0e-5f);
+        assert(fabsf(dot) < 1.0e-5f);
+        assert(handedness == 1.0f);
+        float linear_normal[3], linear_tangent[3], linear_hand = 0.0f;
+        assert(xbox360_interpolate_normal_map_frame(na, nb, nc, ta, tb, tc,
+                1.0f, 1.0f, 1.0f, wa, wb, wc, false, 1.0f, 1.0f, 1.0f,
+                1.0f, linear_normal, linear_tangent, &linear_hand));
+        assert(fabsf(normal[0] - linear_normal[0]) > 0.01f);
+        assert(xbox360_interpolate_normal_map_frame(na, nb, nc, ta, tb, tc,
+                -1.0f, -1.0f, -1.0f, wa, wb, wc, true, ia, ib, ic,
+                reciprocal, normal, tangent, &handedness));
+        assert(handedness == -1.0f);
+        const float degenerate_normal[3] = {0.0f, 0.0f, 0.0f};
+        assert(!xbox360_interpolate_normal_map_frame(degenerate_normal,
+                degenerate_normal, degenerate_normal, ta, tb, tc,
+                1.0f, 1.0f, 1.0f, wa, wb, wc, false,
+                1.0f, 1.0f, 1.0f, 1.0f, normal, tangent, &handedness));
+        assert(normal[2] == 1.0f && tangent[0] == 1.0f && handedness == 1.0f);
+        assert(!xbox360_interpolate_normal_map_frame(na, nb, nc, ta, tb, tc,
+                1.0f, -1.0f, 1.0f, 0.5f, 0.5f, 0.0f, false,
+                1.0f, 1.0f, 1.0f, 1.0f, normal, tangent, &handedness));
+        assert(normal[2] == 1.0f && tangent[0] == 1.0f && handedness == 1.0f);
+        assert(!xbox360_interpolate_normal_map_frame(na, nb, nc, ta, tb, tc,
+                1.0f, 1.0f, 1.0f, NAN, wb, wc, false, 1.0f, 1.0f, 1.0f,
+                1.0f, normal, tangent, &handedness));
+    }
+
     /* Antialiased line coverage, blend-shape weights and metallic helpers. */
     {
         assert(fabsf(xbox360_line_coverage(3.5f, 2.5f, 0.0f, 2.25f, 7.0f, 2.25f, 1.0f) - 0.75f) < 1.0e-5f);

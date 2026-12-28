@@ -1200,9 +1200,9 @@ static inline float xbox360_shadow_pcf_visibility(const float *samples,
 }
 
 /* Normal-map helpers. Godot 3.5 decodes normal-map RGB as tangent-space
- * normals in [-1,1]. The port has no normal-map decode path yet. This
- * helper converts 0..1 RGB to a unit tangent-space normal, with NaN and
- * zero-length guards. */
+ * normals in [-1,1]. This helper converts 0..1 RGB to a unit tangent-space
+ * normal, with NaN and zero-length guards. The renderer currently applies
+ * decoded normals at vertices; per-fragment sampling remains separate work. */
 static inline void xbox360_normal_map_decode(float r, float g, float b, float out_normal[3]) {
     if (!out_normal) return;
     if (!(r == r)) r = 0.5f;
@@ -1227,6 +1227,106 @@ static inline void xbox360_normal_map_decode(float r, float g, float b, float ou
     out_normal[0] = x / len;
     out_normal[1] = y / len;
     out_normal[2] = z / len;
+}
+
+/* Interpolate a per-fragment tangent frame from the three vertices of a
+ * rasterized triangle. Perspective-correct weights must use the reciprocal
+ * interpolated inverse depth already computed for depth/UV interpolation.
+ * The tangent is re-orthogonalized against the interpolated normal so the
+ * frame remains usable after interpolation. A triangle crossing a mirrored
+ * tangent-handedness seam is rejected rather than inventing a zero bitangent. */
+static inline bool xbox360_interpolate_normal_map_frame(
+        const float normal_a[3], const float normal_b[3], const float normal_c[3],
+        const float tangent_a[3], const float tangent_b[3], const float tangent_c[3],
+        float handedness_a, float handedness_b, float handedness_c,
+        float weight_a, float weight_b, float weight_c, bool perspective_correct,
+        float inverse_depth_a, float inverse_depth_b, float inverse_depth_c,
+        float reciprocal_interpolated_inverse_depth,
+        float out_normal[3], float out_tangent[3], float *out_handedness) {
+    if (!out_normal || !out_tangent || !out_handedness) return false;
+    out_normal[0] = 0.0f; out_normal[1] = 0.0f; out_normal[2] = 1.0f;
+    out_tangent[0] = 1.0f; out_tangent[1] = 0.0f; out_tangent[2] = 0.0f;
+    *out_handedness = 1.0f;
+    if (!normal_a || !normal_b || !normal_c || !tangent_a || !tangent_b || !tangent_c ||
+            !(weight_a == weight_a) || !(weight_b == weight_b) || !(weight_c == weight_c) ||
+            !(handedness_a == handedness_a) || !(handedness_b == handedness_b) ||
+            !(handedness_c == handedness_c)) return false;
+    if (weight_a > 3.402823466e+38F || weight_a < -3.402823466e+38F ||
+            weight_b > 3.402823466e+38F || weight_b < -3.402823466e+38F ||
+            weight_c > 3.402823466e+38F || weight_c < -3.402823466e+38F) return false;
+
+    double wa = weight_a;
+    double wb = weight_b;
+    double wc = weight_c;
+    if (perspective_correct) {
+        if (!(inverse_depth_a > 0.0f) || !(inverse_depth_b > 0.0f) ||
+                !(inverse_depth_c > 0.0f) || !(reciprocal_interpolated_inverse_depth > 0.0f) ||
+                !(inverse_depth_a == inverse_depth_a) || !(inverse_depth_b == inverse_depth_b) ||
+                !(inverse_depth_c == inverse_depth_c) ||
+                !(reciprocal_interpolated_inverse_depth == reciprocal_interpolated_inverse_depth) ||
+                inverse_depth_a > 3.402823466e+38F || inverse_depth_b > 3.402823466e+38F ||
+                inverse_depth_c > 3.402823466e+38F ||
+                reciprocal_interpolated_inverse_depth > 3.402823466e+38F) return false;
+        wa *= (double)inverse_depth_a * reciprocal_interpolated_inverse_depth;
+        wb *= (double)inverse_depth_b * reciprocal_interpolated_inverse_depth;
+        wc *= (double)inverse_depth_c * reciprocal_interpolated_inverse_depth;
+    }
+
+    double normal[3];
+    double tangent[3];
+    for (int component = 0; component < 3; ++component) {
+        const double na = normal_a[component];
+        const double nb = normal_b[component];
+        const double nc = normal_c[component];
+        const double ta = tangent_a[component];
+        const double tb = tangent_b[component];
+        const double tc = tangent_c[component];
+        if (!(na == na) || !(nb == nb) || !(nc == nc) ||
+                !(ta == ta) || !(tb == tb) || !(tc == tc) ||
+                na > 3.402823466e+38 || na < -3.402823466e+38 ||
+                nb > 3.402823466e+38 || nb < -3.402823466e+38 ||
+                nc > 3.402823466e+38 || nc < -3.402823466e+38 ||
+                ta > 3.402823466e+38 || ta < -3.402823466e+38 ||
+                tb > 3.402823466e+38 || tb < -3.402823466e+38 ||
+                tc > 3.402823466e+38 || tc < -3.402823466e+38) return false;
+        normal[component] = wa * na + wb * nb + wc * nc;
+        tangent[component] = wa * ta + wb * tb + wc * tc;
+    }
+
+    const double normal_length_sq = normal[0] * normal[0] +
+            normal[1] * normal[1] + normal[2] * normal[2];
+    if (!(normal_length_sq > 1.0e-12) || normal_length_sq != normal_length_sq) return false;
+    const double inverse_normal_length = 1.0 / sqrt(normal_length_sq);
+    for (int component = 0; component < 3; ++component)
+        normal[component] *= inverse_normal_length;
+
+    const double projection = tangent[0] * normal[0] +
+            tangent[1] * normal[1] + tangent[2] * normal[2];
+    for (int component = 0; component < 3; ++component)
+        tangent[component] -= normal[component] * projection;
+    const double tangent_length_sq = tangent[0] * tangent[0] +
+            tangent[1] * tangent[1] + tangent[2] * tangent[2];
+    if (!(tangent_length_sq > 1.0e-12) || tangent_length_sq != tangent_length_sq) return false;
+    const double inverse_tangent_length = 1.0 / sqrt(tangent_length_sq);
+    for (int component = 0; component < 3; ++component) {
+        tangent[component] *= inverse_tangent_length;
+        if (!(normal[component] == normal[component]) ||
+                !(tangent[component] == tangent[component]) ||
+                normal[component] > 3.402823466e+38 || normal[component] < -3.402823466e+38 ||
+                tangent[component] > 3.402823466e+38 || tangent[component] < -3.402823466e+38) return false;
+        out_normal[component] = (float)normal[component];
+        out_tangent[component] = (float)tangent[component];
+    }
+
+    const double handedness = wa * handedness_a + wb * handedness_b + wc * handedness_c;
+    if (!(handedness == handedness) || handedness > 3.402823466e+38 ||
+            handedness < -3.402823466e+38 || fabs(handedness) < 1.0e-6) {
+        out_normal[0] = 0.0f; out_normal[1] = 0.0f; out_normal[2] = 1.0f;
+        out_tangent[0] = 1.0f; out_tangent[1] = 0.0f; out_tangent[2] = 0.0f;
+        return false;
+    }
+    *out_handedness = handedness < 0.0 ? -1.0f : 1.0f;
+    return true;
 }
 
 /* Fog colour-ramp helpers. Godot 3.5 can tint fog with a gradient texture;
