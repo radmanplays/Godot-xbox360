@@ -1,6 +1,12 @@
 # Changelog
 
 ## 0.7.0-experimental — 20 December 2026
+- Fixed the editor export smoke test: it passed Godot 4's `--export-release` to 3.5.3, which ignored it and ran the fixture game until the 600-second limit.
+- Fixed signed integer overflow in the particle noise hash, guarded non-finite noise coordinates and skipped the noise work at zero turbulence strength.
+- Added `scripts/run_sanitizers.sh` (ASan and UBSan over every host C++ fixture) to host validation.
+- Added one-time diagnostics for 2D light shadows, which were silently ignored, and for sky radiance/reflection maps.
+- Added a perspective-correct normal-map frame interpolation helper and host tests for it; the renderer does not call it yet.
+- Recorded ENet, UPnP, GDNative, WebM and mobile VR as unsupported, and PCK encryption as not a Godot 3.5.3 feature.
 - Host-tested the deterministic particle value-noise helpers: `xbox360_particle_noise3` maps an integer lattice cell and a seed into [0, 1), and `xbox360_particle_value_noise` blends the eight corners trilinearly. The tests cover the value range, repeatability, exact corner values on the integer lattice, the cell midpoint, smooth cell edges and the turbulence force that reuses the same field. The turbulence force still runs at zero strength because the pinned ParticlesMaterial has no turbulence controls, so this is not active turbulence, and target rendering is unverified.
 - Added a canvas Transform2D point-application helper: applies one Transform2D to a point, with a null guard. Host numeric tests pass; target rendering is unverified.
 - Added host numeric coverage for the FXAA luma helper: Rec. 601 luma from ARGB pixels, including primary colours and alpha independence. Full FXAA remains a compact luma-edge blur; target rendering is unverified.

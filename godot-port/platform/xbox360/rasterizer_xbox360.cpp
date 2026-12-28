@@ -1800,6 +1800,16 @@ void RasterizerStorageXbox360::texture_set_proxy(RID p_proxy, RID p_base) {
     bump_texture_revision(p_proxy);
 }
 
+RID RasterizerStorageXbox360::canvas_light_shadow_buffer_create(int p_width) {
+    (void)p_width;
+    /* The dummy storage drops the request, so this is the only place to report it. */
+    if (!unsupported_canvas_light_shadows_logged) {
+        unsupported_canvas_light_shadows_logged = true;
+        xsdk_log_write("godot canvas: unsupported feature: 2D light shadows");
+    }
+    return RID();
+}
+
 RID RasterizerStorageXbox360::sky_create() {
     SkyData *sky = memnew(SkyData);
     ERR_FAIL_COND_V(!sky, RID());
@@ -1821,6 +1831,10 @@ void RasterizerStorageXbox360::sky_set_texture(RID p_sky, RID p_panorama, int p_
         return;
     }
     sky->panorama = p_panorama;
+    if (!unsupported_sky_reflections_logged) {
+        unsupported_sky_reflections_logged = true;
+        xsdk_log_write("godot 3D: sky radiance and reflection maps are unsupported; the panorama only draws the background and averages into ambient light");
+    }
 }
 
 RID RasterizerStorageXbox360::sky_get_panorama(RID p_sky) const {

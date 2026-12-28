@@ -32,3 +32,6 @@ jobs:
 
       - name: Run CI checks (pins, formatting, clean install, host tests)
         run: bash scripts/ci_checks.sh
+
+      - name: Run host C++ fixtures under ASan and UBSan
+        run: bash scripts/run_sanitizers.sh
