@@ -457,7 +457,7 @@ class PortTests(unittest.TestCase):
             self.assertEqual(fbx_patched.count("#include <cstdint>"), 1)
             embree_bezier = (source / "thirdparty/embree/kernels/subdiv/bezier_curve.h").read_text(encoding="utf-8")
             embree_pointi = (source / "thirdparty/embree/kernels/geometry/pointi.h").read_text(encoding="utf-8")
-            self.assertIn("QuadraticBezierCurve (" << a.v0", embree_bezier)
+            self.assertIn('QuadraticBezierCurve (" << a.v0', embree_bezier)
             self.assertNotIn("a.u.lower", embree_bezier)
             self.assertIn("PointMi& point", embree_pointi)
             self.assertNotIn("line.v0", embree_pointi)
