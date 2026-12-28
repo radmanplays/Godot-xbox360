@@ -1,0 +1,11 @@
+; End-to-end CanvasItem composition fixture for the Xbox 360 port.
+config_version=4
+
+[application]
+config/name="Xbox 360 CanvasItem Scene Fixture"
+run/main_scene="res://main.tscn"
+
+[display]
+window/size/width=64
+window/size/height=64
+window/size/resizable=false
