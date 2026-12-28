@@ -64,6 +64,13 @@ class XenosBackendTests(unittest.TestCase):
         self.assertNotIn("pending_gpu_work", source)
         self.assertNotIn("pending_fence", source)
 
+    def test_renderer_records_viewport_blit_canvas_and_transparency_rejections(self):
+        source = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
+        self.assertIn("gpu_backend.reject_nested_viewport()", source)
+        self.assertIn("gpu_backend.reject_screen_blit()", source)
+        self.assertIn("gpu_backend->reject_transparent_draw()", source)
+        self.assertIn("gpu_backend->reject_canvas_item()", source)
+
     def test_runtime_backend_uses_the_tested_frame_plan(self):
         header = (PORT / "xenos_gpu_backend.h").read_text(encoding="utf-8")
         source = (PORT / "xenos_gpu_backend.cpp").read_text(encoding="utf-8")
