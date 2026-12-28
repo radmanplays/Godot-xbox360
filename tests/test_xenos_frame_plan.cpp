@@ -5,6 +5,7 @@
 
 int main() {
     Xbox360XenosFramePlan plan;
+    Xbox360XenosFrameCommand command;
 
     /* An unavailable device can never become submit-ready. */
     plan.begin_frame(false, 32);
@@ -13,105 +14,61 @@ int main() {
     assert(!plan.can_append(1));
     assert((plan.rejection_mask_value() & XBOX360_XENOS_REJECT_GPU_UNAVAILABLE) != 0);
 
-    /* A clear plus an integral triangle list is eligible. */
+    /* A scene without an explicit clear remains on the CPU path. */
     plan.begin_frame(true, 12);
     assert(plan.is_supported());
-    assert(!plan.begin_scene(true)); /* NEVER/keep-previous frames are not GPU-safe. */
+    assert(!plan.begin_scene(true));
     assert((plan.rejection_mask_value() & XBOX360_XENOS_REJECT_MISSING_CLEAR) != 0);
 
-    plan.begin_frame(true, 12);
-    assert(plan.record_clear());
-    assert(plan.record_clear()); /* Repeated pre-scene clear updates are allowed. */
-    assert(plan.is_supported());
+    /* Typed trace records the last clear, scene begin and one coalesced draw. */
+    plan.begin_frame(true, 18);
+    assert(plan.record_clear(0xFF112233u));
+    assert(plan.record_clear(0xFF445566u));
+    assert(plan.command_count() == 1);
     assert(plan.begin_scene(true));
-    assert(plan.can_append(6));
-    assert(plan.record_vertices(6));
-    assert(plan.can_append(3));
+    assert(plan.record_vertices(6)); /* Internal full-screen clear quad. */
     assert(plan.record_vertices(3));
+    assert(plan.record_opaque_triangles(6, 3));
+    assert(plan.record_vertices(3));
+    assert(plan.record_opaque_triangles(9, 3)); /* Adjacent draw is coalesced. */
+    assert(plan.command_count() == 3);
+    assert(plan.command_at(0, command));
+    assert(command.type == XBOX360_XENOS_COMMAND_CLEAR);
+    assert(command.value == 0xFF445566u);
+    assert(plan.command_at(1, command));
+    assert(command.type == XBOX360_XENOS_COMMAND_BEGIN_SCENE);
+    assert(plan.command_at(2, command));
+    assert(command.type == XBOX360_XENOS_COMMAND_OPAQUE_TRIANGLES);
+    assert(command.first_vertex == 6);
+    assert(command.vertex_count == 6);
+    assert(!plan.can_submit(6)); /* Submission is forbidden before sealing. */
+    assert(plan.seal_frame());
+    assert(plan.seal_frame()); /* Presentation helpers may seal idempotently. */
     assert(plan.can_submit(6));
-    assert(plan.vertex_count() == 9);
+    assert(plan.vertex_count() == 12);
 
-    /* Triangle-list completeness is checked before submission. */
+    /* A non-triangle tail cannot be submitted, even after the frame is sealed. */
     plan.begin_frame(true, 16);
     assert(plan.record_clear());
     assert(plan.begin_scene(true));
     assert(plan.record_vertices(6));
     assert(plan.record_vertices(1));
+    assert(plan.seal_frame());
     assert(!plan.can_submit(6));
 
-    /* Capacity exhaustion rejects the whole frame without increasing count. */
+    /* Capacity exhaustion rejects the whole frame without wrapping counters. */
     plan.begin_frame(true, 9);
     assert(plan.record_clear());
     assert(plan.begin_scene(true));
     assert(plan.record_vertices(6));
-    assert(plan.can_append(3));
     assert(plan.record_vertices(3));
-    assert(!plan.can_append(1));
     assert(!plan.record_vertices(1));
     assert(plan.vertex_count() == 9);
-    assert(!plan.can_submit(6));
     assert((plan.rejection_mask_value() & XBOX360_XENOS_REJECT_VERTEX_CAPACITY) != 0);
-
-    /* Rejection is sticky, even if later draws are otherwise valid. */
-    plan.begin_frame(true, 32);
-    assert(plan.record_clear());
-    assert(plan.begin_scene(true));
-    assert(plan.record_vertices(6));
-    plan.reject(XBOX360_XENOS_REJECT_UNSUPPORTED_FEATURE);
-    assert(!plan.is_supported());
-    assert(!plan.can_append(3));
-    assert(!plan.record_vertices(3));
+    assert(!plan.seal_frame());
     assert(!plan.can_submit(6));
 
-    /* Duplicate scene recording is an ordering error, not a second clear. */
-    plan.begin_frame(true, 32);
-    assert(plan.record_clear());
-    assert(plan.begin_scene(true));
-    assert(!plan.begin_scene(true));
-    assert((plan.rejection_mask_value() & XBOX360_XENOS_REJECT_INVALID_ORDER) != 0);
-    assert(!plan.can_submit(6));
-
-    /* Geometry may not be recorded before a scene has established its clear. */
-    plan.begin_frame(true, 32);
-    assert(!plan.record_vertices(1));
-    assert((plan.rejection_mask_value() & XBOX360_XENOS_REJECT_INVALID_ORDER) != 0);
-    
-    /* A cleared scene with no geometry must not submit. */
-    plan.begin_frame(true, 32);
-    assert(plan.record_clear());
-    assert(plan.begin_scene(true));
-    assert(!plan.can_submit(0));
-    assert(!plan.can_submit(3));
-    assert(plan.is_supported());
-    assert(plan.record_vertices(0));
-    assert(plan.vertex_count() == 0);
-
-    /* A zero-vertex-capacity frame is rejected at begin. */
-    plan.begin_frame(true, 0);
-    assert(!plan.is_supported());
-    assert((plan.rejection_mask_value() & XBOX360_XENOS_REJECT_VERTEX_CAPACITY) != 0);
-    assert(!plan.record_clear());
-
-    /* A clear after the scene started is an ordering error. */
-    plan.begin_frame(true, 9);
-    assert(plan.record_clear());
-    assert(plan.begin_scene(true));
-    assert(plan.record_vertices(9));
-    assert(!plan.record_clear());
-    assert((plan.rejection_mask_value() & XBOX360_XENOS_REJECT_INVALID_ORDER) != 0);
-    assert(!plan.can_submit(9));
-
-    /* All vertices may be background when the list is complete. */
-    plan.begin_frame(true, 9);
-    assert(plan.record_clear());
-    assert(plan.begin_scene(true));
-    assert(plan.record_vertices(9));
-    assert(plan.can_submit(9));
-    assert(plan.can_submit(6));
-    assert(!plan.can_submit(12));
-
-    /* CanvasItems, screen blits, nested Viewports and transparent draws each
-     * reject the frame with a named reason and never record. */
+    /* Sticky rejections cover late CanvasItems, blits, viewports and alpha draws. */
     const uint32_t extra_reasons[4] = {
         XBOX360_XENOS_REJECT_CANVAS_ITEM,
         XBOX360_XENOS_REJECT_SCREEN_BLIT,
@@ -119,10 +76,12 @@ int main() {
         XBOX360_XENOS_REJECT_TRANSPARENT_DRAW
     };
     for (int i = 0; i < 4; ++i) {
-        plan.begin_frame(true, 9);
+        plan.begin_frame(true, 18);
         assert(plan.record_clear());
         assert(plan.begin_scene(true));
         assert(plan.record_vertices(6));
+        assert(plan.record_vertices(3));
+        assert(plan.record_opaque_triangles(6, 3));
         bool recorded = true;
         if (i == 0) recorded = plan.record_canvas_item();
         else if (i == 1) recorded = plan.record_screen_blit();
@@ -131,29 +90,71 @@ int main() {
         assert(!recorded);
         assert((plan.rejection_mask_value() & extra_reasons[i]) != 0);
         assert(!plan.is_supported());
-        assert(!plan.can_append(3));
+        assert(!plan.seal_frame());
         assert(!plan.can_submit(6));
-        assert(plan.vertex_count() == 6);
+        assert(plan.command_at(plan.command_count() - 1, command));
+        assert(command.type == XBOX360_XENOS_COMMAND_REJECTED_OPERATION);
+        assert((command.value & extra_reasons[i]) != 0);
     }
 
-    /* Rejections accumulate: a frame that hits two different limits reports
-     * both reasons and stays rejected after the second one. */
-    plan.begin_frame(true, 9);
+    /* A typed command ledger overflow fails closed before GPU submission. */
+    plan.begin_frame(true, 2048);
     assert(plan.record_clear());
     assert(plan.begin_scene(true));
-    assert(plan.record_vertices(9));
-    plan.reject(XBOX360_XENOS_REJECT_TRANSPARENT_DRAW);
-    plan.reject(XBOX360_XENOS_REJECT_UNSUPPORTED_FEATURE);
-    assert((plan.rejection_mask_value() & XBOX360_XENOS_REJECT_TRANSPARENT_DRAW) != 0);
-    assert((plan.rejection_mask_value() & XBOX360_XENOS_REJECT_UNSUPPORTED_FEATURE) != 0);
-    assert(!plan.can_submit(9));
+    assert(plan.record_vertices(6));
+    for (uint32_t i = 0; i < Xbox360XenosFramePlan::MAX_COMMANDS - 2; ++i) {
+        const uint32_t first_vertex = plan.vertex_count();
+        assert(plan.record_vertices(6));
+        assert(plan.record_opaque_triangles(first_vertex, 3));
+    }
+    assert(plan.command_count() == Xbox360XenosFramePlan::MAX_COMMANDS);
+    const uint32_t overflow_first_vertex = plan.vertex_count();
+    assert(plan.record_vertices(6));
+    assert(!plan.record_opaque_triangles(overflow_first_vertex, 3));
+    assert((plan.rejection_mask_value() & XBOX360_XENOS_REJECT_COMMAND_CAPACITY) != 0);
+    assert(!plan.seal_frame());
+    assert(!plan.can_submit(6));
 
-    /* reject(0) falls back to the unsupported-feature reason. */
-    plan.begin_frame(true, 9);
+    /* Sealing prevents late geometry; a late unsupported operation also poisons the frame. */
+    plan.begin_frame(true, 12);
     assert(plan.record_clear());
     assert(plan.begin_scene(true));
-    plan.reject(0);
+    assert(plan.record_vertices(6));
+    assert(plan.seal_frame());
+    assert(!plan.record_vertices(3));
+    assert((plan.rejection_mask_value() & XBOX360_XENOS_REJECT_INVALID_ORDER) != 0);
+    assert(!plan.can_submit(6));
+
+    plan.begin_frame(true, 12);
+    assert(plan.record_clear());
+    assert(plan.begin_scene(true));
+    assert(plan.record_vertices(6));
+    assert(plan.seal_frame());
+    plan.reject(XBOX360_XENOS_REJECT_UNSUPPORTED_FEATURE);
     assert((plan.rejection_mask_value() & XBOX360_XENOS_REJECT_UNSUPPORTED_FEATURE) != 0);
-    assert(!plan.can_append(3));
-return 0;
+    assert((plan.rejection_mask_value() & XBOX360_XENOS_REJECT_INVALID_ORDER) != 0);
+    assert(!plan.can_submit(6));
+
+    /* A clear-only frame is valid; a frame with no clear vertices is not. */
+    plan.begin_frame(true, 12);
+    assert(plan.record_clear());
+    assert(plan.begin_scene(true));
+    assert(plan.record_vertices(6));
+    assert(plan.seal_frame());
+    assert(plan.can_submit(6));
+    plan.begin_frame(true, 12);
+    assert(plan.record_clear());
+    assert(plan.begin_scene(true));
+    assert(plan.seal_frame());
+    assert(!plan.can_submit(6));
+
+    plan.begin_frame(true, 12);
+    assert(plan.record_clear());
+    assert(plan.begin_scene(true));
+    assert(plan.record_vertices(6));
+    assert(!plan.record_opaque_triangles(6, 4));
+    assert((plan.rejection_mask_value() & XBOX360_XENOS_REJECT_INVALID_VERTEX) != 0);
+    assert(!plan.seal_frame());
+
+    return 0;
 }

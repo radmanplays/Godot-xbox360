@@ -64,6 +64,13 @@ class XenosBackendTests(unittest.TestCase):
         self.assertNotIn("pending_gpu_work", source)
         self.assertNotIn("pending_fence", source)
 
+    def test_renderer_records_viewport_blit_canvas_and_transparency_rejections(self):
+        source = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
+        self.assertIn("gpu_backend.reject_nested_viewport()", source)
+        self.assertIn("gpu_backend.reject_screen_blit()", source)
+        self.assertIn("gpu_backend->reject_transparent_draw()", source)
+        self.assertIn("gpu_backend->reject_canvas_item()", source)
+
     def test_runtime_backend_uses_the_tested_frame_plan(self):
         header = (PORT / "xenos_gpu_backend.h").read_text(encoding="utf-8")
         source = (PORT / "xenos_gpu_backend.cpp").read_text(encoding="utf-8")
@@ -73,7 +80,14 @@ class XenosBackendTests(unittest.TestCase):
         self.assertIn("Xbox360XenosFramePlan frame_plan", header)
         self.assertIn("frame_plan.begin_frame(initialized, GPU_VERTEX_CAPACITY)", source)
         self.assertIn("frame_plan.begin_scene(p_supported && opaque_background)", source)
-        self.assertIn("frame_plan.record_clear()", source)
+        self.assertIn("frame_plan.record_clear(p_argb)", source)
+        self.assertIn("frame_plan.seal_frame()", source)
+        self.assertIn("frame_plan.record_opaque_triangles(first_vertex, 3)", source)
+        self.assertIn("void Xbox360XenosGpuBackend::reject_screen_blit()", source)
+        self.assertIn("void Xbox360XenosGpuBackend::reject_nested_viewport()", source)
+        self.assertIn("void Xbox360XenosGpuBackend::reject_transparent_draw()", source)
+        self.assertIn("XBOX360_XENOS_REJECT_COMMAND_CAPACITY", plan)
+        self.assertIn("XBOX360_XENOS_COMMAND_OPAQUE_TRIANGLES", plan)
         self.assertIn("frame_plan.begin_scene(p_supported && opaque_background)", source)
         self.assertIn("frame_plan.can_append(3)", source)
         self.assertIn("frame_plan.can_submit(GPU_BACKGROUND_VERTICES)", source)
