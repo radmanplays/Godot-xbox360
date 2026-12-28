@@ -165,6 +165,9 @@ jobs:
           echo "Using editor: $editor"
           echo "GODOT_EDITOR=$editor" >> "$GITHUB_ENV"
 
+      - name: Run CanvasItem VisualServer scene fixture
+        run: bash scripts/run_canvas_scene_fixture.sh
+
       - name: Report the software OpenGL and dialog setup
         run: |
           command -v xmessage zenity kdialog Xdialog || true
