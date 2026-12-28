@@ -46,6 +46,5 @@ an orange sphere at about 0.5 FPS. The Godot loading screen never appeared, and
 no particles or sound came from that scene. Treat desktop output as reference
 only; the console frame rate is still open work.
 
-The headless editor used in this environment hangs on `--export-release` for a
-Linux binary. The PCK export above works; a full binary export needs a desktop
-editor session.
+Godot 3.5 spells a release export `--export <preset> <path>`. `--export-release`
+is a Godot 4 flag: 3.5 ignores it and runs the project, which looks like a hang.
