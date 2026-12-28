@@ -1860,5 +1860,11 @@ int main() {
         }
     }
 
+    /* Non-finite and out-of-int-range coordinates stay defined. */
+    {
+        const float value = xbox360_particle_value_noise(NAN, 1.0e30f, -INFINITY);
+        assert(value >= 0.0f && value < 1.0f);
+    }
+
     return 0;
 }

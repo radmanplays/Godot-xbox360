@@ -2238,8 +2238,9 @@ static inline float xbox360_transparent_triangle_depth_key(float d0, float d1, f
  * This is a building block for the remaining particle turbulence feature;
  * ParticlesMaterial turbulence properties are not yet wired into the renderer. */
 static inline float xbox360_particle_noise3(int ix, int iy, int iz, int seed) {
-    unsigned int h = (unsigned int)(ix * 73856093) ^ (unsigned int)(iy * 19349663) ^
-            (unsigned int)(iz * 83492791) ^ (unsigned int)(seed * 2654435761u);
+    /* Unsigned so the lattice products wrap instead of overflowing int. */
+    unsigned int h = ((unsigned int)ix * 73856093u) ^ ((unsigned int)iy * 19349663u) ^
+            ((unsigned int)iz * 83492791u) ^ ((unsigned int)seed * 2654435761u);
     h ^= h >> 16;
     h *= 0x7feb352du;
     h ^= h >> 15;
@@ -2249,6 +2250,10 @@ static inline float xbox360_particle_noise3(int ix, int iy, int iz, int seed) {
 }
 
 static inline float xbox360_particle_value_noise(float x, float y, float z) {
+    /* NaN or huge coordinates cannot convert to int. */
+    if (!(fabsf(x) < 1.0e9f)) x = 0.0f;
+    if (!(fabsf(y) < 1.0e9f)) y = 0.0f;
+    if (!(fabsf(z) < 1.0e9f)) z = 0.0f;
     const int ix = (int)floorf(x);
     const int iy = (int)floorf(y);
     const int iz = (int)floorf(z);
@@ -2275,6 +2280,11 @@ static inline void xbox360_particle_turbulence_force(const float position[3], fl
     if (noise_scale != noise_scale || noise_scale <= 0.0f) noise_scale = 1.0f;
     if (strength != strength || strength < 0.0f) strength = 0.0f;
     if (time != time) time = 0.0f;
+    /* The renderer runs this at zero strength; skip 24 hashes per particle. */
+    if (strength == 0.0f) {
+        out[0] = out[1] = out[2] = 0.0f;
+        return;
+    }
     const float x = position[0] * noise_scale + time * 0.37f;
     const float y = position[1] * noise_scale + time * 0.53f;
     const float z = position[2] * noise_scale + time * 0.71f;
@@ -2287,9 +2297,7 @@ static inline void xbox360_particle_turbulence_force(const float position[3], fl
 }
 
 /* Resolve a multisampled RGBA8 pixel by averaging its samples. Used by the
- * render-target MSAA path; the CPU renderer still reports MSAA as unsupported
- * because no multisample storage is allocated, but the resolve math is
- * available and host-tested. */
+ * render-target MSAA path (2x/4x); host-tested. */
 static inline uint32_t xbox360_resolve_msaa_samples(const uint32_t *samples, int count) {
     if (!samples || count <= 0) return 0xFF000000u;
     if (count > 1024) count = 1024;
