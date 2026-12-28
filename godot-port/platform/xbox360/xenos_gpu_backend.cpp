@@ -148,7 +148,7 @@ void Xbox360XenosGpuBackend::begin_frame() {
 void Xbox360XenosGpuBackend::set_clear_color(uint32_t p_argb) {
     /* Only accelerate frames for which Godot explicitly requested a clear.
      * This preserves Viewport clear_mode=NEVER and keep-previous semantics. */
-    (void)frame_plan.record_clear();
+    (void)frame_plan.record_clear(p_argb);
     clear_color = p_argb;
 }
 
@@ -158,6 +158,18 @@ void Xbox360XenosGpuBackend::mark_unsupported() {
 
 void Xbox360XenosGpuBackend::reject_canvas_item() {
     (void)frame_plan.record_canvas_item();
+}
+
+void Xbox360XenosGpuBackend::reject_screen_blit() {
+    (void)frame_plan.record_screen_blit();
+}
+
+void Xbox360XenosGpuBackend::reject_nested_viewport() {
+    (void)frame_plan.record_nested_viewport();
+}
+
+void Xbox360XenosGpuBackend::reject_transparent_draw() {
+    (void)frame_plan.record_transparent_draw();
 }
 
 bool Xbox360XenosGpuBackend::append_vertex(
@@ -265,14 +277,20 @@ void Xbox360XenosGpuBackend::submit_triangle(const Xbox360Software3DVertex &a,
         frame_plan.reject(XBOX360_XENOS_REJECT_VERTEX_CAPACITY);
         return;
     }
+    const uint32_t first_vertex = frame_plan.vertex_count();
     if (!append_screen_vertex(a, p_perspective_correct, p_near, p_far) ||
             !append_screen_vertex(b, p_perspective_correct, p_near, p_far) ||
             !append_screen_vertex(c, p_perspective_correct, p_near, p_far)) {
         mark_unsupported();
+        return;
     }
+    (void)frame_plan.record_opaque_triangles(first_vertex, 3);
 }
 
 bool Xbox360XenosGpuBackend::present(uint32_t p_front_buffer_address) {
+    /* Seal the high-level operation trace only after the scene/canvas/target
+     * callbacks have completed for this Godot frame. */
+    (void)frame_plan.seal_frame();
     /* A previous resolve may have timed out without stopping the GPU. Do not
      * let the CPU fallback write a possibly shared present surface until its
      * exact submission fence has completed. */
