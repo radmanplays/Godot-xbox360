@@ -1636,6 +1636,18 @@ int main(void) {
             self.assertEqual(result.returncode, 3)
             self.assertIn("Expected a Godot 3.5.3", result.stderr)
 
+    def test_nightly_editor_matrix_uses_supported_runners_and_rejects_partial_releases(self):
+        workflow = (ROOT / ".github/workflows/nightly-editor.yml").read_text(encoding="utf-8")
+        self.assertIn("os: macos-15-intel", workflow)
+        self.assertIn("os: macos-15", workflow)
+        self.assertNotIn("os: macos-13", workflow)
+        self.assertNotIn("os: macos-14", workflow)
+        self.assertIn("nightly-editor-windows-x86_64", workflow)
+        self.assertIn("nightly-editor-macos-x86_64", workflow)
+        self.assertIn("nightly-editor-macos-arm64", workflow)
+        self.assertIn("refusing to publish an incomplete nightly", workflow)
+        self.assertIn("github.event_name != 'pull_request'", workflow)
+
     def test_ci_git_caches_restore_worktree_and_check_required_files(self):
         powerpc = (ROOT / ".github/workflows/powerpc-build.yml").read_text(encoding="utf-8")
         editor = (ROOT / ".github/workflows/editor-export-validation.yml").read_text(encoding="utf-8")
