@@ -80,7 +80,7 @@ class XenosBackendTests(unittest.TestCase):
         self.assertIn("Xbox360XenosFramePlan frame_plan", header)
         self.assertIn("frame_plan.begin_frame(initialized, GPU_VERTEX_CAPACITY)", source)
         self.assertIn("frame_plan.begin_scene(p_supported && opaque_background)", source)
-        self.assertIn("frame_plan.record_clear()", source)
+        self.assertIn("frame_plan.record_clear(p_argb)", source)
         self.assertIn("frame_plan.seal_frame()", source)
         self.assertIn("frame_plan.record_opaque_triangles(first_vertex, 3)", source)
         self.assertIn("void Xbox360XenosGpuBackend::reject_screen_blit()", source)
