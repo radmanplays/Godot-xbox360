@@ -166,10 +166,11 @@ def _patch_tree(root):
         'return cout << "QuadraticBezierCurve ( (" << a.u.lower << ", " << a.u.upper << "), " << a.v0 << ", " << a.v1 << ", " << a.v2 << ")";',
         'return cout << "QuadraticBezierCurve (" << a.v0 << ", " << a.v1 << ", " << a.v2 << ")";',
     )
+    replace_once(embree_pointi, "const PointMi& line", "const PointMi& point")
     replace_once(
         embree_pointi,
-        'friend __forceinline embree_ostream operator<<(embree_ostream cout, const PointMi& line)\\n    {\\n      return cout << "Line" << M << "i {" << line.v0 << ", " << line.geomID() << ", " << line.primID() << "}";\\n    }',
-        'friend __forceinline embree_ostream operator<<(embree_ostream cout, const PointMi& point)\\n    {\\n      return cout << "Point" << M << "i {" << point.geomID() << ", " << point.primID() << "}";\\n    }',
+        'return cout << "Line" << M << "i {" << line.v0 << ", " << line.geomID() << ", " << line.primID() << "}";',
+        'return cout << "Point" << M << "i {" << point.geomID() << ", " << point.primID() << "}";',
     )
 
     replace_once(
