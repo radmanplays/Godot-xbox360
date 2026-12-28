@@ -1606,6 +1606,9 @@ int main(void) {
             source.mkdir()
             (source / "platform").mkdir()
             (source / "drivers/unix").mkdir(parents=True)
+            fbx_header = source / "modules/fbx/fbx_parser/FBXCommon.h"
+            fbx_header.parent.mkdir(parents=True, exist_ok=True)
+            fbx_header.write_text("#include <string>\\nconst int64_t SECOND = 1;\\n", encoding="utf-8")
             (source / "drivers/SCsub").write_text(
                 'Import("env")\nif env["platform"] != "server":\n'
                 '    SConscript("gles3/SCsub")\nelse:\n'
