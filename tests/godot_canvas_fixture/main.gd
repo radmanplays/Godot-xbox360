@@ -69,18 +69,22 @@ func _add_canvas_items(viewport):
     clip_parent.add_child(clipped_rect)
 
     # Explicit z ordering must win over the child insertion order.
-    var lower = ColorRect.new()
-    lower.rect_position = Vector2(36, 8)
-    lower.rect_size = Vector2(12, 12)
-    lower.color = Color(1, 0, 0, 1)
+    var lower = Node2D.new()
     lower.z_index = 1
     canvas.add_child(lower)
-    var upper = ColorRect.new()
-    upper.rect_position = Vector2(40, 12)
-    upper.rect_size = Vector2(12, 12)
-    upper.color = Color(0, 0, 1, 1)
+    var lower_rect = ColorRect.new()
+    lower_rect.rect_position = Vector2(36, 8)
+    lower_rect.rect_size = Vector2(12, 12)
+    lower_rect.color = Color(1, 0, 0, 1)
+    lower.add_child(lower_rect)
+    var upper = Node2D.new()
     upper.z_index = 2
     canvas.add_child(upper)
+    var upper_rect = ColorRect.new()
+    upper_rect.rect_position = Vector2(40, 12)
+    upper_rect.rect_size = Vector2(12, 12)
+    upper_rect.color = Color(0, 0, 1, 1)
+    upper.add_child(upper_rect)
 
     # Additive material blending is tested over a known opaque destination.
     var blend_base = ColorRect.new()
