@@ -224,6 +224,29 @@ jobs:
           pattern: nightly-editor-*
           path: artifacts
 
+      - name: Require all four platform artifacts before publishing
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+
+          root = Path("artifacts")
+          expected = (
+              "nightly-editor-linux-x86_64",
+              "nightly-editor-windows-x86_64",
+              "nightly-editor-macos-x86_64",
+              "nightly-editor-macos-arm64",
+          )
+          missing = []
+          for name in expected:
+              bundle = root / name
+              if not bundle.is_dir() or not any(path.is_file() for path in bundle.rglob("*")):
+                  missing.append(name)
+          if missing:
+              raise SystemExit("refusing to publish an incomplete nightly; missing artifacts: " + ", ".join(missing))
+          print("All four platform editor artifacts are present.")
+          PY
+
       - name: Zip the editors and write checksums
         run: |
           set -euo pipefail
