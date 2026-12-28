@@ -14,7 +14,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: nightly-editor-builds
+  group: nightly-editor-builds-${{ github.ref }}
   cancel-in-progress: false
 
 env:
