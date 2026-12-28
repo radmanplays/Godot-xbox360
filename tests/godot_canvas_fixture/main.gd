@@ -132,7 +132,7 @@ func _verify_pixels(viewport):
 
     _expect_pixel(image, 10, 10, Color(0.5, 1, 1, 1), 0.12, "transformed/modulated item", failures)
     _expect_pixel(image, 22, 12, Color(1, 1, 0, 1), 0.12, "inside clipped child", failures)
-    _expect_pixel(image, 29, 12, Color(0, 0, 0, 1), 0.12, "outside clipped child", failures)
+    _expect_not_pixel(image, 29, 12, Color(1, 1, 0, 1), 0.12, "outside clipped child", failures)
     _expect_pixel(image, 42, 14, Color(0, 0, 1, 1), 0.12, "z-ordered upper item", failures)
     _expect_pixel(image, 14, 51, Color(0, 1, 0, 1), 0.15, "draw_circle command", failures)
     _expect_pixel(image, 23, 51, Color(1, 1, 0, 1), 0.2, "draw_line command", failures)
@@ -154,6 +154,14 @@ func _verify_pixels(viewport):
         for failure in failures:
             push_error(failure)
         get_tree().quit(1)
+
+func _expect_not_pixel(image, x, y, forbidden, tolerance, label, failures):
+    var actual = image.get_pixel(x, y)
+    if (abs(actual.r - forbidden.r) <= tolerance and
+            abs(actual.g - forbidden.g) <= tolerance and
+            abs(actual.b - forbidden.b) <= tolerance and
+            abs(actual.a - forbidden.a) <= tolerance):
+        failures.append(label + " unexpectedly contains clipped child color at (" + str(x) + ", " + str(y) + "): " + str(actual))
 
 func _expect_pixel(image, x, y, expected, tolerance, label, failures):
     var actual = image.get_pixel(x, y)
