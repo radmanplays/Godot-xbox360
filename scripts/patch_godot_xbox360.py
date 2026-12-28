@@ -23,6 +23,7 @@ REQUIRED_SOURCE_PATHS = [
     Path("drivers/unix/dir_access_unix.cpp"),
     Path("thirdparty/mbedtls/library/entropy_poll.c"),
     Path("thirdparty/mbedtls/library/net_sockets.c"),
+    Path("modules/fbx/fbx_parser/FBXCommon.h"),
 ]
 
 def replace_once(path, old, new):
@@ -142,11 +143,16 @@ def _patch_tree(root):
     dir_access = root / "drivers/unix/dir_access_unix.cpp"
     mbedtls_entropy_poll = root / "thirdparty/mbedtls/library/entropy_poll.c"
     mbedtls_net_sockets = root / "thirdparty/mbedtls/library/net_sockets.c"
+    fbx_common = root / "modules/fbx/fbx_parser/FBXCommon.h"
     required_sources = [root / relative_path for relative_path in REQUIRED_SOURCE_PATHS]
     missing_sources = [str(path.relative_to(root)) for path in required_sources if not path.is_file()]
     if missing_sources:
         print("Not a compatible Godot source tree; missing: " + ", ".join(missing_sources), file=sys.stderr)
         return 2
+
+    # Godot 3.5.3 FBXCommon.h uses int64_t without including its declaration.
+    # Make the upstream header self-contained across host compiler include orders.
+    replace_once(fbx_common, "#include <string>", "#include <string>\n#include <cstdint>")
 
     replace_once(
         drivers_scsub,
