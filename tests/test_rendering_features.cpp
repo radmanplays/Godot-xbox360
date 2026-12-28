@@ -653,6 +653,12 @@ int main() {
         assert(fog_rgb[0] == 0.0f);
         xbox360_fog_color_ramp_sample(fog_color_ramp, 0.5f, nullptr);
 
+        /* Sky ARGB helper: linear RGB to an opaque sRGB framebuffer pixel. */
+        assert(xbox360_sky_argb_from_linear(0.0f, 0.0f, 0.0f) == 0xFF000000u);
+        assert(xbox360_sky_argb_from_linear(1.0f, 1.0f, 1.0f) == 0xFFFFFFFFu);
+        assert(xbox360_sky_argb_from_linear(0.5f, 0.5f, 0.5f) == 0xFFBCBCBCu);
+        assert(xbox360_sky_argb_from_linear(-1.0f, 2.0f, 0.5f) == 0xFF00FFBCu);
+        assert(xbox360_sky_argb_from_linear(NAN, 0.0f, 0.0f) == 0xFF000000u);
         /* FXAA luma helper: Rec. 601 luma from an ARGB pixel. */
         assert(fabsf(xbox360_fxaa_luma(0xFFFFFFFFu) - 1.0f) < 1.0e-6f);
         assert(fabsf(xbox360_fxaa_luma(0xFF000000u)) < 1.0e-6f);
