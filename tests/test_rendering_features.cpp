@@ -653,6 +653,17 @@ int main() {
         assert(fog_rgb[0] == 0.0f);
         xbox360_fog_color_ramp_sample(fog_color_ramp, 0.5f, nullptr);
 
+        /* FXAA luma helper: Rec. 601 luma from an ARGB pixel. */
+        assert(fabsf(xbox360_fxaa_luma(0xFFFFFFFFu) - 1.0f) < 1.0e-6f);
+        assert(fabsf(xbox360_fxaa_luma(0xFF000000u)) < 1.0e-6f);
+        assert(fabsf(xbox360_fxaa_luma(0xFFFF0000u) - 0.299f) < 1.0e-6f);
+        assert(fabsf(xbox360_fxaa_luma(0xFF00FF00u) - 0.587f) < 1.0e-6f);
+        assert(fabsf(xbox360_fxaa_luma(0xFF0000FFu) - 0.114f) < 1.0e-6f);
+        assert(fabsf(xbox360_fxaa_luma(0xFF123456u) -
+                (0x12 / 255.0f * 0.299f + 0x34 / 255.0f * 0.587f +
+                 0x56 / 255.0f * 0.114f)) < 1.0e-6f);
+        assert(fabsf(xbox360_fxaa_luma(0x00FFFFFFu) - 1.0f) < 1.0e-6f);
+
 
         uint32_t aa_pixels[8 * 8];
         Xbox360SoftwareCanvas aa_canvas;

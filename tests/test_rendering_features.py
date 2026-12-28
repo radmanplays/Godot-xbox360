@@ -79,6 +79,7 @@ class RenderingFeatureTests(unittest.TestCase):
         self.assertNotIn("case XBOX360_TONE_ACES:\n        case XBOX360_TONE_ACES_FITTED:", features)
         self.assertIn("xbox360_canvas_light_blend", features)
         self.assertIn("xbox360_msaa_sample_offset", features)
+        self.assertIn("xbox360_fxaa_luma", features)
         self.assertIn("renderer.set_sample_buffers(p_color, p_depth, p_samples);", rasterizer_header)
         self.assertIn("renderer.sync_samples();", renderer)
         self.assertIn("renderer.resolve_samples();", renderer)
