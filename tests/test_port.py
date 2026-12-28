@@ -80,15 +80,16 @@ def write_mock_embree_sources(source):
     bezier = source / "thirdparty/embree/kernels/subdiv/bezier_curve.h"
     bezier.parent.mkdir(parents=True, exist_ok=True)
     bezier.write_text(
-        'return cout << "QuadraticBezierCurve ( (" << a.u.lower << ", " << a.u.upper << "), '
-        '<< a.v0 << ", " << a.v1 << ", " << a.v2 << ")";\\n',
+        'return cout << "QuadraticBezierCurve ( (" << a.u.lower << ", " << a.u.upper << "), " << a.v0 << ", " << a.v1 << ", " << a.v2 << ")";\\n',
         encoding="utf-8",
     )
     pointi = source / "thirdparty/embree/kernels/geometry/pointi.h"
     pointi.parent.mkdir(parents=True, exist_ok=True)
     pointi.write_text(
-        'const PointMi& line\\n'
-        'return cout << "Line" << M << "i {" << line.v0 << ", " << line.geomID() << ", " << line.primID() << "}";\\n',
+        'friend __forceinline embree_ostream operator<<(embree_ostream cout, const PointMi& line)\\n'
+        '    {\\n'
+        '      return cout << "Line" << M << "i {" << line.v0 << ", " << line.geomID() << ", " << line.primID() << "}";\\n'
+        '    }\\n',
         encoding="utf-8",
     )
 
