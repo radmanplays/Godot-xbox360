@@ -889,11 +889,10 @@ class PortTests(unittest.TestCase):
                     "requires a fresh pinned PowerPC build", "PowerPC cross-build and XEX packaging run is required",
                     "PowerPC template build and host editor/exporter validation are still in progress"):
                 self.assertNotIn(stale, text, name)
-        # The editor export smoke test is still open, so the docs must not claim it passed.
-        self.assertIn("editor build job is green", readme)
-        self.assertNotIn("editor workflow run remains open", readme)
-        self.assertIn("successful non-cancelled editor workflow run remains open", roadmap)
-
+        # The smoke test passes with synthetic templates; docs must not call it open.
+        self.assertIn("export smoke test passes with synthetic templates", readme)
+        self.assertNotIn("export smoke test is still open", readme)
+        self.assertNotIn("editor workflow run remains open", roadmap)
 
     def test_audio_driver_reports_open_and_cleanup_failures(self):
         source = (PORT / "audio_driver_xsdk.cpp").read_text(encoding="utf-8")

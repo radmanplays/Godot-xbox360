@@ -68,7 +68,7 @@ Persistent execution ledger for docs/ROADMAP.md. Update it when implementation o
 
 | Item | Status | Evidence / next action |
 |---|---|---|
-| Native Xbox 360 editor export platform and sidecar PCK contract | IMPLEMENTED | export/export.cpp; `validate_editor_export.sh` fixtures updated; host-editor CI run pending |
+| Native Xbox 360 editor export platform and sidecar PCK contract | IMPLEMENTED | export/export.cpp; `validate_editor_export.sh` fixtures updated; host-editor CI export passes |
 | Debug/release template parameterization | IMPLEMENTED | platform SCsub and build script; current artifacts not built here |
 | Per-XEX source/revision/title/size/SHA-256 manifest | IMPLEMENTED | `write_build_manifest.py` invoked after packaging; `tests/test_build_manifest.py` passed in local host suite |
 | Preset persistence, include/exclude and script-mode export tests | IMPLEMENTED | `validate_editor_export.sh` has three presets, include/exclude, text/binary scripts, default bundle templates and repeat-export assertions; `inspect_pck.py` host tests pass; Godot CI run pending |
@@ -84,7 +84,7 @@ Persistent execution ledger for docs/ROADMAP.md. Update it when implementation o
 | Persistent ordered implementation ledger | IMPLEMENTED | This file |
 | Host helper/structural test infrastructure | IMPLEMENTED | tests/test_port.py, tests/test_export_workflow.py and portable C++ fixtures |
 | Clean-checkout install, patch idempotence and generated-file cleanliness | IMPLEMENTED | `scripts/ci_checks.sh` runs syntax/format/pin/generated-file checks and host tests; the final local run passed before commit |
-| Headless import/export fixtures using real projects/resources | IMPLEMENTED | `validate_editor_export.sh` creates input-map/2D/script/resource/include-exclude fixtures and runs headless import+exports; requires CI host-editor build and is not executed here |
+| Headless import/export fixtures using real projects/resources | IMPLEMENTED | `validate_editor_export.sh` creates input-map/2D/script/resource/include-exclude fixtures and runs headless import+exports; passes in CI with synthetic templates |
 | CPU renderer performance and memory regression benchmarks | IMPLEMENTED | `run_benchmarks.sh` plus 3D and 2D canvas benchmarks; smoke tests pass; no console performance claim |
 | Remove duplicate manual packaging paths | NOT STARTED | Retain legacy helper until native exporter is validated |
 

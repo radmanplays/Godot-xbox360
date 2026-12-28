@@ -206,7 +206,7 @@ These tasks remain in the PR but should not displace engine-service or renderer 
 - [x] Compile the host editor and exporter source in CI; the build log includes `platform/xbox360/export/export.cpp` and generated exporter registration.
 - [x] Define the Xbox 360 preset as 32-bit PowerPC and hide desktop-only texture compression options.
 - [x] Inherit Godot's resource export pipeline to create a sidecar PCK beside the XEX template.
-- [x] Add the editor-export CI smoke workflow and synthetic XEX/PCK fixture checks, including the corrected output binary path. `scripts/validate_editor_export.sh` and the workflow are present; a successful non-cancelled editor workflow run remains open in the subtasks below.
+- [x] Add the editor-export CI smoke workflow and synthetic XEX/PCK fixture checks, including the corrected output binary path. `scripts/validate_editor_export.sh` and the workflow are present; the workflow passes (see the subtask below).
 - [x] Verify preset persistence, include/exclude filters, script export modes and custom template selection in automated project fixtures. The validation script now has three presets and assertions for XEX title metadata, PCK include/exclude, text/binary script modes, default bundle template lookup and repeat-export stability; `inspect_pck.py` and host PCK tests are added.
 - [x] Parameterize the runtime build script and SCons packaging target for distinct debug/release XEX filenames; fresh Debug/Release artifacts were built and uploaded in run 51806039329, with independent binary/manifest inspection still open below.
 - [ ] Independently build both debug and release templates with the pinned local toolchain and inspect their title metadata; this requires xsdk and the PowerPC compiler.
@@ -216,12 +216,12 @@ These tasks remain in the PR but should not displace engine-service or renderer 
 
 ### Subtasks: exporter and template verification
 
-- [ ] Obtain a successful, non-cancelled run of the dedicated editor-export validation workflow for the current exporter source. The most recent editor-export run visible during this audit, [50867960862](https://github.com/radmanplays/Godot-xbox360/actions/runs/50867960862), was cancelled; fixture code being present is not a successful editor run.
+- [x] Obtain a successful run of the editor-export validation workflow: [52278746837](https://github.com/radmanplays/Godot-xbox360/actions/runs/52278746837) passed both jobs. Earlier runs passed `--export-release`, which Godot 3.5.3 does not have. Templates in this test are synthetic XEX files.
 - [ ] Build the pinned host editor, run the real headless import/export fixtures and inspect both Debug and Release XEX/PCK outputs, including include/exclude filters, script modes, preset persistence and repeat-export stability.
 - [ ] Install the generated editor/template bundle into a clean Godot user template directory, verify template discovery and custom/default template selection, then test replacement/upgrade behavior.
 - [ ] Independently inspect XEX title ID/name/version, PCK contents, source-pin manifests and SHA256SUMS from the published bundle; verify the installed files match the artifact manifest.
 - [ ] Validate per-preset title-ID save isolation on console; host XEX2 fixtures do not prove XAM recognizes the patched title database in a running title.
-- [ ] Remove or clearly deprecate `export_and_package.sh` and other legacy packaging paths only after the native editor workflow passes and the replacement has been exercised from a clean install.
+- [x] Deprecate `export_and_package.sh`: it now prints a deprecation warning. The native preset passes from a fresh CI runner with synthetic templates.
 
 ## Stage 5 — deferred: compatibility, diagnostics and maintainability
 
@@ -233,7 +233,7 @@ Continue this stage alongside later integration only after the active engine-ser
 - [x] Add CI checks for formatting, patch idempotence, clean installation, source revision pinning and generated-file cleanliness. `scripts/ci_checks.sh` runs shell/Python syntax, trailing-whitespace/newline checks, pin consistency, generated-artifact checks and the host suite; `run_host_tests.sh` passed locally.
 - [x] Add headless project-import/export fixtures for 2D, basic 3D, audio, input mappings, resource loading and script modes. `validate_editor_export.sh` builds a fixture with input mappings, 2D scene, script, text resource, included/excluded files and script modes; the actual headless Godot run requires the CI editor build and is not yet executed here.
 - [x] Add host-side performance/memory regression benchmarks for the CPU rasterizers and texture caches. `scripts/run_benchmarks.sh` and `tests/bench_software_3d.cpp`/`bench_software_canvas.cpp` measure 720p CPU triangles/textured canvas and report framebuffer sizes; `tests/test_benchmarks.py` smoke-runs them. No console timing is implied.
-- [ ] Remove stale scaffolding and duplicate packaging paths once the native editor workflow fully replaces the manual PCK helper. `scripts/export_and_package.sh` is retained as a fallback until the native host-editor export smoke test runs green in CI.
+- [ ] Remove the deprecated `scripts/export_and_package.sh` and other stale packaging scaffolding once the native preset has exported real templates that run on a console.
 - [x] Document supported project settings, renderer limits, unsupported APIs and reproducible editor/runtime build commands. README, PORT_STATUS, FEATURES, ARCHITECTURE, PORTING_NOTES and this roadmap are updated; Xenos backend design is in `docs/XENOS_BACKEND_DESIGN.md`.
 
 ### Subtasks: compatibility matrix, test quality and documentation consistency

@@ -41,7 +41,7 @@ The baseline does not claim GPU feature parity, GPU scene transforms, GPU textur
 - [x] Require an explicit Godot clear before accepting the GPU scene; `clear_mode=NEVER`/keep-previous frames fall back rather than being overwritten by a synthetic full-screen clear.
 - [x] Run the frame-plan unit tests through the normal host CI suite.
 - [x] Add host tests for the fence guard's CPU-fallback and GPU-buffer-write blocking behavior while a fence is outstanding, plus backend source-wiring checks. Host validation passed for current PR head `dca0ddf34e26ae51687bd446fc3b37fe346c8c31`.
-- [ ] Verify the new backend and all current renderer changes in a completed PowerPC build for the exact branch head.
+- [x] Verify the backend and current renderer changes in a completed PowerPC build: run [52278746984](https://github.com/radmanplays/Godot-xbox360/actions/runs/52278746984) on `aa87ab7`.
 - [ ] Run the Xenos smoke scene on physical hardware and verify clear, colour, depth, fence completion and clean teardown.
 
 **Exit criteria:** host tests and current-head PowerPC build pass; console smoke rendering is visible and teardown is clean. Until the hardware gate passes, keep the GPU option experimental.

@@ -97,7 +97,7 @@ All 12 pinned Godot 3.5.3 CanvasItem command enum values have explicit dispatch 
 - High polygon throughput and hardware performance profiling; the CPU path is intended for simple scenes and bring-up only. Vertex transforms are cached per used vertex and converted textures are cached with a memory budget, but there are no Xbox 360 frame-time measurements.
 - CanvasItem 2D Mesh and MultiMesh surfaces/instances render from CPU storage. Basic CPU CanvasItem particles render via `TYPE_PARTICLES`; full particle features, material shaders, screen-copy effects and textured polygon/triangle-strip-polyline antialiasing remain unsupported; line, connected-polyline and untextured polygon antialiasing are implemented. Region, flip, transpose, clip-UV, tile, repeat, mirrored-repeat, nearest, bilinear, trilinear mip, anisotropic-LOD and sRGB-aware paths are implemented in the shared CPU sampler.
 - Arbitrary polygon triangulation inside this renderer and per-vertex colour interpolation on every CanvasItem command.
-- Host-editor build and end-to-end validation of the new native Xbox 360 `EditorExportPlatform`; its source is now present and auto-discovered by Godot's SCons exporter scan.
+- Console validation of the native Xbox 360 `EditorExportPlatform` with real templates; the host-editor build and synthetic-template export pass in CI.
 
 This is enough to attempt simple 2D and basic 3D scenes, not enough to claim broad Godot compatibility or production readiness.
 
@@ -130,7 +130,7 @@ The overlay includes `platform/xbox360/export/export.cpp`, a native `EditorExpor
 
 The runtime now derives the sidecar path from XAM's loaded image path, replacing the XEX extension with `.pck`. This matches Godot's standard exporter output even when the user chooses a project-specific XEX filename. The bounded path conversion is covered by C++ host tests.
 
-The exporter source is present and the SCons overlay includes its registration hook. `scripts/validate_editor_export.sh` now uses valid synthetic XEX2 fixtures, three presets, per-preset metadata assertions, include/exclude and script-mode checks, default bundle-template lookup, PCK entry/MD5 validation and repeat-export stability checks. `scripts/package_release.py` builds a versioned no-`.tpz` bundle with templates, optional editor, manifests and SHA256SUMS. A pinned host-editor CI run is still required; `scripts/export_and_package.sh` remains a legacy manual helper until that run is green.
+The exporter source is present and the SCons overlay includes its registration hook. `scripts/validate_editor_export.sh` now uses valid synthetic XEX2 fixtures, three presets, per-preset metadata assertions, include/exclude and script-mode checks, default bundle-template lookup, PCK entry/MD5 validation and repeat-export stability checks. `scripts/package_release.py` builds a versioned no-`.tpz` bundle with templates, optional editor, manifests and SHA256SUMS. The pinned host-editor CI export passes; `scripts/export_and_package.sh` is a deprecated manual helper.
 
 ## Networking and TLS service status
 
@@ -160,7 +160,7 @@ The Godot mbedTLS module is enabled in the platform detector. Its entropy source
 
 ### Deferred until engine services and rendering are stable
 
-- Run the updated host-editor export smoke test with the pinned editor build; the fixture script covers preset persistence, filters, script modes, custom/default templates, PCK entries and per-preset metadata, but this environment cannot execute Godot.
+- Export a real project with real templates and run it on a console; the CI smoke test uses synthetic XEX templates.
 - Build debug/release templates with the pinned local toolchain, validate resulting XEX metadata on target, and publish the versioned bundle with checksums.
 
 ## Validation performed here
@@ -175,4 +175,4 @@ The Godot mbedTLS module is enabled in the platform detector. Its entropy source
 
 A separate host-only 1280×720 perspective-textured-quad microbenchmark is included at `tests/bench_software_3d.cpp`; on the host used for this package, the earlier 0.5.0 rasterizer measured about 30–31 FPS and the optimized 0.5.1 rasterizer about 48–55 FPS on that synthetic test (about 40% lower frame time). These figures are not a Godot frame rate and must not be interpreted as Xbox 360 performance.
 
-The full host CI suite passed in this session, but no PowerPC cross-build, XEX generation, host-editor run or console test was possible here. The shared texture sampler (mip/anisotropic LOD/trilinear/sRGB-aware) is integrated into both 2D and 3D caches; material alpha scissor/cutout depth writes, emission, GGX specular/roughness, depth fog, tone mapping, colour adjustment and stable transparent tie ordering are integrated into the scene path. Sky radiance/irradiance/reflection maps, auto exposure, advanced fog modes, shadows, PBR, particles, shader execution, intersecting transparency and the Xenos backend remain open; equirectangular panorama/ProceduralSky backgrounds and constant-average ambient sky contribution are implemented. Run the pinned PowerPC build, host editor exporter and target hardware validation separately.
+The full host CI suite passed in this session, and CI runs the PowerPC cross-build, XEX generation and editor export; no console test was possible. The shared texture sampler (mip/anisotropic LOD/trilinear/sRGB-aware) is integrated into both 2D and 3D caches; material alpha scissor/cutout depth writes, emission, GGX specular/roughness, depth fog, tone mapping, colour adjustment and stable transparent tie ordering are integrated into the scene path. Sky radiance/irradiance/reflection maps, auto exposure, advanced fog modes, shadows, PBR, particles, shader execution, intersecting transparency and the Xenos backend remain open; equirectangular panorama/ProceduralSky backgrounds and constant-average ambient sky contribution are implemented. The PowerPC build and editor export run in CI; target hardware validation is separate.

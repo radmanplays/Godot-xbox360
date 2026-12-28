@@ -163,7 +163,7 @@ The PowerPC CI workflow now runs both builds and uploads the two files as the `g
 
 Export the project to a filename such as `MyGame.xex`. Godot creates `MyGame.pck` beside it using the standard resource export pipeline. The runtime reads the XAM loaded-image path and changes its extension to `.pck`, so the pair must keep the same basename and reside in the same title directory.
 
-The host-editor workflow builds the editor, verifies the exporter symbol, and runs `scripts/validate_editor_export.sh` in a separate job. The editor build job is green. The export smoke test is still open: each editor run has a 10-minute limit, so a stuck run stops with a named error instead of hanging until the job is cancelled. The validation script uses valid synthetic XEX2 templates, three presets, per-preset title metadata checks, include/exclude and script-mode checks, default template lookup and PCK entry/MD5 checks.
+The host-editor workflow builds the editor, verifies the exporter symbol, and runs `scripts/validate_editor_export.sh` in a separate job. The editor build job is green and the export smoke test passes with synthetic templates. Each editor run has a 10-minute limit, so a stuck run stops with a named error. The validation script uses valid synthetic XEX2 templates, three presets, per-preset title metadata checks, include/exclude and script-mode checks, default template lookup and PCK entry/MD5 checks.
 
 ### Nightly editor builds
 
@@ -186,7 +186,7 @@ The ZIP contains matching debug/release templates under `templates/3.5.3.stable/
 
 ### Legacy manual PCK workflow
 
-For an already-built runtime XEX, `scripts/export_and_package.sh` remains available to export a PCK with an existing desktop preset and manually copy the runtime/PCK pair. It is a fallback helper, not the native Xbox export preset.
+For an already-built runtime XEX, the deprecated `scripts/export_and_package.sh` remains available to export a PCK with an existing desktop preset and manually copy the runtime/PCK pair. It is a fallback helper, not the native Xbox export preset.
 
 ## 3D reference scene
 

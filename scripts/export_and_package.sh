@@ -9,6 +9,7 @@ GODOT_EDITOR="${GODOT_EDITOR:-godot}"
 GODOT_XEX="${GODOT_XEX:-$ROOT_DIR/godot-port/godot_xbox360.xex}"
 
 fail() { printf 'error: %s\n' "$*" >&2; exit 2; }
+echo 'warning: deprecated; use the Xbox 360 export preset in the editor.' >&2
 
 [[ -n "$PROJECT_DIR" && -n "$PRESET_NAME" ]] || fail "Usage: scripts/export_and_package.sh <project-dir> <existing-export-preset-name> [output-dir]"
 [[ -f "$PROJECT_DIR/project.godot" ]] || fail "No project.godot found in project directory: $PROJECT_DIR"

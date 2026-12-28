@@ -2,6 +2,7 @@
 
 ## 0.7.0-experimental — 20 December 2026
 - Fixed the editor export smoke test: it passed Godot 4's `--export-release` to 3.5.3, which ignored it and ran the fixture game until the 600-second limit.
+- Deprecated `scripts/export_and_package.sh` in favour of the native export preset.
 - Fixed signed integer overflow in the particle noise hash, guarded non-finite noise coordinates and skipped the noise work at zero turbulence strength.
 - Added `scripts/run_sanitizers.sh` (ASan and UBSan over every host C++ fixture) to host validation.
 - Added one-time diagnostics for 2D light shadows, which were silently ignored, and for sky radiance/reflection maps.
