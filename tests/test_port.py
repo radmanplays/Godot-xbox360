@@ -288,11 +288,11 @@ class PortTests(unittest.TestCase):
             fbx_header = source / "modules/fbx/fbx_parser/FBXCommon.h"
             fbx_header.parent.mkdir(parents=True, exist_ok=True)
             fbx_header.write_text(
-                "#ifndef FBXCOMMON_H\\n"
-                "#define FBXCOMMON_H\\n"
-                "#include <string>\\n"
-                "const int64_t SECOND = 1;\\n"
-                "#endif\\n",
+                "#ifndef FBXCOMMON_H\n"
+                "#define FBXCOMMON_H\n"
+                "#include <string>\n"
+                "const int64_t SECOND = 1;\n"
+                "#endif\n",
                 encoding="utf-8",
             )
             (source / "drivers/unix/SCsub").write_text(
