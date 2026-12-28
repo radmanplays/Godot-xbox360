@@ -87,10 +87,8 @@ def write_mock_embree_sources(source):
     pointi = source / "thirdparty/embree/kernels/geometry/pointi.h"
     pointi.parent.mkdir(parents=True, exist_ok=True)
     pointi.write_text(
-        'friend __forceinline embree_ostream operator<<(embree_ostream cout, const PointMi& line)\\n'
-        '    {\\n'
-        '      return cout << "Line" << M << "i {" << line.v0 << ", " << line.geomID() << ", " << line.primID() << "}";\\n'
-        '    }\\n',
+        'const PointMi& line\\n'
+        'return cout << "Line" << M << "i {" << line.v0 << ", " << line.geomID() << ", " << line.primID() << "}";\\n',
         encoding="utf-8",
     )
 
