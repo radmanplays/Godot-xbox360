@@ -4662,8 +4662,6 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
             }
             const Vector3 view_position = model_view.xform(local_position);
             cached_view_positions.write[vertex] = view_position;
-            if (cache_projected_vertices)
-                cached_projected_positions.write[vertex] = projection.xform(view_position);
             if (has_normals && !material_unshaded) {
                 const Color base_color = surface_albedo * local_color;
                 Vector3 transformed_normal = normal_basis.xform(local_normal).normalized();
@@ -4798,10 +4796,22 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
                 bool valid = true;
                 for (int v = 0; v < 3; ++v) {
                     const int source_vertex = cv[v]->source_vertex;
-                    const Vector3 ndc = cache_projected_vertices && source_vertex >= 0 &&
-                            source_vertex < vertex_count ?
-                            cached_projected_positions[source_vertex] :
-                            projection.xform(cv[v]->view_position);
+                    Vector3 ndc;
+                    if (cache_projected_vertices && source_vertex >= 0 &&
+                            source_vertex < vertex_count) {
+                        /* vertex_ready uses 1 for prepared and 2 for both
+                         * prepared and projected; this avoids a second cache
+                         * bitmap and keeps projection lazy until the triangle
+                         * survives near/far clipping. */
+                        if (vertex_ready[source_vertex] != 2u) {
+                            cached_projected_positions.write[source_vertex] =
+                                    projection.xform(cv[v]->view_position);
+                            vertex_ready.write[source_vertex] = 2u;
+                        }
+                        ndc = cached_projected_positions[source_vertex];
+                    } else {
+                        ndc = projection.xform(cv[v]->view_position);
+                    }
                     if (!(ndc.x == ndc.x) || !(ndc.y == ndc.y) || !(ndc.z == ndc.z)) {
                         valid = false;
                         break;
