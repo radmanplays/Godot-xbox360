@@ -128,24 +128,41 @@ simplicity but is not counted as a measured performance win.
 
 ## Larger Xenos opaque-scene budget and packed vertices
 
-The GPU vertex slot now holds 49,152 screen-space vertices instead of 32,768.
-Each vertex is four position floats plus one packed RGBA8 colour word (20 bytes),
-rather than eight floats (32 bytes). That allocates 960 KiB per frame slot
-(2.81 MiB across the three rotating slots), down from 1.5 MiB per slot and
-4.5 MiB total. The 49,152 capacity remains below xSDK's 16-bit auto-indexed
-draw-count limit: a frame with the six-vertex background quad admits 16,382
-opaque triangles; a frame that safely reuses eDRAM's clear can admit 16,384.
-This increases the eligible scene-size ceiling and reduces bytes written and
-invalidated for every submitted vertex, but does not reduce the cost of a frame
-that was already below the old 32,768-vertex limit.
+The GPU backend now builds a bounded indexed stream instead of uploading
+three independent vertices for every triangle. Each unique vertex is still
+four screen-space position floats plus one packed RGBA8 colour word (20 bytes);
+the matching 16-bit index stream is written as big-endian pairs using aligned
+32-bit stores. The three fenced frame slots each hold up to 49,152 unique
+vertices (960 KiB) and 49,152 index entries (96 KiB), for about 3.09 MiB of
+GPU memory total. The index count remains below xSDK's 65,535-entry per-draw
+limit: a frame with the six-index background quad admits 16,382 opaque
+triangles; a frame that safely reuses eDRAM's clear can admit 16,384.
+
+Deduplication uses exact five-word vertex identity, including clip-space
+position/depth and packed colour. Hash collisions are resolved by comparing all
+five words, so two vertices with different depth or colour are never merged.
+A 131,072-slot generation-tagged table avoids clearing its 512 KiB of hash
+slots every frame; it is zeroed on initialization and only cleared again when
+the 16-bit frame generation wraps. The CPU keeps a 960 KiB key shadow for
+collision-safe equality, plus the 512 KiB slot table. These allocations are
+made once and reused; the three GPU index buffers add 288 KiB over the
+previous vertex-only slots.
+
+A host fixture models a 32x32 quad grid: 6,144 triangle index entries refer to
+1,089 unique vertices. At 20 bytes per vertex and 2 bytes per index, that is
+34,068 bytes instead of 122,880 bytes for the prior expanded vertex stream
+(about 72.3% fewer vertex/index upload bytes). This is a geometry fixture,
+not a measured game mesh or an Xbox 360 speedup; the CPU hash lookups themselves
+also cost time, so representative-console profiling is still required.
 
 The packed colour format was checked against the pinned xSDK implementation
 and its own `tests/test_vertex.c`: `XSDK_VERTEX_UBYTE4N` reads normalized
 unsigned bytes, while `W,Z,Y,X` component picks restore the intended RGBA
 channel order from big-endian PowerPC memory. Godot's `0xAARRGGBB` is packed
 as `0xRRGGBBAA` in the PPC word; the shader's float4 RGBA input is unchanged.
-A standalone host fixture checks the packed values; PowerPC CI compiles the
-actual declaration. A console pixel test is still required to verify hardware
+The index path invalidates both vertex and index ranges after CPU writes, and
+its 16-bit index packing is covered by host tests. PowerPC CI compiles the
+actual draw calls; a console pixel test is still required to verify indexed
 fetch and displayed colour.
 
 ## Reusing resolved Xenos eDRAM clears
