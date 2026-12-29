@@ -84,6 +84,7 @@ class XenosBackendTests(unittest.TestCase):
         self.assertNotIn("$Hud", script)
         self.assertIn('type="Node"', switch_scene)
         self.assertIn("InputEventJoypadButton", switch_script)
+        self.assertIn("set_process_input(true)", switch_script)
         self.assertIn("JOY_XBOX_Y", switch_script)
         self.assertIn("event.device == 0", switch_script)
         self.assertIn("event.pressed", switch_script)
