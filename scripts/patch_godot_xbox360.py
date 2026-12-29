@@ -36,6 +36,32 @@ def replace_once(path, old, new):
         raise RuntimeError("Expected Godot 3.5.3 source fragment not found: " + str(path))
     path.write_text(text.replace(old, new, 1), encoding="utf-8")
 
+HOST_SOURCE_PATHS = [
+    Path("thirdparty/libpng/pngpriv.h"),
+    Path("thirdparty/zlib/zutil.h"),
+    Path("thirdparty/miniupnpc/src/connecthostport.c"),
+]
+
+def patch_host_compilers(root):
+    """Editor host builds on current Xcode and MinGW compilers."""
+    fixes = [
+        # TARGET_OS_MAC is set on every modern Apple SDK: fp.h no longer exists
+        # there, and zlib's classic Mac OS branch redefines fdopen.
+        ("thirdparty/libpng/pngpriv.h",
+         "defined(__SC__) || defined(TARGET_OS_MAC)\n", "defined(__SC__)\n"),
+        ("thirdparty/zlib/zutil.h",
+         "#if defined(MACOS) || defined(TARGET_OS_MAC)\n", "#if defined(MACOS)\n"),
+        # GCC 14 rejects a struct timeval* where Winsock declares const char*.
+        ("thirdparty/miniupnpc/src/connecthostport.c",
+         "SO_RCVTIMEO, &timeout", "SO_RCVTIMEO, (const char *)&timeout"),
+        ("thirdparty/miniupnpc/src/connecthostport.c",
+         "SO_SNDTIMEO, &timeout", "SO_SNDTIMEO, (const char *)&timeout"),
+    ]
+    for relative_path, old, new in fixes:
+        path = root / relative_path
+        if path.is_file():
+            replace_once(path, old, new)
+
 def find_matching_brace(text, open_brace):
     depth = 0
     quote = None
@@ -153,6 +179,8 @@ def _patch_tree(root):
     if missing_sources:
         print("Not a compatible Godot source tree; missing: " + ", ".join(missing_sources), file=sys.stderr)
         return 2
+
+    patch_host_compilers(root)
 
     # Godot 3.5.3 FBXCommon.h uses int64_t without including its declaration.
     # Make the upstream header self-contained across host compiler include orders.
@@ -762,7 +790,8 @@ def main():
         print("Usage: patch_godot_xbox360.py <godot-source>", file=sys.stderr)
         return 2
     root = Path(sys.argv[1]).resolve()
-    result = apply_transaction(root, REQUIRED_SOURCE_PATHS, _patch_tree)
+    paths = REQUIRED_SOURCE_PATHS + [path for path in HOST_SOURCE_PATHS if (root / path).is_file()]
+    result = apply_transaction(root, paths, _patch_tree)
     if result == 0:
         print("Applied Godot 3.5.3 Xbox 360 Unix compatibility patch.")
     return result
