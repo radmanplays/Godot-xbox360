@@ -289,7 +289,7 @@ class XenosBackendTests(unittest.TestCase):
         self.assertIn("instance->base_type != VS::INSTANCE_MULTIMESH", instance_gate)
         self.assertIn("render_mesh_instance(instance, mesh, instance->transform * local_transform", source)
 
-    def test_xenos_stats_are_sampled_infrequently_without_waiting(self):
+    def test_xenos_stats_are_sampled_without_waiting_and_logged_infrequently(self):
         header = (PORT / "xenos_gpu_backend.h").read_text(encoding="utf-8")
         source = (PORT / "xenos_gpu_backend.cpp").read_text(encoding="utf-8")
         self.assertIn("uint32_t stats_frames;", header)
@@ -300,9 +300,44 @@ class XenosBackendTests(unittest.TestCase):
         self.assertIn("current_stats.waited_us - previous_stats.waited_us", source)
         self.assertIn("current_stats.system_draws - previous_stats.system_draws", source)
         self.assertIn("previous_stats = current_stats;", source)
-        stats = source[source.index("/* Sample the SDK's cumulative counters"):
+        stats = source[source.index("/* Snapshot the xSDK counters each frame"):
                        source.index("/* Three vertex buffers match the three display buffers.")]
         self.assertNotIn("xsdk_gpu_wait", stats)
+
+    def test_xenos_backend_reuses_resolve_clear_when_xam_did_not_draw(self):
+        header = (PORT / "xenos_gpu_backend.h").read_text(encoding="utf-8")
+        source = (PORT / "xenos_gpu_backend.cpp").read_text(encoding="utf-8")
+
+        for token in ("last_system_draws", "last_resolve_clear_color",
+                      "frame_background_vertices", "previous_frame_resolved",
+                      "reuse_edram_clear_candidate"):
+            self.assertIn(token, header)
+
+        begin_frame = source[source.index("void Xbox360XenosGpuBackend::begin_frame()"):
+                             source.index("void Xbox360XenosGpuBackend::set_clear_color")]
+        self.assertIn("xsdk_gpu_stats(&current_stats);", begin_frame)
+        self.assertIn("previous_frame_resolved &&", begin_frame)
+        self.assertIn("current_stats.system_draws == last_system_draws", begin_frame)
+        self.assertIn("last_system_draws = current_stats.system_draws;", begin_frame)
+        self.assertNotIn("xsdk_gpu_wait", begin_frame[begin_frame.index("/* Snapshot"):])
+
+        begin_scene = source[source.index("bool Xbox360XenosGpuBackend::begin_scene"):
+                             source.index("bool Xbox360XenosGpuBackend::append_screen_vertex")]
+        self.assertIn("reuse_edram_clear_candidate &&", begin_scene)
+        self.assertIn("p_background_argb == last_resolve_clear_color", begin_scene)
+        self.assertIn("clear_color == last_resolve_clear_color", begin_scene)
+        self.assertIn("frame_background_vertices = can_reuse_clear ? 0u : GPU_BACKGROUND_VERTICES;", begin_scene)
+        self.assertIn("frame_background_vertices == 0u || append_background", begin_scene)
+
+        present = source[source.index("bool Xbox360XenosGpuBackend::present"):
+                         source.index("void Xbox360XenosGpuBackend::finalize")]
+        self.assertIn("frame_plan.can_submit(frame_background_vertices)", present)
+        self.assertIn("if (frame_background_vertices > 0)", present)
+        self.assertIn("xsdk_gpu_draw(XSDK_PRIMITIVE_TRIANGLE_LIST, frame_background_vertices)", present)
+        self.assertIn("vertex_count > frame_background_vertices", present)
+        self.assertIn("frame_background_vertices * XENOS_VERTEX_STRIDE", present)
+        self.assertIn("last_resolve_clear_color = clear_color;", present)
+        self.assertIn("previous_frame_resolved = true;", present)
 
     def test_renderer_records_viewport_blit_canvas_and_transparency_rejections(self):
         source = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
@@ -329,7 +364,7 @@ class XenosBackendTests(unittest.TestCase):
         self.assertIn("XBOX360_XENOS_REJECT_COMMAND_CAPACITY", plan)
         self.assertIn("XBOX360_XENOS_COMMAND_OPAQUE_TRIANGLES", plan)
         self.assertIn("frame_plan.can_append(3)", source)
-        self.assertIn("frame_plan.can_submit(GPU_BACKGROUND_VERTICES)", source)
+        self.assertIn("frame_plan.can_submit(frame_background_vertices)", source)
         self.assertIn("XBOX360_XENOS_REJECT_SUBMISSION_FAILURE", plan)
         self.assertIn("frame_fences[frame_slot].begin(submitted_fence)", source)
         self.assertIn("frame_plan.record_canvas_item()", source)
