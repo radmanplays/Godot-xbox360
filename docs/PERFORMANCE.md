@@ -186,6 +186,21 @@ narrows the range tested. The circle benchmark compares the scanline path with
 the previous bounding-box loop using the same centres, radii, colours and
 clipping. It is intentionally a host microbenchmark, not a console prediction.
 
+## Nearest RGBA8 texture sampling
+
+The shared CPU sampler has a specialized path for nearest-filtered, non-sRGB
+RGBA8 textures. After applying the same wrap mode and mip-level choice as the
+general sampler, it reads the texel's four bytes and packs ARGB directly,
+avoiding float decode and re-encode for each colour channel. Bilinear,
+trilinear and sRGB sampling retain the general float path, so this optimization
+does not change filtering semantics.
+
+The host regression compares the direct path against the general sampler over
+repeat, mirrored-repeat and clamp modes; negative, edge and out-of-range UVs;
+and multiple LOD choices. The host benchmark also compares checksums before
+reporting direct versus generic sampling time. Results are CPU-host only and
+must not be treated as Xbox 360 texture-fetch performance.
+
 ## Xenos vertex upload format and buffer budget
 
 The pinned xSDK defines `XSDK_VERTEX_UBYTE4N` as four unsigned normalized
