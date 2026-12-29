@@ -112,6 +112,8 @@ class XenosBackendTests(unittest.TestCase):
             self.assertNotIn(canvas_node, scene)
         self.assertIn("SceneSwitchController.tscn", scene)
         self.assertIn("ambient_light_sky_contribution = 0.0", scene)
+        self.assertEqual(scene.count("flags_unshaded = true"), 2)
+        self.assertNotIn('type="DirectionalLight"', scene)
         self.assertNotIn("$Hud", script)
         self.assertIn('type="Node"', switch_scene)
         self.assertIn("InputEventJoypadButton", switch_script)
@@ -227,6 +229,12 @@ class XenosBackendTests(unittest.TestCase):
         self.assertIn("material_unshaded && !emission_enabled", source)
         self.assertNotIn("cached_view_normals", source)
         self.assertIn("normal_map_attributes_valid && !material_unshaded", source)
+        self.assertIn("need_normal_attributes = has_normals && !material_unshaded", source)
+        self.assertIn("need_tangent_attributes = normal_map_requested", source)
+        self.assertIn("Vector3 local_normal = need_normal_attributes ?", source)
+        self.assertIn("Vector3 local_tangent = need_tangent_attributes ?", source)
+        self.assertIn("if (need_normal_attributes) local_normal", source)
+        self.assertIn("if (need_tangent_attributes)", source)
 
     def test_gpu_frames_skip_cpu_clear_publish_and_fullscreen_blit(self):
         source = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
