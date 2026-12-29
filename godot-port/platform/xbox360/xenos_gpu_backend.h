@@ -49,6 +49,10 @@ private:
     uint32_t last_system_draws;
     uint32_t last_resolve_clear_color;
     uint32_t frame_background_vertices;
+    uint32_t background_quads_drawn;
+    uint32_t background_quads_reused;
+    uint32_t previous_background_quads_drawn;
+    uint32_t previous_background_quads_reused;
     bool previous_frame_resolved;
     bool reuse_edram_clear_candidate;
     bool vertex_shader_loaded;
