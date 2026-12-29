@@ -69,6 +69,13 @@ class XenosBackendTests(unittest.TestCase):
         self.assertNotIn("xsdk_gpu_wait", present)
         self.assertIn("xsdk_present_end()", rasterizer)
 
+    def test_xenos_gpu_vertex_capacity_is_below_auto_index_limit(self):
+        header = (PORT / "xenos_gpu_backend.h").read_text(encoding="utf-8")
+        source = (PORT / "xenos_gpu_backend.cpp").read_text(encoding="utf-8")
+        self.assertIn("GPU_VERTEX_CAPACITY = 49152", header)
+        self.assertIn("GPU_VERTEX_CAPACITY * XENOS_VERTEX_STRIDE", source)
+        self.assertIn("typedef struct", (PORT / "xenos_frame_plan.h").read_text(encoding="utf-8"))
+
     def test_basic3d_hardware_scene_is_gpu_eligible_and_y_switches(self):
         scene = (DEMO / "scenes/Basic3D.tscn").read_text(encoding="utf-8")
         script = (DEMO / "scripts/Basic3D.gd").read_text(encoding="utf-8")
