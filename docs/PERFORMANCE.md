@@ -37,6 +37,12 @@ The host microbenchmark now reports a flat opaque 720p quad against the general
 fragment path. Its results are host-only and should be treated as relative
 algorithm evidence, not an Xbox 360 FPS prediction.
 
+Eligible Xenos frames also defer the CPU depth-buffer clear, which is not read
+when the GPU presents successfully. If a later operation rejects the GPU frame,
+the deferred CPU reference buffer is cleared before its saved triangles are
+rasterized, preserving the fallback path. This avoids a full 720p float-depth
+write on successful GPU-only frames.
+
 ## Memory on the console
 
 The 360 has 512 MiB of shared memory for the CPU and the GPU.
