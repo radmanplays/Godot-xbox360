@@ -362,6 +362,7 @@ public:
         const bool flat_color = a.color == b.color && b.color == c.color;
         /* Opaque constant-colour triangles need no texture, interpolation or blend work. */
         const bool flat_opaque = flat_color && !texture && (a.color >> 24) == 255u && alpha_scissor < 0.0f;
+        const bool constant_depth = a.depth == b.depth && b.depth == c.depth;
         const float fast_depth_a = perspective_correct ? inverse_depth_a : a.depth;
         const float fast_depth_b = perspective_correct ? inverse_depth_b : b.depth;
         const float fast_depth_c = perspective_correct ? inverse_depth_c : c.depth;
@@ -416,7 +417,9 @@ public:
                     float depth;
                     float reciprocal_interpolated_inverse_depth = 0.0f;
                     if (flat_opaque) {
-                        if (perspective_correct) {
+                        if (constant_depth) {
+                            depth = a.depth;
+                        } else if (perspective_correct) {
                             if (fast_depth > 0.0f && fast_depth == fast_depth) {
                                 reciprocal_interpolated_inverse_depth = 1.0f / fast_depth;
                                 depth = reciprocal_interpolated_inverse_depth;
