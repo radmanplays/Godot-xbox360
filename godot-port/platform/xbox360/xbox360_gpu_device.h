@@ -47,13 +47,38 @@ public:
         uint32_t max_height;
         uint32_t max_frame_vertices;
         uint32_t max_color_attachments;
+        uint32_t max_memory_budget_bytes;
         bool presentation;
         bool fifo_present;
 
         Capabilities() : feature_mask(0), max_width(0), max_height(0),
                 max_frame_vertices(0), max_color_attachments(0),
-                presentation(false), fifo_present(false) {}
+                max_memory_budget_bytes(0), presentation(false), fifo_present(false) {}
     };
+
+    /* Validate the first-slice frame contract without depending on a native
+     * graphics API. An adapter must call this after querying real device limits
+     * and before allocating resources or beginning a frame. */
+    static Result validate_config(const Config &config, const Capabilities &capabilities,
+            uint32_t required_features) {
+        if (config.width == 0 || config.height == 0 ||
+                config.max_frame_vertices < 6 || config.memory_budget_bytes == 0) {
+            return RESULT_INVALID_ARGUMENT;
+        }
+        if (capabilities.max_width == 0 || capabilities.max_height == 0 ||
+                capabilities.max_frame_vertices < 6 ||
+                capabilities.max_memory_budget_bytes == 0 ||
+                capabilities.max_color_attachments == 0 ||
+                !capabilities.presentation || !capabilities.fifo_present ||
+                (capabilities.feature_mask & required_features) != required_features ||
+                config.width > capabilities.max_width ||
+                config.height > capabilities.max_height ||
+                config.max_frame_vertices > capabilities.max_frame_vertices ||
+                config.memory_budget_bytes > capabilities.max_memory_budget_bytes) {
+            return RESULT_UNSUPPORTED;
+        }
+        return RESULT_OK;
+    }
 
     struct Vertex {
         float position[4];
