@@ -4256,7 +4256,7 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
         PoolVector<int> indices = arrays[VS::ARRAY_INDEX];
         const int vertex_count = vertices.size();
         const bool has_normals = normals.size() == vertex_count;
-        if (has_normals && !normal_basis_ready) {
+        if (has_normals && !material_unshaded && !normal_basis_ready) {
             normal_basis = model_view.basis.inverse().transposed();
             normal_basis_ready = true;
         }
@@ -4495,7 +4495,7 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
         cached_local_uvs.resize(vertex_count);
         vertex_ready.resize(vertex_count);
         for (int vertex = 0; vertex < vertex_count; ++vertex) vertex_ready.write[vertex] = 0;
-        if (has_normals) cached_lit_colors.resize(vertex_count);
+        if (has_normals && !material_unshaded) cached_lit_colors.resize(vertex_count);
         const float model_view_handedness = model_view.basis.determinant() < 0.0f ? -1.0f : 1.0f;
         const auto prepare_vertex = [&](int vertex) {
             if (vertex_ready[vertex]) return;
@@ -4589,45 +4589,35 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
             }
             const Vector3 view_position = model_view.xform(local_position);
             cached_view_positions.write[vertex] = view_position;
-            if (has_normals) {
+            if (has_normals && !material_unshaded) {
                 const Color base_color = surface_albedo * local_color;
-                if (material_unshaded) {
-                    /* Unshaded surfaces do not consume normals or lights. Keep
-                     * only the optional emission operation for their colour. */
-                    cached_lit_colors.write[vertex] = emission_enabled ?
-                            xbox360_shade_vertex(base_color, Vector3(), view_position, ambient,
-                                    lights, instance->layer_mask, emission_enabled, emission,
-                                    emission_energy, emission_operator, material_specular,
-                                    material_roughness, material_metallic, true) : base_color;
-                } else {
-                    Vector3 transformed_normal = normal_basis.xform(local_normal).normalized();
-                    if (normal_texture_entry) {
-                        const Vector2 uv = local_uv;
-                        const uint32_t packed_sample = xbox360_sample_texture_rgba8(
-                                normal_texture_sampling.sampling, uv.x, uv.y, 0.0f);
-                        const float normal_sample[3] = {
-                            (float)((packed_sample >> 16) & 255u) / 255.0f,
-                            (float)((packed_sample >> 8) & 255u) / 255.0f,
-                            (float)(packed_sample & 255u) / 255.0f
-                        };
-                        const float normal_vector[3] = {
-                            transformed_normal.x, transformed_normal.y, transformed_normal.z
-                        };
-                        const Vector3 tangent_view = model_view.basis.xform(local_tangent);
-                        const float tangent_vector[3] = {
-                            tangent_view.x, tangent_view.y, tangent_view.z
-                        };
-                        float mapped_normal[3];
-                        xbox360_apply_tangent_space_normal_map(normal_vector, tangent_vector,
-                                tangent_handedness * model_view_handedness,
-                                normal_sample, normal_scale, mapped_normal);
-                        transformed_normal = Vector3(mapped_normal[0], mapped_normal[1], mapped_normal[2]);
-                    }
-                    cached_lit_colors.write[vertex] = xbox360_shade_vertex(base_color,
-                            transformed_normal, view_position, ambient, lights, instance->layer_mask,
-                            emission_enabled, emission, emission_energy, emission_operator,
-                            material_specular, material_roughness, material_metallic, false);
+                Vector3 transformed_normal = normal_basis.xform(local_normal).normalized();
+                if (normal_texture_entry) {
+                    const Vector2 uv = local_uv;
+                    const uint32_t packed_sample = xbox360_sample_texture_rgba8(
+                            normal_texture_sampling.sampling, uv.x, uv.y, 0.0f);
+                    const float normal_sample[3] = {
+                        (float)((packed_sample >> 16) & 255u) / 255.0f,
+                        (float)((packed_sample >> 8) & 255u) / 255.0f,
+                        (float)(packed_sample & 255u) / 255.0f
+                    };
+                    const float normal_vector[3] = {
+                        transformed_normal.x, transformed_normal.y, transformed_normal.z
+                    };
+                    const Vector3 tangent_view = model_view.basis.xform(local_tangent);
+                    const float tangent_vector[3] = {
+                        tangent_view.x, tangent_view.y, tangent_view.z
+                    };
+                    float mapped_normal[3];
+                    xbox360_apply_tangent_space_normal_map(normal_vector, tangent_vector,
+                            tangent_handedness * model_view_handedness,
+                            normal_sample, normal_scale, mapped_normal);
+                    transformed_normal = Vector3(mapped_normal[0], mapped_normal[1], mapped_normal[2]);
                 }
+                cached_lit_colors.write[vertex] = xbox360_shade_vertex(base_color,
+                        transformed_normal, view_position, ambient, lights, instance->layer_mask,
+                        emission_enabled, emission, emission_energy, emission_operator,
+                        material_specular, material_roughness, material_metallic, false);
             }
             vertex_ready.write[vertex] = 1;
         };
@@ -4672,24 +4662,18 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
                 face_normal.normalize();
             }
 
-            const Color c0 = has_normals ? cached_lit_colors[ia] :
-                    xbox360_shade_vertex(surface_albedo * cached_local_colors[ia],
-                            face_normal, view_a, ambient, lights, instance->layer_mask,
-                            emission_enabled, emission, emission_energy, emission_operator,
-                            material_specular, material_roughness, material_metallic,
-                            material_unshaded);
-            const Color c1 = has_normals ? cached_lit_colors[ib] :
-                    xbox360_shade_vertex(surface_albedo * cached_local_colors[ib],
-                            face_normal, view_b, ambient, lights, instance->layer_mask,
-                            emission_enabled, emission, emission_energy, emission_operator,
-                            material_specular, material_roughness, material_metallic,
-                            material_unshaded);
-            const Color c2 = has_normals ? cached_lit_colors[ic] :
-                    xbox360_shade_vertex(surface_albedo * cached_local_colors[ic],
-                            face_normal, view_c, ambient, lights, instance->layer_mask,
-                            emission_enabled, emission, emission_energy, emission_operator,
-                            material_specular, material_roughness, material_metallic,
-                            material_unshaded);
+            const auto shade_triangle_vertex = [&](int vertex, const Vector3 &position) -> Color {
+                const Color base_color = surface_albedo * cached_local_colors[vertex];
+                if (material_unshaded && !emission_enabled) return base_color;
+                if (has_normals && !material_unshaded) return cached_lit_colors[vertex];
+                return xbox360_shade_vertex(base_color, face_normal, position, ambient, lights,
+                        instance->layer_mask, emission_enabled, emission, emission_energy,
+                        emission_operator, material_specular, material_roughness,
+                        material_metallic, material_unshaded);
+            };
+            const Color c0 = shade_triangle_vertex(ia, view_a);
+            const Color c1 = shade_triangle_vertex(ib, view_b);
+            const Color c2 = shade_triangle_vertex(ic, view_c);
 
             Xbox360ClipVertex clip_a[8];
             Xbox360ClipVertex clip_b[8];
