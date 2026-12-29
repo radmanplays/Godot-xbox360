@@ -4967,7 +4967,12 @@ void RasterizerSceneXbox360::render_scene(const Transform &p_cam_transform,
             InstanceBase *instance = p_cull_result[i];
             if (!instance || !instance->visible) continue;
 
-            if (gpu_backend && instance->base_type != VS::INSTANCE_MESH) {
+            /* Immediate geometry and MultiMesh instances are expanded into
+             * the same CPU-prepared triangle stream below. Their supported
+             * opaque/untextured surfaces can therefore share one Xenos draw. */
+            if (gpu_backend && instance->base_type != VS::INSTANCE_MESH &&
+                    instance->base_type != VS::INSTANCE_IMMEDIATE &&
+                    instance->base_type != VS::INSTANCE_MULTIMESH) {
                 gpu_backend->mark_unsupported();
             }
             if (instance->base_type == VS::INSTANCE_MESH) {
