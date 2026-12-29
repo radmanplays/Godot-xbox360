@@ -235,6 +235,8 @@ class XenosBackendTests(unittest.TestCase):
         self.assertIn("Vector3 local_tangent = need_tangent_attributes ?", source)
         self.assertIn("if (need_normal_attributes) local_normal", source)
         self.assertIn("if (need_tangent_attributes)", source)
+        self.assertIn("const float model_view_handedness = need_tangent_attributes ?", source)
+        self.assertIn("if (need_normal_attributes || need_tangent_attributes)", source)
 
     def test_gpu_frames_skip_cpu_clear_publish_and_fullscreen_blit(self):
         source = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
