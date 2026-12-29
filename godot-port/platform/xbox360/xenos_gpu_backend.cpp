@@ -4,6 +4,7 @@
 
 #include "xenos_gpu_backend.h"
 #include "xenos_triangle_shaders.h"
+#include "xenos_vertex_format.h"
 
 #include "xsdk/log.h"
 
@@ -13,22 +14,20 @@
 
 namespace {
 
-static const uint32_t XENOS_VERTEX_STRIDE = 8u * sizeof(float);
+static const uint32_t XENOS_VERTEX_STRIDE = 5u * sizeof(uint32_t);
 static const uint32_t XENOS_VERTEX_BUFFER_BYTES =
         (uint32_t)Xbox360XenosGpuBackend::GPU_VERTEX_CAPACITY * XENOS_VERTEX_STRIDE;
 
 static const XsdkVertexElement xenos_vertex_layout[] = {
     { XSDK_USAGE_POSITION, 0, XSDK_VERTEX_FLOAT4, 0, 0, { 0, 0, 0, 0 }, false },
-    { XSDK_USAGE_COLOR, 0, XSDK_VERTEX_FLOAT4, 0, 4u * sizeof(float), { 0, 0, 0, 0 }, false },
+    /* xSDK's tested big-endian byte layout: RGBA bytes plus W,Z,Y,X picks. */
+    { XSDK_USAGE_COLOR, 0, XSDK_VERTEX_UBYTE4N, 0, 4u * sizeof(float),
+            { XSDK_COMPONENT_W, XSDK_COMPONENT_Z, XSDK_COMPONENT_Y, XSDK_COMPONENT_X }, false },
 };
 static const uint32_t xenos_vertex_strides[] = { XENOS_VERTEX_STRIDE };
 
 static bool xenos_float_is_finite(float p_value) {
     return p_value == p_value && p_value <= FLT_MAX && p_value >= -FLT_MAX;
-}
-
-static float xenos_color_channel(uint32_t p_argb, uint32_t p_shift) {
-    return (float)((p_argb >> p_shift) & 0xFFu) * (1.0f / 255.0f);
 }
 
 } // namespace
@@ -247,10 +246,7 @@ bool Xbox360XenosGpuBackend::append_vertex(
     vertex.position[1] = clip_y;
     vertex.position[2] = clip_z;
     vertex.position[3] = p_w;
-    vertex.color[0] = xenos_color_channel(p_argb, 16);
-    vertex.color[1] = xenos_color_channel(p_argb, 8);
-    vertex.color[2] = xenos_color_channel(p_argb, 0);
-    vertex.color[3] = xenos_color_channel(p_argb, 24);
+    vertex.color_rgba = xbox360_xenos_pack_argb_ubyte4n(p_argb);
     return true;
 }
 
