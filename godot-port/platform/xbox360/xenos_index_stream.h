@@ -41,11 +41,12 @@ class Xbox360XenosVertexIndexer {
     uint32_t vertex_capacity;
     uint32_t hash_capacity;
     uint32_t vertex_count;
+    uint32_t generation;
 
 public:
     Xbox360XenosVertexIndexer() :
             keys(NULL), hash_slots(NULL), vertex_capacity(0),
-            hash_capacity(0), vertex_count(0) {}
+            hash_capacity(0), vertex_count(0), generation(0) {}
 
     bool initialize(uint32_t p_vertex_capacity, uint32_t p_hash_capacity) {
         finalize();
@@ -62,14 +63,21 @@ public:
         }
         vertex_capacity = p_vertex_capacity;
         hash_capacity = p_hash_capacity;
+        generation = 0;
         reset();
         return true;
     }
 
     void reset() {
         vertex_count = 0;
-        if (hash_slots && hash_capacity > 0) {
-            memset(hash_slots, 0, (size_t)hash_capacity * sizeof(uint32_t));
+        /* Tag slots by frame so the usual reset is O(1), not a 512 KiB clear.
+         * Clear the table only when the 16-bit generation wraps. */
+        ++generation;
+        if (generation == 0u || generation > 0xFFFFu) {
+            if (hash_slots && hash_capacity > 0) {
+                memset(hash_slots, 0, (size_t)hash_capacity * sizeof(uint32_t));
+            }
+            generation = 1u;
         }
     }
 
@@ -81,6 +89,7 @@ public:
         vertex_capacity = 0;
         hash_capacity = 0;
         vertex_count = 0;
+        generation = 0;
     }
 
     bool find_or_insert(const Xbox360XenosVertexKey &key,
@@ -90,16 +99,17 @@ public:
         uint32_t slot = xbox360_xenos_hash_vertex_key(key) & mask;
         for (uint32_t probe = 0; probe < hash_capacity; ++probe) {
             const uint32_t entry = hash_slots[slot];
-            if (entry == 0u) {
+            const uint32_t entry_generation = entry >> 16;
+            if (entry_generation != generation) {
                 if (vertex_count >= vertex_capacity) return false;
                 const uint32_t index = vertex_count++;
                 keys[index] = key;
-                hash_slots[slot] = index + 1u;
+                hash_slots[slot] = (generation << 16) | (index + 1u);
                 r_index = index;
                 r_inserted = true;
                 return true;
             }
-            const uint32_t index = entry - 1u;
+            const uint32_t index = (entry & 0xFFFFu) - 1u;
             if (memcmp(keys[index].words, key.words, sizeof(key.words)) == 0) {
                 r_index = index;
                 r_inserted = false;
