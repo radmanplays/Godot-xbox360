@@ -78,5 +78,69 @@ int main(int argc, char **argv) {
     std::printf("720p opaque rectangle: row fill %.2f ms/frame, per-pixel %.2f ms/frame, %.2fx speedup\n",
             fast_fill_ms, general_fill_ms,
             fast_fill_ms > 0.0 ? general_fill_ms / fast_fill_ms : 0.0);
+    struct CircleWork {
+        float x;
+        float y;
+        float radius;
+        uint32_t color;
+    };
+    CircleWork circles[64];
+    uint32_t seed = 0x6D2B79F5u;
+    for (int i = 0; i < 64; ++i) {
+        seed = seed * 1664525u + 1013904223u;
+        circles[i].x = (float)(seed % (uint32_t)width);
+        seed = seed * 1664525u + 1013904223u;
+        circles[i].y = (float)(seed % (uint32_t)height);
+        seed = seed * 1664525u + 1013904223u;
+        circles[i].radius = 18.0f + (float)(seed % 112u);
+        circles[i].color = 0xFF305070u + (uint32_t)(i & 15) * 0x00050301u;
+    }
+
+    const std::chrono::steady_clock::time_point circle_fast_start = std::chrono::steady_clock::now();
+    for (int frame = 0; frame < frames; ++frame) {
+        canvas.clear(0xFF101820u);
+        for (int i = 0; i < 64; ++i) {
+            const CircleWork &circle = circles[i];
+            canvas.fill_circle(circle.x, circle.y, circle.radius, circle.color);
+        }
+    }
+    const std::chrono::steady_clock::time_point circle_fast_end = std::chrono::steady_clock::now();
+    const double circle_fast_ms = std::chrono::duration<double, std::milli>(
+            circle_fast_end - circle_fast_start).count() / (double)frames;
+
+    const std::chrono::steady_clock::time_point circle_reference_start = std::chrono::steady_clock::now();
+    for (int frame = 0; frame < frames; ++frame) {
+        canvas.clear(0xFF101820u);
+        for (int i = 0; i < 64; ++i) {
+            const CircleWork &circle = circles[i];
+            const double radius = circle.radius;
+            const int left = (int)ceil((double)circle.x - radius < 0.0 ?
+                    0.0 : (double)circle.x - radius);
+            const int right = (int)floor((double)circle.x + radius >= width ?
+                    (double)width - 1.0 : (double)circle.x + radius);
+            const int top = (int)ceil((double)circle.y - radius < 0.0 ?
+                    0.0 : (double)circle.y - radius);
+            const int bottom = (int)floor((double)circle.y + radius >= height ?
+                    (double)height - 1.0 : (double)circle.y + radius);
+            const double radius_squared = radius * radius;
+            for (int y = top; y <= bottom; ++y) {
+                for (int x = left; x <= right; ++x) {
+                    const double dx = (double)x - circle.x;
+                    const double dy = (double)y - circle.y;
+                    if (dx * dx + dy * dy <= radius_squared)
+                        canvas.put_pixel(x, y, circle.color);
+                }
+            }
+        }
+    }
+    const std::chrono::steady_clock::time_point circle_reference_end = std::chrono::steady_clock::now();
+    const double circle_reference_ms = std::chrono::duration<double, std::milli>(
+            circle_reference_end - circle_reference_start).count() / (double)frames;
+    uint64_t checksum = 0;
+    for (size_t i = 0; i < pixels.size(); i += 97) checksum += pixels[i];
+    std::printf("720p 64 opaque circles: scanline %.2f ms/frame, bounding-box %.2f ms/frame, %.2fx speedup (checksum=%llu)\\n",
+            circle_fast_ms, circle_reference_ms,
+            circle_fast_ms > 0.0 ? circle_reference_ms / circle_fast_ms : 0.0,
+            (unsigned long long)checksum);
     return 0;
 }
