@@ -77,6 +77,29 @@ class XenosBackendTests(unittest.TestCase):
         self.assertIn("XENOS_VERTEX_STRIDE = 8u * sizeof(float)", source)
         self.assertIn("GPU_VERTEX_CAPACITY * XENOS_VERTEX_STRIDE", source)
 
+    def test_xenos_packed_colour_uses_sdk_big_endian_ubyte4n_layout(self):
+        with tempfile.TemporaryDirectory() as temp:
+            executable = Path(temp) / "xenos_vertex_format"
+            subprocess.check_call([
+                "c++", "-std=c++11", "-Wall", "-Wextra", "-Werror",
+                "-I", str(PORT),
+                str(ROOT / "tests/test_xenos_vertex_format.cpp"),
+                "-o", str(executable),
+            ])
+            subprocess.check_call([str(executable)])
+
+        header = (PORT / "xenos_gpu_backend.h").read_text(encoding="utf-8")
+        source = (PORT / "xenos_gpu_backend.cpp").read_text(encoding="utf-8")
+        format_header = (PORT / "xenos_vertex_format.h").read_text(encoding="utf-8")
+        self.assertIn("uint32_t color_rgba;", header)
+        self.assertIn("XENOS_VERTEX_STRIDE = 5u * sizeof(uint32_t)", source)
+        self.assertIn("XSDK_VERTEX_UBYTE4N", source)
+        self.assertIn("XSDK_COMPONENT_W, XSDK_COMPONENT_Z, XSDK_COMPONENT_Y, XSDK_COMPONENT_X", source)
+        self.assertIn("xbox360_xenos_pack_argb_ubyte4n(p_argb)", source)
+        self.assertIn("static_assert(sizeof(GpuVertex) == XENOS_VERTEX_STRIDE", source)
+        self.assertIn("0xRRGGBBAA", format_header)
+        self.assertNotIn("xenos_color_channel", source)
+
     def test_basic3d_hardware_scene_is_gpu_eligible_and_y_switches(self):
         scene = (DEMO / "scenes/Basic3D.tscn").read_text(encoding="utf-8")
         script = (DEMO / "scripts/Basic3D.gd").read_text(encoding="utf-8")
