@@ -6140,12 +6140,14 @@ void RasterizerXbox360::set_boot_image(const Ref<Image> &p_image, const Color &p
 
 void RasterizerXbox360::present_frame() {
     if (!display_open || !texture_ready || !framebuffer || !upload_buffer) return;
+    const double call_start_ms = xbox360_monotonic_ms();
     uint32_t address = 0;
     const NTSTATUS status = xsdk_present_begin(&address, PRESENT_TIMEOUT_MS);
     if (!NT_SUCCESS(status)) {
         xsdk_log_write("godot: xsdk_present_begin failed: 0x%08X", (unsigned)status);
         return;
     }
+    const double begin_wait_ms = xbox360_monotonic_ms() - call_start_ms;
     if (gpu_backend.present(address)) {
         /* The frame was resolved to the real presentation buffer. CPU copies
          * from the fallback-only surfaces are no longer needed. */
@@ -6155,6 +6157,8 @@ void RasterizerXbox360::present_frame() {
         deferred_cpu_clear_pixel_count = 0;
         gpu_screen_blit_deferred = false;
         xsdk_present_end();
+        xbox360_log_present_sample(xbox360_monotonic_ms() - call_start_ms,
+                begin_wait_ms, 0.0, 0.0, true);
         return;
     }
 
@@ -6178,16 +6182,24 @@ void RasterizerXbox360::present_frame() {
     if (!front_buffer) {
         xsdk_log_write("godot: xsdk_present_pixels returned null for address 0x%08X", (unsigned)address);
         xsdk_present_end();
+        xbox360_log_present_sample(xbox360_monotonic_ms() - call_start_ms,
+                begin_wait_ms, 0.0, 0.0, false);
         return;
     }
     xsdk_texture_attach(&display_texture, front_buffer);
     const size_t pixel_count = (size_t)width * (size_t)height;
+    const double convert_start_ms = xbox360_monotonic_ms();
     for (size_t i = 0; i < pixel_count; ++i) {
         upload_buffer[i] = xbox360_argb_to_frontbuffer_word(framebuffer[i]);
     }
+    const double convert_ms = xbox360_monotonic_ms() - convert_start_ms;
+    const double upload_start_ms = xbox360_monotonic_ms();
     xsdk_texture_upload_rows(&display_texture, 0, 0, height, upload_buffer,
             (uint32_t)(width * sizeof(uint32_t)));
+    const double upload_ms = xbox360_monotonic_ms() - upload_start_ms;
     xsdk_present_end();
+    xbox360_log_present_sample(xbox360_monotonic_ms() - call_start_ms,
+            begin_wait_ms, convert_ms, upload_ms, false);
 }
 
 void RasterizerXbox360::end_frame(bool p_swap_buffers) {
