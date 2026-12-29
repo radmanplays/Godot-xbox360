@@ -23,6 +23,11 @@ int main() {
     uint32_t index = 0;
     bool inserted = false;
     assert(indexer.find_or_insert(a, index, inserted) && inserted && index == 0u);
+    /* A generation wrap clears old slot tags, so the first frame's key is
+     * inserted afresh instead of being mistaken for a current-frame vertex. */
+    for (uint32_t frame = 0; frame < 65535u; ++frame) indexer.reset();
+    assert(indexer.find_or_insert(a, index, inserted) && inserted && index == 0u);
+
     assert(indexer.find_or_insert(b, index, inserted) && inserted && index == 1u);
     assert(indexer.find_or_insert(c, index, inserted) && inserted && index == 2u);
     assert(indexer.find_or_insert(c, index, inserted) && !inserted && index == 2u);
