@@ -3,7 +3,28 @@
 #include <assert.h>
 #include <stdint.h>
 
+static void count_rejection(void *p_count) {
+    ++*static_cast<int *>(p_count);
+}
+
 int main() {
+    /* The listener fires while the frame can still fall back, not after seal. */
+    {
+        Xbox360XenosFramePlan listened;
+        int rejections = 0;
+        listened.set_reject_listener(&count_rejection, &rejections);
+        listened.begin_frame(true, 12);
+        assert(listened.record_clear());
+        assert(listened.begin_scene(true));
+        assert(rejections == 0);
+        listened.record_canvas_item();
+        listened.record_canvas_item();
+        assert(rejections == 1);
+        listened.seal_frame();
+        listened.record_screen_blit();
+        assert(rejections == 1);
+    }
+
     Xbox360XenosFramePlan plan;
     Xbox360XenosFrameCommand command;
 

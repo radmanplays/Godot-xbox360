@@ -39,11 +39,11 @@ texture cache keeps an RGBA8 copy plus a full mip chain for each texture.
   frame.
 - The project setting `rendering/xbox360/experimental_xenos_gpu` (on by default)
   lets the Xenos path present full-screen opaque, untextured 3D frames. It has
-  never been checked on a console; turn it off if 3D looks wrong. It is not faster
-  yet because the CPU draw still runs. Next: test `Basic3D.tscn` on hardware, then
-  skip the CPU draw.
+  never been checked on a console; turn it off if 3D looks wrong. On those frames the CPU triangle draw
+  is skipped, and done late if the frame falls back. Next: measure
+  `Basic3D.tscn` on hardware.
 - Any visible CanvasItem, including the FPS label, rejects the Xenos fast path
-  for the frame. The CPU draw still runs.
+  for the frame. The CPU then draws the whole frame.
 - Glow and tone mapping are full-screen CPU passes. The showcase scene keeps
   them off for this reason.
 

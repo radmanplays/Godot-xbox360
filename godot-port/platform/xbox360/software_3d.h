@@ -60,6 +60,22 @@ class Xbox360Software3D {
         return (color >> shift) & 255u;
     }
 
+    /* Narrow [first, last] to the columns where value + step * column can be
+     * non-negative. One column of slack: the edge test stays authoritative. */
+    static void clip_span(double value, double step, int &first, int &last) {
+        if (step == 0.0) {
+            if (value < 0.0) last = first - 1;
+            return;
+        }
+        const double crossing = -value / step;
+        if (step > 0.0) {
+            if (crossing - 1.0 > (double)first)
+                first = crossing - 1.0 > (double)last ? last + 1 : (int)(crossing - 1.0);
+        } else if (crossing + 1.0 < (double)last) {
+            last = crossing + 1.0 < (double)first ? first - 1 : (int)(crossing + 1.0);
+        }
+    }
+
     static uint32_t interpolate_color(const Xbox360Software3DVertex &a,
             const Xbox360Software3DVertex &b, const Xbox360Software3DVertex &c,
             float wa, float wb, float wc, bool perspective,
@@ -342,6 +358,8 @@ public:
         const int sample_total = multisampling() ? sample_count : 1;
         const size_t sample_stride = (size_t)sample_total;
         bool wrote_pixel = false;
+        /* Flat-lit faces need no per-pixel colour interpolation. */
+        const bool flat_color = a.color == b.color && b.color == c.color;
 
         /* Edge functions are evaluated once per row and then stepped by
          * addition for each pixel. The former path recomputed three full
@@ -363,13 +381,20 @@ public:
         double row_weight_b = row_edge1 * inverse_area;
         double row_weight_c = row_edge2 * inverse_area;
         for (int y = top; y <= bottom; ++y) {
-            double e0 = row_edge0;
-            double e1 = row_edge1;
-            double e2 = row_edge2;
-            double weight_a = row_weight_a;
-            double weight_b = row_weight_b;
-            double weight_c = row_weight_c;
-            for (int x = left; x <= right; ++x) {
+            /* Skip straight to the covered columns: half or more of a
+             * triangle's bounding box is outside it. */
+            int first = 0;
+            int last = right - left;
+            clip_span(row_edge0, edge0_step_x, first, last);
+            clip_span(row_edge1, edge1_step_x, first, last);
+            clip_span(row_edge2, edge2_step_x, first, last);
+            double e0 = row_edge0 + edge0_step_x * first;
+            double e1 = row_edge1 + edge1_step_x * first;
+            double e2 = row_edge2 + edge2_step_x * first;
+            double weight_a = row_weight_a + weight_step_x_a * first;
+            double weight_b = row_weight_b + weight_step_x_b * first;
+            double weight_c = row_weight_c + weight_step_x_c * first;
+            for (int x = left + first; x <= left + last; ++x) {
                 if (!((e0 < 0.0) || (e0 == 0.0 && !edge0_top_left) ||
                         (e1 < 0.0) || (e1 == 0.0 && !edge1_top_left) ||
                         (e2 < 0.0) || (e2 == 0.0 && !edge2_top_left))) {
@@ -394,7 +419,7 @@ public:
                         const size_t offset = ((size_t)y * (size_t)width + (size_t)x) *
                                 sample_stride + sample_index;
                         if (depth < target_depth[offset]) {
-                            uint32_t color = interpolate_color(a, b, c, wa, wb, wc,
+                            uint32_t color = flat_color ? a.color : interpolate_color(a, b, c, wa, wb, wc,
                                     perspective_correct, inverse_depth_a, inverse_depth_b,
                                     inverse_depth_c, reciprocal_interpolated_inverse_depth);
                             if (texture) {

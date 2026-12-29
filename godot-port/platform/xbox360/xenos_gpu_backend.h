@@ -78,6 +78,13 @@ public:
     void device_closed();
 
     bool is_initialized() const { return initialized; }
+    /* True while the CPU picture of this frame would be overwritten. */
+    bool will_present() const {
+        return initialized && frame_plan.is_supported() && frame_plan.scene_started();
+    }
+    void set_reject_listener(void (*p_listener)(void *), void *p_data) {
+        frame_plan.set_reject_listener(p_listener, p_data);
+    }
     bool is_frame_supported() const { return frame_plan.is_supported(); }
     uint32_t get_frame_rejection_mask() const { return frame_plan.rejection_mask_value(); }
 };

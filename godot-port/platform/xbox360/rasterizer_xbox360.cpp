@@ -4732,14 +4732,28 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
                                 screen[1].depth, screen[2].depth);
                         transparent_triangles.push_back(pending);
                     } else {
+                        bool deferred = false;
                         if (gpu_backend && !use_texture && !use_alpha_scissor) {
                             gpu_backend->submit_triangle(screen[0], screen[1], screen[2],
                                     perspective_correct, near_distance, far_distance);
+                            /* MSAA resolves in render_scene, so it cannot wait. */
+                            if (gpu_backend->will_present() && !renderer.multisampling()) {
+                                DeferredTriangle pending;
+                                pending.vertices[0] = screen[0];
+                                pending.vertices[1] = screen[1];
+                                pending.vertices[2] = screen[2];
+                                pending.perspective_correct = perspective_correct;
+                                if (deferred_triangles.empty()) deferred_renderer = renderer;
+                                deferred_triangles.push_back(pending);
+                                deferred = true;
+                            }
                         }
-                        renderer.draw_triangle(screen[0], screen[1], screen[2], perspective_correct,
-                                texture_pixels, texture_width, texture_height,
-                                texture_repeat, texture_filter, texture_mirrored_repeat,
-                                alpha_scissor, use_texture ? &texture_sampling.sampling : NULL);
+                        if (!deferred) {
+                            renderer.draw_triangle(screen[0], screen[1], screen[2], perspective_correct,
+                                    texture_pixels, texture_width, texture_height,
+                                    texture_repeat, texture_filter, texture_mirrored_repeat,
+                                    alpha_scissor, use_texture ? &texture_sampling.sampling : NULL);
+                        }
                     }
                 }
             }
@@ -4774,6 +4788,17 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
                 view_transform, projection, perspective_correct, ambient, lights,
                 instance->material_overlay, -1, 0, true, NULL);
     }
+}
+
+bool RasterizerSceneXbox360::flush_deferred() {
+    if (deferred_triangles.empty()) return false;
+    for (uint32_t i = 0; i < deferred_triangles.size(); ++i) {
+        const DeferredTriangle &triangle = deferred_triangles[i];
+        deferred_renderer.draw_triangle(triangle.vertices[0], triangle.vertices[1],
+                triangle.vertices[2], triangle.perspective_correct);
+    }
+    deferred_triangles.clear();
+    return true;
 }
 
 void RasterizerSceneXbox360::render_scene(const Transform &p_cam_transform,
@@ -5537,6 +5562,7 @@ bool RasterizerSceneXbox360::free(RID p_rid) {
 RasterizerXbox360::RasterizerXbox360() :
         canvas_xbox360(&storage_xbox360), scene_xbox360(&storage_xbox360) {
     scene_xbox360.set_gpu_backend(&gpu_backend);
+    gpu_backend.set_reject_listener(&RasterizerXbox360::on_gpu_frame_rejected, this);
     canvas_xbox360.set_gpu_backend(&gpu_backend);
     framebuffer = 0;
     upload_buffer = 0;
@@ -5711,6 +5737,7 @@ void RasterizerXbox360::initialize() {
 
 void RasterizerXbox360::begin_frame(double p_frame_step) {
     gpu_backend.begin_frame();
+    scene_xbox360.discard_deferred();
     gpu_screen_target = RID();
     (void)p_frame_step;
     /* Every frame starts on the display target; each active Godot Viewport
@@ -5732,6 +5759,14 @@ void RasterizerXbox360::flush_current_render_target() {
     if (current_render_target.is_valid()) {
         storage_xbox360.render_target_update_texture(current_render_target);
     }
+}
+
+/* The CPU must produce this frame after all: draw what it skipped and refresh
+ * the ViewportTexture copy taken before the draw. */
+void RasterizerXbox360::on_gpu_frame_rejected(void *p_self) {
+    RasterizerXbox360 *self = static_cast<RasterizerXbox360 *>(p_self);
+    if (self->scene_xbox360.flush_deferred())
+        self->storage_xbox360.render_target_update_texture(self->gpu_screen_target);
 }
 
 void RasterizerXbox360::configure_current_render_target() {

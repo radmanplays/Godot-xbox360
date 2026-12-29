@@ -123,7 +123,7 @@ Godot's inherited `OS::dialog_show()` and `dialog_input_text()` synchronously re
 
 ### 3.1 Godot's rendering pipeline
 
-Godot's VisualServer performs scene/viewport orchestration and builds render lists. The Xbox rasterizer consumes those lists. The renderer has a 1280×720 display framebuffer plus independent CPU color/depth allocations for software render targets; CanvasItem and 3D scene rendering are configured against the selected target. CanvasItems and Viewport targets remain software-rendered. On the main screen only, a restricted Xenos path can additionally rasterize eligible opaque, untextured 3D triangles; unsupported frames and all render-target work use the CPU presenter. The CPU reference rasterizer still runs for eligible submissions, so this is not yet a performance optimization.
+Godot's VisualServer performs scene/viewport orchestration and builds render lists. The Xbox rasterizer consumes those lists. The renderer has a 1280×720 display framebuffer plus independent CPU color/depth allocations for software render targets; CanvasItem and 3D scene rendering are configured against the selected target. CanvasItems and Viewport targets remain software-rendered. On the main screen only, a restricted Xenos path can additionally rasterize eligible opaque, untextured 3D triangles; unsupported frames and all render-target work use the CPU presenter. CPU triangle rasterization is skipped on frames the Xenos path presents, and done late if a frame falls back; no console speedup has been measured.
 
 The remaining structural work is resource parity and target-flag semantics rather than basic target creation:
 1. Extend texture, mesh and material resource behavior beyond the current dummy-storage-backed CPU subset.
@@ -201,7 +201,7 @@ This makes a hardware renderer a realistic architectural direction, but not a dr
 - Xenos render targets live in eDRAM and must be resolved to memory/textures; state must be re-established after resolves.
 - Big-endian CPU data and Xenos texture/front-buffer byte order need explicit conversion tests.
 
-**Implementation direction.** The first backend stage is now wired behind the existing Rasterizer interfaces: it draws opaque, untextured 3D triangles from CPU-prepared positions/colours, with depth testing, eDRAM resolve and a fence. Next add whole-frame preflight/command recording so unsupported later draw calls cannot invalidate an already selected GPU frame; then add indexed/textured meshes, GPU texture/resource lifetime, CanvasItem rendering, and material/shader translation. Keep the CPU renderer as a correctness oracle and fallback; the current CPU rasterizer still runs alongside eligible GPU submissions, and target correctness/performance have not been established.
+**Implementation direction.** The first backend stage is now wired behind the existing Rasterizer interfaces: it draws opaque, untextured 3D triangles from CPU-prepared positions/colours, with depth testing, eDRAM resolve and a fence. Next add whole-frame preflight/command recording so unsupported later draw calls cannot invalidate an already selected GPU frame; then add indexed/textured meshes, GPU texture/resource lifetime, CanvasItem rendering, and material/shader translation. Keep the CPU renderer as a correctness oracle and fallback; target correctness/performance have not been established.
 
 ### 3.6 Research-discovered gaps outside the original roadmap
 
