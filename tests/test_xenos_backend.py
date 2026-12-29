@@ -103,6 +103,32 @@ class XenosBackendTests(unittest.TestCase):
         self.assertIn("target_pixels[offset] = a.color;", source)
         self.assertIn("fast_depth += fast_depth_step_x;", source)
 
+    def test_3d_mesh_clipping_skips_planes_for_in_range_triangles(self):
+        source = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
+        self.assertIn("const bool finite_depths =", source)
+        self.assertIn("need_near_clip = depth0 < near_distance", source)
+        self.assertIn("need_far_clip = depth0 > far_distance", source)
+        self.assertIn("if (need_near_clip) {", source)
+        self.assertIn("if (need_far_clip) {", source)
+        self.assertIn("Xbox360ClipVertex *clipped_vertices = clip_a;", source)
+        self.assertIn("clipped_vertices == clip_a ? clip_b : clip_a", source)
+        self.assertIn("depth0 < near_distance && depth1 < near_distance && depth2 < near_distance", source)
+        self.assertNotIn("int clipped_count = xbox360_clip_depth_plane(clip_a, 3, clip_b", source)
+
+    def test_console_presenter_reports_monotonic_cpu_and_vblank_metrics(self):
+        source = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
+        self.assertIn("#include <time.h>", source)
+        self.assertIn("clock_gettime(CLOCK_MONOTONIC, &now)", source)
+        self.assertIn("XBOX360 PRESENT:", source)
+        self.assertIn("xsdk_present_stats(&stats)", source)
+        self.assertIn("avg_begin_wait_ms", source)
+        self.assertIn("avg_convert_ms", source)
+        self.assertIn("avg_upload_ms", source)
+        self.assertIn("stats.missed", source)
+        self.assertIn("stats.late", source)
+        self.assertIn("stats.longest_wait_us", source)
+        self.assertIn("now_ms - window_start_ms < 1000.0", source)
+
     def test_unshaded_3d_skips_normal_transform_and_lighting_cache(self):
         source = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
         self.assertIn("has_normals && !material_unshaded", source)
