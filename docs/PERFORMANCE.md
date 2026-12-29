@@ -136,6 +136,42 @@ vertices, so it admits 16,382 opaque triangles in one frame before the backend
 falls back. This increases the eligible scene-size ceiling; it does not reduce
 the cost of a frame that was already below the old limit.
 
+## Indexed-mesh and 2D scanline work
+
+For static indexed meshes, the early near/far culling pass and the later
+triangle-emission pass now share the same per-surface projected-vertex cache.
+Before this change the pre-cull could project each referenced vertex for every
+triangle, then the raster/GPU path projected the same vertex again. The
+pre-cull marks its cached projection as ready; the later path reuses it. The
+normal and position caches retain their separate readiness bits, so a vertex
+can be projected before its lighting attributes are prepared without causing
+the preparation callback to return early.
+
+The 2D canvas uses scanline spans for coloured and textured triangles and
+circles. The top-left triangle edge predicate and the exact squared-distance
+circle boundary remain the final coverage checks; the span calculation only
+narrows the range tested. The circle benchmark compares the scanline path with
+the previous bounding-box loop using the same centres, radii, colours and
+clipping. It is intentionally a host microbenchmark, not a console prediction.
+
+## Xenos vertex upload format and buffer budget
+
+The pinned xSDK defines `XSDK_VERTEX_UBYTE4N` as four unsigned normalized
+bytes and supports per-component swizzles on `XsdkVertexElement`. Its
+`tests/test_vertex.c` specifically exercises the big-endian memory case with
+`W,Z,Y,X` picks, proving the byte-order conversion used here: Godot's
+`0xAARRGGBB` is packed as `0xRRGGBBAA` in the PPC word, then xSDK fetches it
+back into the shader's `RGBA` vector. The vertex shader itself is unchanged.
+
+This changes each streamed vertex from four position floats plus four colour
+floats (32 bytes) to four position floats plus one packed colour word (20
+bytes): 37.5% fewer bytes written and invalidated per vertex. With a 49,152
+vertex slot, the allocation is 960 KiB per slot instead of 1.5 MiB; three
+slots occupy 2.81 MiB instead of 4.5 MiB. The 49,152 count stays below the
+pinned xSDK auto-indexed draw's 65,535 vertex-count limit. A host unit test
+checks the channel packing; PowerPC CI checks the real xSDK layout compiles.
+Only a physical Xenos run can confirm the hardware fetch and frame-time effect.
+
 ## Xenos runtime performance counters
 
 The Xenos backend now emits one `XENOS PERF` summary every 300 backend frames.
