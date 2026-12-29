@@ -5,18 +5,21 @@
 
 The separate xsdk-only bootstrap contains a minimal Xenos triangle draw. The Godot
 runtime now also has an experimental in-engine path in `xenos_gpu_backend.cpp`:
-it loads the same pinned vertex/pixel shader containers, patches the vertex layout,
-submits CPU-prepared float4 position/colour vertices, draws an opaque triangle list
-with depth testing, and resolves the eDRAM target into a presentation buffer. Three
-presentation buffers and three matching vertex buffers allow queued frames; each
-vertex-buffer fence is waited only when its slot is selected for reuse. The Godot
-path currently accepts only opaque, untextured 3D triangles with a simple
-clear/colour background and no unsupported environment effects. It does not replace
-the software renderer: CPU transforms, clipping and vertex lighting still run.
-Textures, alpha, custom shaders, non-mesh instances, CanvasItems, post-processing,
-render targets and advanced environment features use the software presenter. This
-is a real hardware command path in source, not a full Godot renderer replacement.
-
+it loads the pinned vertex/pixel shader containers, patches the vertex layout,
+deduplicates bit-identical CPU-prepared float4 position/colour vertices, writes a
+big-endian 16-bit index stream, draws indexed opaque triangle lists with depth
+testing, and resolves the eDRAM target into a presentation buffer. Each of three
+fenced frame slots owns matching vertex and index buffers; a slot is reused only
+after its fence completes. The frame-local hash uses exact five-word equality,
+generation tags and collision-safe probing, not approximate position matching.
+The Godot path currently accepts only opaque, untextured 3D triangles with a
+simple clear/colour background and no unsupported environment effects. It does
+not replace the software renderer: CPU transforms, clipping and vertex lighting
+still run. Immediate and MultiMesh instances can be expanded into the same
+supported triangle stream; textures, alpha, custom shaders, particles, CanvasItems,
+post-processing, render targets and advanced environment features still use the
+software presenter. This is a real hardware command path in source, not a full
+Godot renderer replacement.
 The CPU software renderer stays as the reference and fallback path. PR #32 defers
 CPU rasterization for eligible opaque triangles and replays those triangles if a
 later operation rejects the GPU frame. This is not yet a complete frame command
