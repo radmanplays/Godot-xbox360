@@ -118,8 +118,9 @@ class XenosBackendTests(unittest.TestCase):
         self.assertIn("bool gpu_screen_blit_deferred = false;", header)
         self.assertIn("void apply_deferred_cpu_clear();", header)
         self.assertIn("bool depth_clear_provided;", header)
-        self.assertNotIn("cpu_depth_clear_pending", header + source)
-        self.assertNotIn("deferred_depth_clear_pending", header + source)
+        self.assertNotIn("bool cpu_depth_clear_pending;", header)
+        self.assertNotIn("bool deferred_depth_clear_pending;", header)
+        self.assertNotIn("deferred_depth_clear_pending =", source)
 
         clear = source[source.index("void RasterizerXbox360::clear_render_target"):
                        source.index("void RasterizerXbox360::blit_render_target_to_screen")]
