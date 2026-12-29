@@ -4752,7 +4752,6 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
                             if (cpu_depth_clear_pending) {
                                 renderer.clear_depth();
                                 cpu_depth_clear_pending = false;
-                                deferred_depth_clear_pending = false;
                             }
                             renderer.draw_triangle(screen[0], screen[1], screen[2], perspective_correct,
                                     texture_pixels, texture_width, texture_height,
@@ -5134,7 +5133,6 @@ void RasterizerSceneXbox360::render_scene(const Transform &p_cam_transform,
         if (cpu_depth_clear_pending) {
             renderer.clear_depth();
             cpu_depth_clear_pending = false;
-            deferred_depth_clear_pending = false;
         }
         for (int order_index = 0; order_index < transparent_count; ++order_index) {
             const int triangle_index = transparent_order[order_index];
