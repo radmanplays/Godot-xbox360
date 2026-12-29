@@ -528,13 +528,21 @@ void Xbox360XenosGpuBackend::finalize() {
     if (can_release_resources) {
         for (uint32_t i = 0; i < GPU_FRAME_SLOTS; ++i) {
             if (vertex_buffers[i]) xsdk_gpu_free(vertex_buffers[i]);
+            if (index_buffers[i]) xsdk_gpu_free(index_buffers[i]);
         }
         if (pixel_shader_loaded) xsdk_shader_free(&pixel_shader);
         if (vertex_shader_loaded) xsdk_shader_free(&vertex_shader);
     }
     /* If any drain failed, xsdk_gpu_close() owns final device teardown. Clear
-     * local handles so a repeated finalize cannot free them after close. */
-    for (uint32_t i = 0; i < GPU_FRAME_SLOTS; ++i) vertex_buffers[i] = NULL;
+     * local handles so a repeated finalize cannot free them after close. CPU
+     * indexer storage is independent of queued GPU reads and can always go. */
+    for (uint32_t i = 0; i < GPU_FRAME_SLOTS; ++i) {
+        vertex_buffers[i] = NULL;
+        index_buffers[i] = NULL;
+    }
+    vertex_indexer.finalize();
+    pending_index = 0;
+    pending_index_valid = false;
     pixel_shader_loaded = false;
     vertex_shader_loaded = false;
     initialized = false;
