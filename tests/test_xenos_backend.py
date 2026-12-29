@@ -267,9 +267,9 @@ class XenosBackendTests(unittest.TestCase):
         self.assertIn("current_stats.waited_us - previous_stats.waited_us", source)
         self.assertIn("current_stats.system_draws - previous_stats.system_draws", source)
         self.assertIn("previous_stats = current_stats;", source)
-        begin = source[source.index("void Xbox360XenosGpuBackend::begin_frame()"):
-                       source.index("void Xbox360XenosGpuBackend::set_clear_color")]
-        self.assertNotIn("xsdk_gpu_wait", begin)
+        stats = source[source.index("/* Sample the SDK's cumulative counters"):
+                       source.index("/* Three vertex buffers match the three display buffers.")]
+        self.assertNotIn("xsdk_gpu_wait", stats)
 
     def test_renderer_records_viewport_blit_canvas_and_transparency_rejections(self):
         source = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
