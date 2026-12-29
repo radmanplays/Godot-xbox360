@@ -5651,7 +5651,7 @@ void RasterizerXbox360::initialize() {
 
     uint32_t actual_width = 0;
     uint32_t actual_height = 0;
-    NTSTATUS status = xsdk_present_open(XSDK_DISPLAY_720P, 2, 1, &actual_width, &actual_height);
+    NTSTATUS status = xsdk_present_open(XSDK_DISPLAY_720P, 3, 1, &actual_width, &actual_height);
     if (!NT_SUCCESS(status)) {
         xsdk_log_write("godot: xsdk_present_open failed: 0x%08X", (unsigned)status);
         xsdk_gpu_close();
