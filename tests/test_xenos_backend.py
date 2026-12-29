@@ -8,6 +8,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PORT = ROOT / "godot-port/platform/xbox360"
+DEMO = ROOT / "godot-demo"
 
 
 class XenosBackendTests(unittest.TestCase):
@@ -40,7 +41,7 @@ class XenosBackendTests(unittest.TestCase):
             ])
             subprocess.check_call([str(executable)])
 
-    def test_fence_guard_blocks_buffer_reuse_and_cpu_fallback_until_completion(self):
+    def test_fence_guard_and_three_slot_ring_contract(self):
         with tempfile.TemporaryDirectory() as temp:
             executable = Path(temp) / "xenos_fence_guard"
             subprocess.check_call([
@@ -51,18 +52,42 @@ class XenosBackendTests(unittest.TestCase):
             ])
             subprocess.check_call([str(executable)])
 
+        guard = (PORT / "xenos_fence_guard.h").read_text(encoding="utf-8")
         header = (PORT / "xenos_gpu_backend.h").read_text(encoding="utf-8")
         source = (PORT / "xenos_gpu_backend.cpp").read_text(encoding="utf-8")
-        self.assertIn('#include "xenos_fence_guard.h"', header)
-        self.assertIn("Xbox360XenosFenceGuard fence_guard", header)
-        self.assertIn("fence_guard.blocks_gpu_buffer_writes()", source)
-        self.assertIn("fence_guard.blocks_cpu_fallback_upload()", source)
-        self.assertIn("if (fence_guard.is_pending())", source)
-        self.assertIn("fence_guard.complete()", source)
-        self.assertIn("void Xbox360XenosGpuBackend::device_closed()", source)
-        self.assertIn("fence_guard.reset_after_device_close()", source)
-        self.assertNotIn("pending_gpu_work", source)
-        self.assertNotIn("pending_fence", source)
+        rasterizer = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
+        self.assertIn("XBOX360_XENOS_FRAME_SLOT_COUNT = 3", guard)
+        self.assertIn("Xbox360XenosFenceGuard frame_fences[GPU_FRAME_SLOTS]", header)
+        self.assertIn("frame_fences[frame_slot].blocks_gpu_buffer_writes()", source)
+        self.assertIn("frame_fences[frame_slot].begin(submitted_fence)", source)
+        self.assertIn("if (slot_fence.is_pending())", source)
+        self.assertIn("xsdk_gpu_fence_done(fence)", source)
+        self.assertIn("frame_fences[i].reset_after_device_close()", source)
+        self.assertIn("xsdk_present_open(XSDK_DISPLAY_720P, 3, 1", rasterizer)
+        present = source[source.index("bool Xbox360XenosGpuBackend::present"):
+                         source.index("void Xbox360XenosGpuBackend::finalize")]
+        self.assertNotIn("xsdk_gpu_wait", present)
+        self.assertIn("xsdk_present_end()", rasterizer)
+
+    def test_basic3d_hardware_scene_is_gpu_eligible_and_y_switches(self):
+        scene = (DEMO / "scenes/Basic3D.tscn").read_text(encoding="utf-8")
+        script = (DEMO / "scripts/Basic3D.gd").read_text(encoding="utf-8")
+        switch_scene = (DEMO / "scenes/SceneSwitchController.tscn").read_text(encoding="utf-8")
+        switch_script = (DEMO / "scripts/SceneSwitchController.gd").read_text(encoding="utf-8")
+        os_source = (PORT / "os_xbox360.cpp").read_text(encoding="utf-8")
+
+        for canvas_node in ('type="CanvasLayer"', 'type="Label"', 'type="Button"'):
+            self.assertNotIn(canvas_node, scene)
+        self.assertIn("SceneSwitchController.tscn", scene)
+        self.assertNotIn("$Hud", script)
+        self.assertIn('type="Node"', switch_scene)
+        self.assertIn("InputEventJoypadButton", switch_script)
+        self.assertIn("JOY_XBOX_Y", switch_script)
+        self.assertIn("event.device == 0", switch_script)
+        self.assertIn("event.pressed", switch_script)
+        self.assertIn("get_tree().change_scene(next_scene)", switch_script)
+        self.assertIn("{ INPUT_GAMEPAD_Y, JOY_XBOX_Y }", os_source)
+        self.assertIn("XBOX360 PERF:", script)
 
     def test_renderer_records_viewport_blit_canvas_and_transparency_rejections(self):
         source = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
@@ -78,7 +103,7 @@ class XenosBackendTests(unittest.TestCase):
 
         self.assertIn('#include "xenos_frame_plan.h"', header)
         self.assertIn("Xbox360XenosFramePlan frame_plan", header)
-        self.assertIn("frame_plan.begin_frame(initialized, GPU_VERTEX_CAPACITY)", source)
+        self.assertIn("frame_plan.begin_frame(frame_slot_ready, GPU_VERTEX_CAPACITY)", source)
         self.assertIn("frame_plan.begin_scene(p_supported && opaque_background)", source)
         self.assertIn("frame_plan.record_clear(p_argb)", source)
         self.assertIn("frame_plan.seal_frame()", source)
@@ -88,7 +113,6 @@ class XenosBackendTests(unittest.TestCase):
         self.assertIn("void Xbox360XenosGpuBackend::reject_transparent_draw()", source)
         self.assertIn("XBOX360_XENOS_REJECT_COMMAND_CAPACITY", plan)
         self.assertIn("XBOX360_XENOS_COMMAND_OPAQUE_TRIANGLES", plan)
-        self.assertIn("frame_plan.begin_scene(p_supported && opaque_background)", source)
         self.assertIn("frame_plan.can_append(3)", source)
         self.assertIn("frame_plan.can_submit(GPU_BACKGROUND_VERTICES)", source)
         self.assertIn("frame_plan.reject(XBOX360_XENOS_REJECT_SUBMISSION_FAILURE)", source)
