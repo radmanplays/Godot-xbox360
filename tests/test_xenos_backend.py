@@ -323,8 +323,9 @@ class XenosBackendTests(unittest.TestCase):
 
         begin_scene = source[source.index("bool Xbox360XenosGpuBackend::begin_scene"):
                              source.index("bool Xbox360XenosGpuBackend::append_screen_vertex")]
-        self.assertIn("reuse_edram_clear_candidate &&", begin_scene)
-        self.assertIn("p_background_argb == last_resolve_clear_color", begin_scene)
+        self.assertIn("xbox360_xenos_can_reuse_resolved_clear(", begin_scene)
+        self.assertIn("reuse_edram_clear_candidate", begin_scene)
+        self.assertIn("xbox360_xenos_can_reuse_resolved_clear", (PORT / "xenos_frame_plan.h").read_text(encoding="utf-8"))
         self.assertIn("clear_color == last_resolve_clear_color", begin_scene)
         self.assertIn("frame_background_vertices = can_reuse_clear ? 0u : GPU_BACKGROUND_VERTICES;", begin_scene)
         self.assertIn("frame_background_vertices == 0u || append_background", begin_scene)
