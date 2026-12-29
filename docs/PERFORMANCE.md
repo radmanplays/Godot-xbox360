@@ -37,6 +37,11 @@ texture cache keeps an RGBA8 copy plus a full mip chain for each texture.
 - The CPU rasterizer shades every visible pixel. The 3D scene and the 2D canvas
   both write 32-bit pixels, then `present_frame` converts and uploads the whole
   frame.
+- The project setting `rendering/xbox360/experimental_xenos_gpu` (on by default)
+  lets the Xenos path present full-screen opaque, untextured 3D frames. It has
+  never been checked on a console; turn it off if 3D looks wrong. It is not faster
+  yet because the CPU draw still runs. Next: test `Basic3D.tscn` on hardware, then
+  skip the CPU draw.
 - Any visible CanvasItem, including the FPS label, rejects the Xenos fast path
   for the frame. The CPU draw still runs.
 - Glow and tone mapping are full-screen CPU passes. The showcase scene keeps

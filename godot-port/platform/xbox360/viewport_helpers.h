@@ -24,6 +24,14 @@ static inline int xbox360_viewport_sample_coordinate(int destination_coordinate,
     return sample;
 }
 
+/* Godot renders the main viewport off screen and blits it. The Xenos path can
+ * stand in for that only when the target maps 1:1 onto the display. */
+static inline bool xbox360_gpu_screen_target(int width, int height, int screen_width,
+        int screen_height, bool transparent, bool vflip) {
+    return width == screen_width && height == screen_height && width > 0 && height > 0 &&
+            !transparent && !vflip;
+}
+
 /* A ViewportTexture is sampleable only when it has a real surface and the
  * engine has not set RENDER_TARGET_NO_SAMPLING. */
 static inline bool xbox360_viewport_target_sampleable(bool no_sampling, int width, int height) {
