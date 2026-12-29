@@ -81,7 +81,7 @@ int main(int argc, char **argv) {
     const std::chrono::steady_clock::time_point reference_end = std::chrono::steady_clock::now();
     const double reference_ms = std::chrono::duration<double, std::milli>(
             reference_end - reference_start).count() / (double)frames;
-    std::printf("720p flat opaque 3D quad: fast %.2f ms/frame, general %.2f ms/frame, %.2fx speedup\\n",
+    std::printf("720p flat opaque 3D quad: fast %.2f ms/frame, general %.2f ms/frame, %.2fx speedup\n",
             fast_ms, reference_ms, fast_ms > 0.0 ? reference_ms / fast_ms : 0.0);
     return submitted_triangles == (size_t)frames * 2 ? 0 : 1;
 }
