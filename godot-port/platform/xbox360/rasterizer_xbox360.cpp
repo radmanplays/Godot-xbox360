@@ -5700,7 +5700,7 @@ void RasterizerXbox360::initialize() {
     texture_ready = true;
     /* Optional acceleration subset: failed shader or resource initialization
      * leaves the existing CPU renderer and presenter usable. */
-    gpu_opt_in = GLOBAL_DEF("rendering/xbox360/experimental_xenos_gpu", false);
+    gpu_opt_in = GLOBAL_DEF("rendering/xbox360/experimental_xenos_gpu", true);
     if (!gpu_backend.initialize(width, height)) {
         xsdk_log_write("godot: Xenos scene backend unavailable; retaining software renderer");
     }
