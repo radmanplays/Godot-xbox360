@@ -420,6 +420,16 @@ class XenosBackendTests(unittest.TestCase):
         ):
             self.assertIn(token, plan)
 
+    def test_fallback_keeps_background_colour_and_clears_empty_frames(self):
+        source = (Path(__file__).resolve().parent.parent /
+                  "godot-port/platform/xbox360/rasterizer_xbox360.cpp").read_text(encoding="utf-8")
+        self.assertIn("deferred_background_color = packed;", source)
+        flush = source.split("bool RasterizerSceneXbox360::flush_deferred() {")[1]
+        self.assertLess(flush.index("= deferred_background_color;"), flush.index("draw_triangle"))
+        blit = source.split("void RasterizerXbox360::blit_render_target_to_screen(")[1]
+        self.assertLess(blit.index("apply_deferred_cpu_clear();"),
+                        blit.index("render_target_update_texture"))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -645,6 +645,9 @@ class RasterizerSceneXbox360 : public RasterizerSceneDummy {
     };
     LocalVector<DeferredTriangle> deferred_triangles;
     Xbox360Software3D deferred_renderer;
+    /* ENV_BG_COLOR fill, held back with the triangles drawn over it. */
+    uint32_t *deferred_background_pixels = 0;
+    uint32_t deferred_background_color = 0;
 
     struct TransparentTriangle {
         Xbox360Software3DVertex vertices[3];
@@ -758,7 +761,10 @@ public:
     }
     void clear_depth();
     void set_gpu_backend(Xbox360XenosGpuBackend *p_backend) { gpu_backend = p_backend; }
-    void discard_deferred() { deferred_triangles.clear(); }
+    void discard_deferred() {
+        deferred_triangles.clear();
+        deferred_background_pixels = 0;
+    }
     bool flush_deferred();
     void set_transparent_target(bool p_transparent) {
         transparent_target = p_transparent;

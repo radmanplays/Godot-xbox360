@@ -5059,7 +5059,15 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
 }
 
 bool RasterizerSceneXbox360::flush_deferred() {
-    if (deferred_triangles.empty()) return false;
+    const bool background = deferred_background_pixels != 0;
+    if (background) {
+        /* Only a full-screen frame is deferred, at the current scene size. */
+        const size_t count = (size_t)width * (size_t)height;
+        for (size_t i = 0; i < count; ++i)
+            deferred_background_pixels[i] = deferred_background_color;
+        deferred_background_pixels = 0;
+    }
+    if (deferred_triangles.empty()) return background;
     for (uint32_t i = 0; i < deferred_triangles.size(); ++i) {
         const DeferredTriangle &triangle = deferred_triangles[i];
         deferred_renderer.draw_triangle(triangle.vertices[0], triangle.vertices[1],
@@ -5193,7 +5201,14 @@ void RasterizerSceneXbox360::render_scene(const Transform &p_cam_transform,
                     environment->background_color.b * environment->background_energy, 1.0f);
             const uint32_t packed = pack_color(bg);
             const size_t count = (size_t)width * (size_t)height;
-            for (size_t i = 0; i < count; ++i) pixels[i] = packed;
+            if (gpu_backend && gpu_backend->will_present() && !renderer.multisampling()) {
+                /* Filling now would be wasted, and a later fallback's delayed
+                 * clear would paint over it. */
+                deferred_background_pixels = pixels;
+                deferred_background_color = packed;
+            } else {
+                for (size_t i = 0; i < count; ++i) pixels[i] = packed;
+            }
         }
     }
 
@@ -6234,6 +6249,8 @@ void RasterizerXbox360::blit_render_target_to_screen(RID p_render_target,
     }
     if (!gpu_opt_in || p_render_target != gpu_screen_target ||
             p_screen_rect != Rect2(0, 0, width, height)) gpu_backend.reject_screen_blit();
+    /* A frame with no scene never rejects, so the delayed clear is still due. */
+    if (p_render_target == gpu_screen_target) apply_deferred_cpu_clear();
     (void)p_screen;
     if (!framebuffer || width == 0 || height == 0) return;
     RasterizerStorageXbox360::RenderTargetData *target =
