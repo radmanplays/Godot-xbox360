@@ -6392,12 +6392,30 @@ void RasterizerXbox360::present_frame() {
     const NTSTATUS status = xsdk_present_begin(&address, PRESENT_TIMEOUT_MS);
     if (!NT_SUCCESS(status)) {
         xsdk_log_write("godot: xsdk_present_begin failed: 0x%08X", (unsigned)status);
+        /* No presentation buffer was acquired, so the GPU cannot consume this
+         * frame. Reconstruct the CPU image now instead of carrying staged
+         * geometry/clear state into the next frame. */
+        apply_deferred_cpu_clear();
+        (void)scene_xbox360.flush_deferred();
+        if (gpu_screen_blit_deferred) {
+            RasterizerStorageXbox360::RenderTargetData *target =
+                    storage_xbox360.render_target_get_data(gpu_screen_target);
+            if (target && target->pixels && target->width == (int)width &&
+                    target->height == (int)height) {
+                storage_xbox360.render_target_update_texture(gpu_screen_target);
+                memcpy(framebuffer, target->pixels,
+                        (size_t)width * (size_t)height * sizeof(uint32_t));
+            }
+            gpu_screen_blit_deferred = false;
+        }
         return;
     }
     const double begin_wait_ms = xbox360_monotonic_ms() - call_start_ms;
     if (gpu_backend.present(address)) {
-        /* The frame was resolved to the real presentation buffer. CPU copies
-         * from the fallback-only surfaces are no longer needed. */
+        /* The frame was resolved to the real presentation buffer. Retire the
+         * CPU replay copy: a later fallback must never replay a GPU-presented
+         * frame. */
+        scene_xbox360.discard_deferred();
         deferred_cpu_clear_pending = false;
         deferred_cpu_clear_pixels = 0;
         deferred_cpu_clear_depth = 0;
