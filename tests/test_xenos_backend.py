@@ -119,7 +119,8 @@ class XenosBackendTests(unittest.TestCase):
         self.assertIn("XBOX360_XENOS_COMMAND_OPAQUE_TRIANGLES", plan)
         self.assertIn("frame_plan.can_append(3)", source)
         self.assertIn("frame_plan.can_submit(GPU_BACKGROUND_VERTICES)", source)
-        self.assertIn("frame_plan.reject(XBOX360_XENOS_REJECT_SUBMISSION_FAILURE)", source)
+        self.assertIn("XBOX360_XENOS_REJECT_SUBMISSION_FAILURE", plan)
+        self.assertIn("frame_fences[frame_slot].begin(submitted_fence)", source)
         self.assertIn("frame_plan.record_canvas_item()", source)
         self.assertIn("void Xbox360XenosGpuBackend::reject_canvas_item()", source)
         for reason in ("CANVAS_ITEM", "SCREEN_BLIT", "NESTED_VIEWPORT", "TRANSPARENT_DRAW"):
