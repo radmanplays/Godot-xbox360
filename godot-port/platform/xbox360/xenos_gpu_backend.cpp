@@ -371,9 +371,13 @@ void Xbox360XenosGpuBackend::finalize() {
         Xbox360XenosFenceGuard &slot_fence = frame_fences[i];
         if (!slot_fence.is_pending()) continue;
         const uint32_t fence = slot_fence.fence();
-        const NTSTATUS status = xsdk_gpu_fence_done(fence) ? STATUS_SUCCESS :
-                xsdk_gpu_wait(fence, GPU_FRAME_WAIT_MS * 5u);
-        if (NT_SUCCESS(status)) {
+        bool drained = xsdk_gpu_fence_done(fence);
+        NTSTATUS status = 0;
+        if (!drained) {
+            status = xsdk_gpu_wait(fence, GPU_FRAME_WAIT_MS * 5u);
+            drained = NT_SUCCESS(status);
+        }
+        if (drained) {
             slot_fence.complete();
         } else {
             xsdk_log_write("godot xenos: final frame slot %u drain failed: 0x%08X; leaving allocations for device close",
