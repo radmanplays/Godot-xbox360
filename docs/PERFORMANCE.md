@@ -176,8 +176,11 @@ The software scene renderer now avoids reading normal and tangent arrays for
 materials explicitly marked unshaded. It also avoids inverse-transpose normal
 transforms, skinning normal/tangent transforms and determinant calculations
 unless the surface actually needs lit or normal-mapped attributes. Position,
-colour, UV, blend-shape and required skinning work remain intact. The lit and
-normal-mapped material path keeps its existing inputs and calculations.
+colour, UV, blend-shape and required skinning work remain intact. A normal map
+assigned to an unshaded material is inactive under Godot's material semantics,
+so it no longer forces an otherwise eligible Xenos frame to fall back. The
+lit and active normal-mapped material path keeps its existing inputs and
+calculations.
 
 The Basic3D hardware performance scene uses unshaded opaque materials and no
 directional light. This intentionally removes lighting as a CPU variable from
