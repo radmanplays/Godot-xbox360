@@ -4741,12 +4741,19 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
                                 pending.vertices[1] = screen[1];
                                 pending.vertices[2] = screen[2];
                                 pending.perspective_correct = perspective_correct;
-                                if (deferred_triangles.empty()) deferred_renderer = renderer;
+                                if (deferred_triangles.empty()) {
+                                    deferred_renderer = renderer;
+                                    if (cpu_depth_clear_pending) deferred_renderer.clear_depth();
+                                }
                                 deferred_triangles.push_back(pending);
                                 deferred = true;
                             }
                         }
                         if (!deferred) {
+                            if (cpu_depth_clear_pending) {
+                                renderer.clear_depth();
+                                cpu_depth_clear_pending = false;
+                            }
                             renderer.draw_triangle(screen[0], screen[1], screen[2], perspective_correct,
                                     texture_pixels, texture_width, texture_height,
                                     texture_repeat, texture_filter, texture_mirrored_repeat,
@@ -4869,7 +4876,12 @@ void RasterizerSceneXbox360::render_scene(const Transform &p_cam_transform,
     /* Reseed the sample planes from the base surfaces: an earlier clear or a
      * 2D overlay may have changed them since the last resolve. */
     renderer.sync_samples();
-    renderer.clear_depth();
+    /* A fully eligible Xenos frame does not consume the CPU depth buffer.
+     * Defer its clear; if the frame later falls back, clear the reference
+     * renderer before its first CPU draw (and clear the deferred copy too). */
+    bool cpu_depth_clear_pending = gpu_backend && gpu_backend->will_present() &&
+            !renderer.multisampling();
+    if (!cpu_depth_clear_pending) renderer.clear_depth();
     ++cache_frame;
     transparent_triangles.clear();
     Color ambient(0.22f, 0.22f, 0.22f, 1.0f);
@@ -5108,6 +5120,10 @@ void RasterizerSceneXbox360::render_scene(const Transform &p_cam_transform,
         if (!transparent_order_exact && !transparent_order_conflict_logged) {
             transparent_order_conflict_logged = true;
             print_verbose("Xbox 360: transparent triangles form a depth cycle; draw order is approximate");
+        }
+        if (cpu_depth_clear_pending) {
+            renderer.clear_depth();
+            cpu_depth_clear_pending = false;
         }
         for (int order_index = 0; order_index < transparent_count; ++order_index) {
             const int triangle_index = transparent_order[order_index];
