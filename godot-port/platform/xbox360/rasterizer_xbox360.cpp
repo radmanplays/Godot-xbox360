@@ -1333,6 +1333,7 @@ struct Xbox360ClipVertex {
     Vector3 view_position;
     Color color;
     Vector2 uv;
+    int source_vertex;
 };
 
 static Color xbox360_lerp_color(const Color &a, const Color &b, float t) {
@@ -1362,6 +1363,8 @@ static int xbox360_clip_depth_plane(const Xbox360ClipVertex *input, int input_co
                 output[output_count].view_position = a.view_position + (b.view_position - a.view_position) * t;
                 output[output_count].color = xbox360_lerp_color(a.color, b.color, t);
                 output[output_count].uv = a.uv + (b.uv - a.uv) * t;
+                output[output_count].source_vertex = -1;
+                output[output_count].source_vertex = -1;
                 ++output_count;
             }
         } else if (!inside_a && inside_b) {
@@ -4551,11 +4554,16 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
          * repeated matrix multiplies and every light evaluation per index.
          * Cache the results lazily once per used vertex for this surface. */
         Vector<Vector3> cached_view_positions;
+        Vector<Vector3> cached_projected_positions;
         Vector<Color> cached_lit_colors;
         Vector<Color> cached_local_colors;
         Vector<Vector2> cached_local_uvs;
         Vector<uint8_t> vertex_ready;
         cached_view_positions.resize(vertex_count);
+        const bool cache_projected_vertices = indices.size() > 0 ||
+                primitive == VS::PRIMITIVE_TRIANGLE_STRIP ||
+                primitive == VS::PRIMITIVE_TRIANGLE_FAN;
+        if (cache_projected_vertices) cached_projected_positions.resize(vertex_count);
         cached_local_colors.resize(vertex_count);
         cached_local_uvs.resize(vertex_count);
         vertex_ready.resize(vertex_count);
@@ -4654,6 +4662,8 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
             }
             const Vector3 view_position = model_view.xform(local_position);
             cached_view_positions.write[vertex] = view_position;
+            if (cache_projected_vertices)
+                cached_projected_positions.write[vertex] = projection.xform(view_position);
             if (has_normals && !material_unshaded) {
                 const Color base_color = surface_albedo * local_color;
                 Vector3 transformed_normal = normal_basis.xform(local_normal).normalized();
@@ -4742,9 +4752,9 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
 
             Xbox360ClipVertex clip_a[8];
             Xbox360ClipVertex clip_b[8];
-            clip_a[0].view_position = view_a; clip_a[0].color = c0;
-            clip_a[1].view_position = view_b; clip_a[1].color = c1;
-            clip_a[2].view_position = view_c; clip_a[2].color = c2;
+            clip_a[0].view_position = view_a; clip_a[0].color = c0; clip_a[0].source_vertex = ia;
+            clip_a[1].view_position = view_b; clip_a[1].color = c1; clip_a[1].source_vertex = ib;
+            clip_a[2].view_position = view_c; clip_a[2].color = c2; clip_a[2].source_vertex = ic;
             clip_a[0].uv = has_uvs ? cached_local_uvs[ia] : Vector2();
             clip_a[1].uv = has_uvs ? cached_local_uvs[ib] : Vector2();
             clip_a[2].uv = has_uvs ? cached_local_uvs[ic] : Vector2();
@@ -4787,7 +4797,11 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
                 Xbox360Software3DVertex screen[3];
                 bool valid = true;
                 for (int v = 0; v < 3; ++v) {
-                    const Vector3 ndc = projection.xform(cv[v]->view_position);
+                    const int source_vertex = cv[v]->source_vertex;
+                    const Vector3 ndc = cache_projected_vertices && source_vertex >= 0 &&
+                            source_vertex < vertex_count ?
+                            cached_projected_positions[source_vertex] :
+                            projection.xform(cv[v]->view_position);
                     if (!(ndc.x == ndc.x) || !(ndc.y == ndc.y) || !(ndc.z == ndc.z)) {
                         valid = false;
                         break;
