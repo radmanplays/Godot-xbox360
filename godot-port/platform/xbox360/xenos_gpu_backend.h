@@ -31,7 +31,7 @@ public:
 private:
     struct GpuVertex {
         float position[4];
-        float color[4];
+        uint32_t color_rgba;
     };
 
     XsdkShader vertex_shader;
