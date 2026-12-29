@@ -297,6 +297,11 @@ class XenosBackendTests(unittest.TestCase):
         self.assertIn("++stats_frames >= 300u", source)
         self.assertIn("xsdk_gpu_stats(&current_stats);", source)
         self.assertIn("XENOS PERF: frames=300", source)
+        self.assertIn("bg_drawn=%u bg_reused=%u", source)
+        self.assertIn("background_quads_drawn", header)
+        self.assertIn("background_quads_reused", header)
+        self.assertIn("previous_background_quads_drawn", header)
+        self.assertIn("previous_background_quads_reused", header)
         self.assertIn("current_stats.waited_us - previous_stats.waited_us", source)
         self.assertIn("current_stats.system_draws - previous_stats.system_draws", source)
         self.assertIn("previous_stats = current_stats;", source)
@@ -341,6 +346,8 @@ class XenosBackendTests(unittest.TestCase):
         self.assertIn("frame_background_vertices * XENOS_VERTEX_STRIDE", present)
         self.assertIn("last_resolve_clear_color = clear_color;", present)
         self.assertIn("previous_frame_resolved = true;", present)
+        self.assertIn("++background_quads_reused;", present)
+        self.assertIn("++background_quads_drawn;", present)
 
     def test_renderer_records_viewport_blit_canvas_and_transparency_rejections(self):
         source = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
