@@ -40,6 +40,7 @@ HOST_SOURCE_PATHS = [
     Path("thirdparty/libpng/pngpriv.h"),
     Path("thirdparty/zlib/zutil.h"),
     Path("thirdparty/miniupnpc/src/connecthostport.c"),
+    Path("drivers/wasapi/audio_driver_wasapi.cpp"),
 ]
 
 def patch_host_compilers(root):
@@ -56,6 +57,11 @@ def patch_host_compilers(root):
          "SO_RCVTIMEO, &timeout", "SO_RCVTIMEO, (const char *)&timeout"),
         ("thirdparty/miniupnpc/src/connecthostport.c",
          "SO_SNDTIMEO, &timeout", "SO_SNDTIMEO, (const char *)&timeout"),
+        # Newer MinGW libuuid also defines this key: rename Godot's own copy.
+        ("drivers/wasapi/audio_driver_wasapi.cpp",
+         "DEFINE_PROPERTYKEY(PKEY_Device_FriendlyName,", "DEFINE_PROPERTYKEY(PKEY_Godot_FriendlyName,"),
+        ("drivers/wasapi/audio_driver_wasapi.cpp",
+         "GetValue(PKEY_Device_FriendlyName,", "GetValue(PKEY_Godot_FriendlyName,"),
     ]
     for relative_path, old, new in fixes:
         path = root / relative_path
