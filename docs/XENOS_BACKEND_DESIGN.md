@@ -7,21 +7,22 @@ The separate xsdk-only bootstrap contains a minimal Xenos triangle draw. The God
 runtime now also has an experimental in-engine path in `xenos_gpu_backend.cpp`:
 it loads the same pinned vertex/pixel shader containers, patches the vertex layout,
 submits CPU-prepared float4 position/colour vertices, draws an opaque triangle list
-with depth testing, resolves the eDRAM target to the present buffer and waits on a
-fence. The Godot path currently accepts only opaque, untextured 3D triangles with a
-simple clear/colour background and no unsupported environment effects. It does not
-replace the software renderer; CPU transforms, clipping, vertex lighting and the
-reference raster draw still run. Textures, alpha, custom shaders, non-mesh instances,
-CanvasItems, post-processing, render targets and advanced environment features use
-the software presenter. This is a real hardware command path in source, not a full
-Godot renderer replacement.
+with depth testing, and resolves the eDRAM target into a presentation buffer. Three
+presentation buffers and three matching vertex buffers allow queued frames; each
+vertex-buffer fence is waited only when its slot is selected for reuse. The Godot
+path currently accepts only opaque, untextured 3D triangles with a simple
+clear/colour background and no unsupported environment effects. It does not replace
+the software renderer: CPU transforms, clipping and vertex lighting still run.
+Textures, alpha, custom shaders, non-mesh instances, CanvasItems, post-processing,
+render targets and advanced environment features use the software presenter. This
+is a real hardware command path in source, not a full Godot renderer replacement.
 
-The CPU software renderer stays as the reference and fallback path, and currently
-still rasterizes eligible scene geometry. No GPU performance advantage has been
-established on physical hardware; the in-engine path is an integration milestone,
-not a speedup claim. A whole-frame preflight/command-list design is required before
-CPU rasterization can be skipped safely, followed by target benchmarks that include
-vertex/texture uploads, synchronization, tiling and resolve costs.
+The CPU software renderer stays as the reference and fallback path. PR #32 defers
+CPU rasterization for eligible opaque triangles and replays those triangles if a
+later operation rejects the GPU frame. This is not yet a complete frame command
+capture/replay implementation. No GPU performance advantage has been established
+on physical hardware; target benchmarks must include CPU preparation, vertex/texture
+uploads, queued GPU work, fence waits, display queueing, tiling and resolve costs.
 
 ## Goals and non-goals
 
@@ -70,7 +71,7 @@ The itemized implementation plan, dependency order and acceptance criteria now l
 [\`XENOS_GPU_RENDERER_ROADMAP.md\`](XENOS_GPU_RENDERER_ROADMAP.md). In summary:
 
 1. Harden the bounded frame-recording contract and verify GPU/CPU fallback decisions.
-2. Complete whole-frame preflight and deferred CPU fallback before skipping CPU raster work.
+2. Complete whole-frame preflight and replayable CPU fallback for every present-affecting operation before broadening CPU-raster skips.
 3. Move large or reused mesh geometry into revisioned GPU vertex/index resources; leave small, frequently changing meshes on CPU unless uploads amortize.
 4. Add resident GPU textures and samplers only for large/stable textures with enough sampled pixels to repay upload and cache costs.
 5. Add ordered CanvasItem batches only for high-volume compatible 2D workloads; keep small UI and low draw counts on CPU. Add GPU Viewport/eDRAM composition only when no CPU readback is needed.
