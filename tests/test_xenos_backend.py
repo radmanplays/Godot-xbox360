@@ -110,6 +110,13 @@ class XenosBackendTests(unittest.TestCase):
         self.assertNotIn("cached_view_normals", source)
         self.assertIn("normal_map_attributes_valid && !material_unshaded", source)
 
+    def test_gpu_eligible_frames_defer_unused_cpu_depth_clear(self):
+        source = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
+        self.assertIn("bool cpu_depth_clear_pending = gpu_backend && gpu_backend->will_present()", source)
+        self.assertIn("if (!cpu_depth_clear_pending) renderer.clear_depth();", source)
+        self.assertIn("if (cpu_depth_clear_pending) deferred_renderer.clear_depth();", source)
+        self.assertIn("cpu_depth_clear_pending = false;", source)
+
     def test_renderer_records_viewport_blit_canvas_and_transparency_rejections(self):
         source = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
         self.assertIn("gpu_backend.reject_nested_viewport()", source)
