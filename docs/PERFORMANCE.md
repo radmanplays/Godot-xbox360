@@ -1,8 +1,10 @@
 # Performance and memory baseline
 
-All numbers on this page come from the host CPU build. They are not console
-numbers. No console measurement exists yet; the FPS counter in the demo scenes
-supplies it on the next hardware run.
+Host benchmark numbers on this page come from the CPU build; they are not console
+numbers. The latest XEX result reported by the user was about 2 FPS (130–150 ms
+per frame). That report has not been independently instrumented or reproduced.
+The updated Basic3D hardware scene prints average and worst frame time once per
+second; a physical-console run is still required to establish its result.
 
 ## Host frame cost
 
@@ -34,24 +36,32 @@ texture cache keeps an RGBA8 copy plus a full mip chain for each texture.
 
 ## Known costs that are not measured yet
 
-- The CPU rasterizer shades every visible pixel. The 3D scene and the 2D canvas
-  both write 32-bit pixels, then `present_frame` converts and uploads the whole
-  frame.
-- The project setting `rendering/xbox360/experimental_xenos_gpu` (on by default)
-  lets the Xenos path present full-screen opaque, untextured 3D frames. It has
-  never been checked on a console; turn it off if 3D looks wrong. On those frames the CPU triangle draw
-  is skipped, and done late if the frame falls back. Next: measure
-  `Basic3D.tscn` on hardware.
-- Any visible CanvasItem, including the FPS label, rejects the Xenos fast path
-  for the frame. The CPU then draws the whole frame.
-- Glow and tone mapping are full-screen CPU passes. The showcase scene keeps
-  them off for this reason.
+- The CPU fallback shades visible pixels into the 1280x720 framebuffer, converts
+  the complete image and uploads it to the display. This remains the path for
+  unsupported scenes and operations.
+- The project setting `rendering/xbox360/experimental_xenos_gpu` is on by default.
+  The hardware `Basic3D.tscn` scene now contains only opaque, untextured 3D meshes,
+  a supported clear/background and a non-rendering controller node. Its ambient
+  sky contribution is explicitly zero. This removes the visible CanvasItems that
+  previously rejected the entire frame. The GPU path defers CPU triangle raster
+  work and resolves directly to the presentation buffer when the complete frame
+  remains eligible.
+- Three presentation buffers and three matching vertex buffers permit up to two
+  queued frames. Resolve fences are waited only when a vertex-buffer slot is
+  reused; `xsdk_present_end` owns the display-queue fence. This reduces forced
+  synchronization but has not been measured on console hardware.
+- Any visible CanvasItem, transparent draw, nested viewport, screen blit or
+  unsupported environment/material feature still rejects the GPU frame and
+  triggers the CPU fallback. The full `Showcase.tscn` intentionally exercises
+  CanvasItems and CPU particles, so it is not the 30-FPS hardware benchmark.
+- Glow and tone mapping remain full-screen CPU passes.
 
 ## Next steps, in order
 
-1. Read the FPS counter on a console for `Basic3D.tscn`.
-2. If the frame cost is above 33 ms, render the 3D scene at half resolution and
-   scale it up in `present_frame`. That removes three of every four shaded
-   pixels and one 0.9 MiB buffer, at the cost of soft edges.
-3. Only then tune the triangle inner loop, because the exact-image tests guard
-   its output.
+1. Export the updated XEX/PCK and run `Basic3D.tscn` on a physical Xbox 360.
+   Record average/worst frame time and confirm Y switches to `Showcase.tscn`.
+2. The target is at least 30 FPS (33.3 ms average or better) over a sustained
+   run. If it misses, profile CPU scene preparation, GPU submission, resolve and
+   present-queue waits separately before changing resolution or quality.
+3. Keep the full Showcase CPU fallback as a separate compatibility workload;
+   do not infer its performance from the GPU-eligible Basic3D scene.
