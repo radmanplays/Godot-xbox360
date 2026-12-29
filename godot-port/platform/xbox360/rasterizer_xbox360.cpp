@@ -5793,11 +5793,22 @@ void RasterizerXbox360::apply_deferred_cpu_clear() {
 void RasterizerXbox360::on_gpu_frame_rejected(void *p_self) {
     RasterizerXbox360 *self = static_cast<RasterizerXbox360 *>(p_self);
     const bool clear_was_deferred = self->deferred_cpu_clear_pending;
+    const bool blit_was_deferred = self->gpu_screen_blit_deferred;
     self->apply_deferred_cpu_clear();
     const bool replayed = self->scene_xbox360.flush_deferred();
-    self->gpu_screen_blit_deferred = false;
-    if ((replayed || clear_was_deferred) && self->gpu_screen_target.is_valid()) {
+    if ((replayed || clear_was_deferred || blit_was_deferred) &&
+            self->gpu_screen_target.is_valid()) {
         self->storage_xbox360.render_target_update_texture(self->gpu_screen_target);
+    }
+    if (blit_was_deferred) {
+        RasterizerStorageXbox360::RenderTargetData *target =
+                self->storage_xbox360.render_target_get_data(self->gpu_screen_target);
+        if (target && target->pixels && target->width == (int)self->width &&
+                target->height == (int)self->height) {
+            memcpy(self->framebuffer, target->pixels,
+                    (size_t)self->width * (size_t)self->height * sizeof(uint32_t));
+        }
+        self->gpu_screen_blit_deferred = false;
     }
 }
 
