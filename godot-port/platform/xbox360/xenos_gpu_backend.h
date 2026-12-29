@@ -22,7 +22,8 @@ public:
     enum {
         GPU_VERTEX_CAPACITY = 32768,
         GPU_BACKGROUND_VERTICES = 6,
-        GPU_FRAME_WAIT_MS = 1000
+        GPU_FRAME_WAIT_MS = 1000,
+        GPU_FRAME_SLOTS = XBOX360_XENOS_FRAME_SLOT_COUNT
     };
 
 private:
@@ -33,7 +34,10 @@ private:
 
     XsdkShader vertex_shader;
     XsdkShader pixel_shader;
-    volatile uint32_t *vertex_buffer;
+    volatile uint32_t *vertex_buffers[GPU_FRAME_SLOTS];
+    Xbox360XenosFenceGuard frame_fences[GPU_FRAME_SLOTS];
+    uint32_t frame_slot;
+    bool frame_slot_ready;
     uint32_t width;
     uint32_t height;
     uint32_t clear_color;
@@ -41,7 +45,6 @@ private:
     bool vertex_shader_loaded;
     bool pixel_shader_loaded;
     Xbox360XenosFramePlan frame_plan;
-    Xbox360XenosFenceGuard fence_guard;
 
     XsdkDepthStencilState background_depth_state;
     XsdkDepthStencilState scene_depth_state;
@@ -80,7 +83,8 @@ public:
     bool is_initialized() const { return initialized; }
     /* True while the CPU picture of this frame would be overwritten. */
     bool will_present() const {
-        return initialized && frame_plan.is_supported() && frame_plan.scene_started();
+        return initialized && frame_slot_ready &&
+                frame_plan.is_supported() && frame_plan.scene_started();
     }
     void set_reject_listener(void (*p_listener)(void *), void *p_data) {
         frame_plan.set_reject_listener(p_listener, p_data);
