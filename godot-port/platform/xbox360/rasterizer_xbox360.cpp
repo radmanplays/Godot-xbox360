@@ -96,6 +96,14 @@ static void xbox360_log_present_sample(double call_ms, double begin_wait_ms,
 
     XsdkPresentStats stats = {};
     xsdk_present_stats(&stats);
+    const uint32_t missed_delta = stats.missed >= previous_stats.missed ?
+            stats.missed - previous_stats.missed : stats.missed;
+    const uint32_t late_delta = stats.late >= previous_stats.late ?
+            stats.late - previous_stats.late : stats.late;
+    const uint32_t flip_delta = stats.flips >= previous_stats.flips ?
+            stats.flips - previous_stats.flips : stats.flips;
+    const uint32_t system_delta = stats.system_frames >= previous_stats.system_frames ?
+            stats.system_frames - previous_stats.system_frames : stats.system_frames;
     xsdk_log_write("XBOX360 PRESENT: gpu=%u cpu=%u avg_call_ms=%.2f worst_call_ms=%.2f "
             "avg_begin_wait_ms=%.2f avg_convert_ms=%.2f avg_upload_ms=%.2f "
             "missed=%u late=%u flips=%u system_frames=%u longest_wait_us=%u",
@@ -103,11 +111,8 @@ static void xbox360_log_present_sample(double call_ms, double begin_wait_ms,
             total_call_ms / (double)frames, worst_call_ms,
             total_wait_ms / (double)frames,
             total_convert_ms / (double)frames, total_upload_ms / (double)frames,
-            (unsigned)(stats.missed - previous_stats.missed),
-            (unsigned)(stats.late - previous_stats.late),
-            (unsigned)(stats.flips - previous_stats.flips),
-            (unsigned)(stats.system_frames - previous_stats.system_frames),
-            (unsigned)stats.longest_wait_us);
+            (unsigned)missed_delta, (unsigned)late_delta, (unsigned)flip_delta,
+            (unsigned)system_delta, (unsigned)stats.longest_wait_us);
     previous_stats = stats;
     window_start_ms = now_ms;
     frames = gpu_frames = cpu_frames = 0;
