@@ -4638,7 +4638,8 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
         vertex_ready.resize(vertex_count);
         for (int vertex = 0; vertex < vertex_count; ++vertex) vertex_ready.write[vertex] = 0;
         if (has_normals && !material_unshaded) cached_lit_colors.resize(vertex_count);
-        const float model_view_handedness = model_view.basis.determinant() < 0.0f ? -1.0f : 1.0f;
+        const float model_view_handedness = need_tangent_attributes ?
+                (model_view.basis.determinant() < 0.0f ? -1.0f : 1.0f) : 1.0f;
         const auto prepare_vertex = [&](int vertex) {
             if (vertex_ready[vertex] & 1u) return;
             Vector3 local_position = vertex_read[vertex];
@@ -4722,15 +4723,17 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
                 }
                 if (used_weight > 1.0e-6f) {
                     local_position = skin_basis.xform(local_position) + skin_origin;
-                    const float determinant = skin_basis.determinant();
-                    if (need_normal_attributes) {
-                        const Basis skin_normal_basis = fabsf(determinant) > 1.0e-8f ?
-                                skin_basis.inverse().transposed() : skin_basis;
-                        local_normal = skin_normal_basis.xform(local_normal).normalized();
-                    }
-                    if (need_tangent_attributes) {
-                        local_tangent = skin_basis.xform(local_tangent);
-                        if (determinant < 0.0f) tangent_handedness = -tangent_handedness;
+                    if (need_normal_attributes || need_tangent_attributes) {
+                        const float determinant = skin_basis.determinant();
+                        if (need_normal_attributes) {
+                            const Basis skin_normal_basis = fabsf(determinant) > 1.0e-8f ?
+                                    skin_basis.inverse().transposed() : skin_basis;
+                            local_normal = skin_normal_basis.xform(local_normal).normalized();
+                        }
+                        if (need_tangent_attributes) {
+                            local_tangent = skin_basis.xform(local_tangent);
+                            if (determinant < 0.0f) tangent_handedness = -tangent_handedness;
+                        }
                     }
                 }
             }
