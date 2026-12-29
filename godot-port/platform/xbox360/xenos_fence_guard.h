@@ -3,10 +3,14 @@
 
 #include <stdint.h>
 
+/* Match the three front buffers opened by RasterizerXbox360. The presentation
+ * queue can hold two frames while the third buffer is being rendered. */
+enum { XBOX360_XENOS_FRAME_SLOT_COUNT = 3 };
+
 /*
- * Tracks the lifetime boundary for a single in-flight Xenos submission.
- * A timeout is not completion: callers must not overwrite the vertex buffer
- * or CPU-upload into the same present target while the fence is outstanding.
+ * Tracks the lifetime boundary for one Xenos submission. A timeout is not
+ * completion: callers must not overwrite a vertex buffer while its fence is
+ * outstanding. Each presentation slot owns one independent guard.
  */
 class Xbox360XenosFenceGuard {
     uint32_t fence_value;
