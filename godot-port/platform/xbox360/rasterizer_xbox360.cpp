@@ -4619,7 +4619,17 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
         const bool cache_projected_vertices = indices.size() > 0 ||
                 primitive == VS::PRIMITIVE_TRIANGLE_STRIP ||
                 primitive == VS::PRIMITIVE_TRIANGLE_FAN;
-        if (cache_projected_vertices) cached_projected_positions.resize(vertex_count);
+        /* Static indexed meshes can be culled before their vertex lighting.
+         * Skinning and blend-shape paths keep the established ordering. */
+        const bool pre_cull_static_vertices = cache_projected_vertices &&
+                !use_skinning && blend_shapes.size() == 0;
+        Vector<uint8_t> position_ready;
+        if (pre_cull_static_vertices) {
+            cached_projected_positions.resize(vertex_count);
+            position_ready.resize(vertex_count);
+            for (int vertex = 0; vertex < vertex_count; ++vertex)
+                position_ready.write[vertex] = 0;
+        }
         cached_local_colors.resize(vertex_count);
         cached_local_uvs.resize(vertex_count);
         vertex_ready.resize(vertex_count);
@@ -4627,7 +4637,7 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
         if (has_normals && !material_unshaded) cached_lit_colors.resize(vertex_count);
         const float model_view_handedness = model_view.basis.determinant() < 0.0f ? -1.0f : 1.0f;
         const auto prepare_vertex = [&](int vertex) {
-            if (vertex_ready[vertex]) return;
+            if (vertex_ready[vertex] & 1u) return;
             Vector3 local_position = vertex_read[vertex];
             Vector3 local_normal = has_normals ? normal_read[vertex] : Vector3();
             Vector3 local_tangent = has_tangents ?
@@ -4716,8 +4726,10 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
                     }
                 }
             }
-            const Vector3 view_position = model_view.xform(local_position);
+            const Vector3 view_position = pre_cull_static_vertices && position_ready[vertex] ?
+                    cached_view_positions[vertex] : model_view.xform(local_position);
             cached_view_positions.write[vertex] = view_position;
+            if (pre_cull_static_vertices) position_ready.write[vertex] = 1u;
             if (has_normals && !material_unshaded) {
                 const Color base_color = surface_albedo * local_color;
                 Vector3 transformed_normal = normal_basis.xform(local_normal).normalized();
@@ -4748,7 +4760,7 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
                         emission_enabled, emission, emission_energy, emission_operator,
                         material_specular, material_roughness, material_metallic, false);
             }
-            vertex_ready.write[vertex] = 1;
+            vertex_ready.write[vertex] |= 1u;
         };
 
         const int first_triangle = primitive == VS::PRIMITIVE_TRIANGLES ? 0 : 2;
@@ -4777,6 +4789,73 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
                 ia = i0; ib = i1; ic = i2;
             }
             if (ia < 0 || ib < 0 || ic < 0 || ia >= vertex_count || ib >= vertex_count || ic >= vertex_count) continue;
+
+            if (pre_cull_static_vertices) {
+                const auto get_static_view_position = [&](int vertex) -> Vector3 {
+                    if (!position_ready[vertex]) {
+                        cached_view_positions.write[vertex] =
+                                model_view.xform(vertex_read[vertex]);
+                        position_ready.write[vertex] = 1u;
+                    }
+                    return cached_view_positions[vertex];
+                };
+                const Vector3 pre_a = get_static_view_position(ia);
+                const Vector3 pre_b = get_static_view_position(ib);
+                const Vector3 pre_c = get_static_view_position(ic);
+                const float pre_depth_a = -pre_a.z;
+                const float pre_depth_b = -pre_b.z;
+                const float pre_depth_c = -pre_c.z;
+                const bool pre_depths_finite = pre_depth_a == pre_depth_a &&
+                        pre_depth_b == pre_depth_b && pre_depth_c == pre_depth_c &&
+                        fabsf(pre_depth_a) <= FLT_MAX && fabsf(pre_depth_b) <= FLT_MAX &&
+                        fabsf(pre_depth_c) <= FLT_MAX;
+                if (pre_depths_finite &&
+                        ((pre_depth_a < near_distance && pre_depth_b < near_distance &&
+                          pre_depth_c < near_distance) ||
+                         (pre_depth_a > far_distance && pre_depth_b > far_distance &&
+                          pre_depth_c > far_distance))) {
+                    continue;
+                }
+                /* Only cull before lighting if this triangle does not cross a
+                 * clip plane. Otherwise clipping may change the polygon fan and
+                 * the original screen-space cull remains authoritative. */
+                const bool pre_depths_inside = pre_depths_finite &&
+                        pre_depth_a >= near_distance && pre_depth_a <= far_distance &&
+                        pre_depth_b >= near_distance && pre_depth_b <= far_distance &&
+                        pre_depth_c >= near_distance && pre_depth_c <= far_distance;
+                if (pre_depths_inside) {
+                    const int source_vertices[3] = { ia, ib, ic };
+                    Vector3 projected[3];
+                    bool projection_valid = true;
+                    for (int vertex = 0; vertex < 3; ++vertex) {
+                        const int source_vertex = source_vertices[vertex];
+                        if ((vertex_ready[source_vertex] & 2u) == 0u) {
+                            cached_projected_positions.write[source_vertex] =
+                                    projection.xform(cached_view_positions[source_vertex]);
+                            vertex_ready.write[source_vertex] |= 2u;
+                        }
+                        projected[vertex] = cached_projected_positions[source_vertex];
+                        if (!(projected[vertex].x == projected[vertex].x) ||
+                                !(projected[vertex].y == projected[vertex].y) ||
+                                !(projected[vertex].z == projected[vertex].z)) {
+                            projection_valid = false;
+                            break;
+                        }
+                    }
+                    if (projection_valid) {
+                        const double x0 = (projected[0].x * 0.5 + 0.5) * (double)width;
+                        const double y0 = (0.5 - projected[0].y * 0.5) * (double)height;
+                        const double x1 = (projected[1].x * 0.5 + 0.5) * (double)width;
+                        const double y1 = (0.5 - projected[1].y * 0.5) * (double)height;
+                        const double x2 = (projected[2].x * 0.5 + 0.5) * (double)width;
+                        const double y2 = (0.5 - projected[2].y * 0.5) * (double)height;
+                        const double pre_screen_area = (x1 - x0) * (y2 - y0) -
+                                (y1 - y0) * (x2 - x0);
+                        if (xbox360_software_3d_should_cull(pre_screen_area, material_cull_mode))
+                            continue;
+                    }
+                }
+            }
 
             prepare_vertex(ia);
             prepare_vertex(ib);
@@ -4859,10 +4938,10 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
                          * prepared and projected; this avoids a second cache
                          * bitmap and keeps projection lazy until the triangle
                          * survives near/far clipping. */
-                        if (vertex_ready[source_vertex] != 2u) {
+                        if ((vertex_ready[source_vertex] & 2u) == 0u) {
                             cached_projected_positions.write[source_vertex] =
                                     projection.xform(cv[v]->view_position);
-                            vertex_ready.write[source_vertex] = 2u;
+                            vertex_ready.write[source_vertex] |= 2u;
                         }
                         ndc = cached_projected_positions[source_vertex];
                     } else {
