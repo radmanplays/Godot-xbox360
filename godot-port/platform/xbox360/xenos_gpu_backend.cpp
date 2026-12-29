@@ -388,7 +388,7 @@ void Xbox360XenosGpuBackend::finalize() {
 
     if (can_release_resources) {
         for (uint32_t i = 0; i < GPU_FRAME_SLOTS; ++i) {
-            if (vertex_buffers[i]) xsdk_gpu_free((void *)vertex_buffers[i]);
+            if (vertex_buffers[i]) xsdk_gpu_free(vertex_buffers[i]);
         }
         if (pixel_shader_loaded) xsdk_shader_free(&pixel_shader);
         if (vertex_shader_loaded) xsdk_shader_free(&vertex_shader);
