@@ -491,9 +491,10 @@ bool Xbox360XenosGpuBackend::present(uint32_t p_front_buffer_address) {
     previous_frame_resolved = true;
     const uint32_t submitted_fence = xsdk_gpu_fence();
     if (!frame_fences[frame_slot].begin(submitted_fence)) {
-        /* begin_frame() proves the selected slot is idle; keep the submitted
-         * frame on the GPU path if this invariant is ever violated. */
-        xsdk_log_write("godot xenos: frame slot %u already owns a fence; disabling GPU draws",
+        /* The frame has already been resolved. Without a usable fence,
+         * no later wait can prove that its buffers are no longer in use. */
+        resource_lifetime_guard.mark_untracked_submission();
+        xsdk_log_write("godot xenos: frame slot %u has no usable fence; retaining GPU allocations until device close",
                 (unsigned)frame_slot);
         initialized = false;
         return true;
@@ -525,6 +526,7 @@ void Xbox360XenosGpuBackend::finalize() {
         }
     }
 
+    can_release_resources = resource_lifetime_guard.can_release_resources(can_release_resources);
     if (can_release_resources) {
         for (uint32_t i = 0; i < GPU_FRAME_SLOTS; ++i) {
             if (vertex_buffers[i]) xsdk_gpu_free(vertex_buffers[i]);
@@ -532,8 +534,10 @@ void Xbox360XenosGpuBackend::finalize() {
         }
         if (pixel_shader_loaded) xsdk_shader_free(&pixel_shader);
         if (vertex_shader_loaded) xsdk_shader_free(&vertex_shader);
+    } else if (resource_lifetime_guard.has_untracked_submission()) {
+        xsdk_log_write("godot xenos: retaining GPU allocations after an untracked submission until device close");
     }
-    /* If any drain failed, xsdk_gpu_close() owns final device teardown. Clear
+    /* If any drain failed or a submission had no usable fence, xsdk_gpu_close()
      * local handles so a repeated finalize cannot free them after close. CPU
      * indexer storage is independent of queued GPU reads and can always go. */
     for (uint32_t i = 0; i < GPU_FRAME_SLOTS; ++i) {
@@ -564,4 +568,5 @@ void Xbox360XenosGpuBackend::finalize() {
 void Xbox360XenosGpuBackend::device_closed() {
     for (uint32_t i = 0; i < GPU_FRAME_SLOTS; ++i)
         frame_fences[i].reset_after_device_close();
+    resource_lifetime_guard.reset_after_device_close();
 }
