@@ -87,8 +87,13 @@ static void check_opaque_and_rectangle_fast_paths() {
     canvas.configure(pixel, 1, 1);
     canvas.set_blend_mode(XBOX360_CANVAS_BLEND_MIX);
     canvas.set_transparent_target(false);
-    for (uint32_t source_alpha = 0; source_alpha <= 255u; source_alpha += 7u) {
-        for (uint32_t destination_alpha = 0; destination_alpha <= 255u; destination_alpha += 11u) {
+    const uint32_t alpha_values[] = { 0u, 1u, 7u, 64u, 127u, 128u, 200u, 254u, 255u };
+    for (size_t source_index = 0;
+            source_index < sizeof(alpha_values) / sizeof(alpha_values[0]); ++source_index) {
+        for (size_t destination_index = 0;
+                destination_index < sizeof(alpha_values) / sizeof(alpha_values[0]); ++destination_index) {
+            const uint32_t source_alpha = alpha_values[source_index];
+            const uint32_t destination_alpha = alpha_values[destination_index];
             const uint32_t source = (source_alpha << 24) | 0x00D36A29u;
             const uint32_t destination = (destination_alpha << 24) | 0x003957C1u;
             pixel[0] = destination;
