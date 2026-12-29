@@ -3687,6 +3687,7 @@ RasterizerSceneXbox360::RasterizerSceneXbox360(RasterizerStorageXbox360 *p_stora
     width = 0;
     height = 0;
     cache_frame = 0;
+    cpu_depth_clear_pending = false;
     deferred_depth_clear_pending = false;
     unsupported_material_shader_logged = false;
     unsupported_material_chain_logged = false;
@@ -4882,7 +4883,7 @@ void RasterizerSceneXbox360::render_scene(const Transform &p_cam_transform,
     /* A fully eligible Xenos frame does not consume the CPU depth buffer.
      * Defer its clear; if the frame later falls back, clear the reference
      * renderer before its first CPU draw (and clear the deferred copy too). */
-    bool cpu_depth_clear_pending = gpu_backend && gpu_backend->will_present() &&
+    cpu_depth_clear_pending = gpu_backend && gpu_backend->will_present() &&
             !renderer.multisampling();
     deferred_depth_clear_pending = cpu_depth_clear_pending;
     if (!cpu_depth_clear_pending) renderer.clear_depth();
