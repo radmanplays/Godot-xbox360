@@ -35,10 +35,8 @@ func _input(event: InputEvent) -> void:
             _switch_scene()
 
 func _switch_scene() -> void:
-    var next_index := (index + 1) % SCENES.size()
-    var next_scene: String = SCENES[next_index]
-    var error := get_tree().change_scene(next_scene)
-    if error == OK:
-        index = next_index
-    else:
-        push_error("Could not switch to scene: " + next_scene)
+    index = (index + 1) % SCENES.size()
+    var error := get_tree().change_scene(SCENES[index])
+    if error != OK:
+        index = (index + SCENES.size() - 1) % SCENES.size()
+        push_error("Could not switch to scene: " + SCENES[(index + 1) % SCENES.size()])
