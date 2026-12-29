@@ -170,6 +170,21 @@ console benefit has not yet been measured. The fail-closed fallback continues
 to restore the CPU clear and replay all saved triangles if a later operation
 rejects the GPU frame.
 
+## Unshaded mesh preparation
+
+The software scene renderer now avoids reading normal and tangent arrays for
+materials explicitly marked unshaded. It also avoids inverse-transpose normal
+transforms, skinning normal/tangent transforms and determinant calculations
+unless the surface actually needs lit or normal-mapped attributes. Position,
+colour, UV, blend-shape and required skinning work remain intact. The lit and
+normal-mapped material path keeps its existing inputs and calculations.
+
+The Basic3D hardware performance scene uses unshaded opaque materials and no
+directional light. This intentionally removes lighting as a CPU variable from
+the Xenos raster/presentation benchmark; it is not representative of Showcase
+or lit spatial materials. Showcase and all other lit materials retain the CPU
+lighting fallback until the GPU supports those features.
+
 ## Indexed-mesh and 2D scanline work
 
 For static indexed meshes, the early near/far culling pass and the later
