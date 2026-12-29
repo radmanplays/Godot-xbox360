@@ -237,6 +237,21 @@ class XenosBackendTests(unittest.TestCase):
         self.assertIn("instance->base_type != VS::INSTANCE_MULTIMESH", instance_gate)
         self.assertIn("render_mesh_instance(instance, mesh, instance->transform * local_transform", source)
 
+    def test_xenos_stats_are_sampled_infrequently_without_waiting(self):
+        header = (PORT / "xenos_gpu_backend.h").read_text(encoding="utf-8")
+        source = (PORT / "xenos_gpu_backend.cpp").read_text(encoding="utf-8")
+        self.assertIn("uint32_t stats_frames;", header)
+        self.assertIn("XsdkGpuStats previous_stats;", header)
+        self.assertIn("++stats_frames >= 300u", source)
+        self.assertIn("xsdk_gpu_stats(&current_stats);", source)
+        self.assertIn("XENOS PERF: frames=300", source)
+        self.assertIn("current_stats.waited_us - previous_stats.waited_us", source)
+        self.assertIn("current_stats.system_draws - previous_stats.system_draws", source)
+        self.assertIn("previous_stats = current_stats;", source)
+        begin = source[source.index("void Xbox360XenosGpuBackend::begin_frame()"):
+                       source.index("void Xbox360XenosGpuBackend::set_clear_color")]
+        self.assertNotIn("xsdk_gpu_wait", begin)
+
     def test_renderer_records_viewport_blit_canvas_and_transparency_rejections(self):
         source = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
         self.assertIn("gpu_backend.reject_nested_viewport()", source)
