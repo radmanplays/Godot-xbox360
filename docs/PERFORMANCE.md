@@ -20,6 +20,23 @@ The sRGB table in `rendering_features.h` removes a `powf` per colour channel per
 texel. Every table value equals the previous `powf` result, so the reference
 image digests do not change.
 
+## Recent 3D CPU-path optimizations
+
+The software triangle rasterizer now has a dedicated flat/opaque/untextured path.
+It writes the constant vertex colour directly and advances the interpolated depth
+with per-row/per-pixel gradients, avoiding colour interpolation, texture checks,
+alpha tests and blending in the pixel loop. The host regression compares its
+colour output exactly with the general path and bounds depth rounding error.
+
+Unshaded 3D surfaces now skip normal-matrix construction, normal transforms,
+normal-map sampling, and the per-vertex lighting cache. The normal matrix is
+created lazily only when a lit surface actually has normals. These changes do
+not alter the shaded path.
+
+The host microbenchmark now reports a flat opaque 720p quad against the general
+fragment path. Its results are host-only and should be treated as relative
+algorithm evidence, not an Xbox 360 FPS prediction.
+
 ## Memory on the console
 
 The 360 has 512 MiB of shared memory for the CPU and the GPU.
