@@ -138,7 +138,7 @@ int main(int argc, char **argv) {
             circle_reference_end - circle_reference_start).count() / (double)frames;
     uint64_t checksum = 0;
     for (size_t i = 0; i < pixels.size(); i += 97) checksum += pixels[i];
-    std::printf("720p 64 opaque circles: scanline %.2f ms/frame, bounding-box %.2f ms/frame, %.2fx speedup (checksum=%llu)\\n",
+    std::printf("720p 64 opaque circles: scanline %.2f ms/frame, bounding-box %.2f ms/frame, %.2fx speedup (checksum=%llu)\n",
             circle_fast_ms, circle_reference_ms,
             circle_fast_ms > 0.0 ? circle_reference_ms / circle_fast_ms : 0.0,
             (unsigned long long)checksum);
