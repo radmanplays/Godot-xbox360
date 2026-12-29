@@ -39,5 +39,21 @@ int main() {
     assert(!guard.is_pending());
     assert(guard.fence() == 0);
     assert(!guard.begin(0));
+    /* Three independently fenced slots permit two frames to remain queued.
+     * A slot is not reusable until its own fence has completed. */
+    Xbox360XenosFenceGuard slots[XBOX360_XENOS_FRAME_SLOT_COUNT];
+    uint32_t slot = XBOX360_XENOS_FRAME_SLOT_COUNT - 1;
+    for (uint32_t frame = 0; frame < XBOX360_XENOS_FRAME_SLOT_COUNT; ++frame) {
+        slot = (slot + 1) % XBOX360_XENOS_FRAME_SLOT_COUNT;
+        assert(!slots[slot].is_pending());
+        assert(slots[slot].begin(100 + frame));
+    }
+    slot = (slot + 1) % XBOX360_XENOS_FRAME_SLOT_COUNT;
+    assert(slots[slot].is_pending());
+    assert(slots[slot].blocks_gpu_buffer_writes());
+    slots[slot].complete();
+    assert(slots[slot].begin(200));
+    for (uint32_t i = 0; i < XBOX360_XENOS_FRAME_SLOT_COUNT; ++i)
+        slots[i].reset_after_device_close();
     return 0;
 }
