@@ -118,12 +118,16 @@ class XenosBackendTests(unittest.TestCase):
         self.assertIn("if (!cpu_depth_clear_pending) renderer.clear_depth();", source)
         self.assertIn("deferred_depth_clear_pending = cpu_depth_clear_pending;", source)
         self.assertIn("if (deferred_depth_clear_pending) {", source)
-        self.assertIn("deferred_renderer.clear_depth();", source)
-        self.assertIn("cpu_depth_clear_pending = false;", source)
-        self.assertEqual(source.count("deferred_depth_clear_pending = false;"), 2)
-        self.assertNotIn("cpu_depth_clear_pending = false;\\n                                deferred_depth_clear_pending = false;", source)
-        self.assertNotIn("cpu_depth_clear_pending = false;\\n            deferred_depth_clear_pending = false;", source)
-        self.assertNotIn("if (cpu_depth_clear_pending) deferred_renderer.clear_depth();", source)
+        flush = source[source.index("bool RasterizerSceneXbox360::flush_deferred()"):
+                       source.index("void RasterizerSceneXbox360::render_scene(")]
+        self.assertIn("deferred_renderer.clear_depth();", flush)
+        self.assertIn("deferred_depth_clear_pending = false;", flush)
+        self.assertIn("cpu_depth_clear_pending = false;", flush)
+        self.assertIn("renderer.clear_depth();\\n                                cpu_depth_clear_pending = false;\\n                                deferred_depth_clear_pending = false;", source)
+        self.assertIn("renderer.clear_depth();\\n            cpu_depth_clear_pending = false;\\n            deferred_depth_clear_pending = false;", source)
+        # Both renderer objects hold the same framebuffer/depth pointers; the first
+        # CPU clear satisfies both the deferred replay and direct fallback.
+        self.assertIn("deferred_renderer = renderer;", source)
 
     def test_immediate_and_multimesh_can_share_xenos_triangle_stream(self):
         source = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
