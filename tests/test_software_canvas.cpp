@@ -6,11 +6,85 @@
 #include <limits.h>
 #include <stdio.h>
 
+static double reference_triangle_edge(const Xbox360Point &a, const Xbox360Point &b, double x, double y) {
+    return ((double)b.x - a.x) * (y - a.y) - ((double)b.y - a.y) * (x - a.x);
+}
+
+static bool reference_triangle_top_left(const Xbox360Point &a, const Xbox360Point &b) {
+    const float dx = b.x - a.x;
+    const float dy = b.y - a.y;
+    return dy < 0.0f || (dy == 0.0f && dx > 0.0f);
+}
+
+static bool reference_triangle_edge_accept(double value, const Xbox360Point &a, const Xbox360Point &b) {
+    return value > 0.0 || (value == 0.0 && reference_triangle_top_left(a, b));
+}
+
+static void reference_fill_triangle(uint32_t *pixels, int width, int height,
+        const Xbox360Point &input_a, const Xbox360Point &input_b,
+        const Xbox360Point &input_c, uint32_t color) {
+    Xbox360Point a = input_a, b = input_b, c = input_c;
+    if (reference_triangle_edge(a, b, c.x, c.y) < 0.0) {
+        const Xbox360Point temp = b;
+        b = c;
+        c = temp;
+    }
+    const double area = reference_triangle_edge(a, b, c.x, c.y);
+    if (fabs(area) < 0.0001) return;
+    const int min_x = (int)floorf(fmaxf(0.0f, fminf(a.x, fminf(b.x, c.x))));
+    const int max_x = (int)ceilf(fminf((float)(width - 1), fmaxf(a.x, fmaxf(b.x, c.x))));
+    const int min_y = (int)floorf(fmaxf(0.0f, fminf(a.y, fminf(b.y, c.y))));
+    const int max_y = (int)ceilf(fminf((float)(height - 1), fmaxf(a.y, fmaxf(b.y, c.y))));
+    if (max_x < 0 || max_y < 0 || min_x >= width || min_y >= height) return;
+    for (int y = min_y; y <= max_y; ++y) {
+        for (int x = min_x; x <= max_x; ++x) {
+            const double px = (double)x + 0.5;
+            const double py = (double)y + 0.5;
+            const double e0 = reference_triangle_edge(a, b, px, py);
+            const double e1 = reference_triangle_edge(b, c, px, py);
+            const double e2 = reference_triangle_edge(c, a, px, py);
+            if (reference_triangle_edge_accept(e0, a, b) &&
+                    reference_triangle_edge_accept(e1, b, c) &&
+                    reference_triangle_edge_accept(e2, c, a)) {
+                pixels[(size_t)y * (size_t)width + (size_t)x] = color;
+            }
+        }
+    }
+}
+
 static uint32_t pixel_at(const uint32_t *pixels, int width, int x, int y) {
     return pixels[(size_t)y * (size_t)width + (size_t)x];
 }
 
 int main() {
+    /* Differential coverage test: incremental edge stepping must preserve the
+     * previous double-precision edge-function/top-left rasterization exactly. */
+    {
+        const int reference_width = 37;
+        const int reference_height = 29;
+        uint32_t actual[reference_width * reference_height];
+        uint32_t expected[reference_width * reference_height];
+        Xbox360SoftwareCanvas reference_canvas;
+        reference_canvas.configure(actual, reference_width, reference_height);
+        const Xbox360Point triangles[][3] = {
+            { Xbox360Point(1.0f, 1.0f), Xbox360Point(31.0f, 3.0f), Xbox360Point(7.0f, 25.0f) },
+            { Xbox360Point(31.0f, 3.0f), Xbox360Point(1.0f, 1.0f), Xbox360Point(7.0f, 25.0f) },
+            { Xbox360Point(-8.25f, 4.5f), Xbox360Point(42.0f, 10.25f), Xbox360Point(13.5f, 34.0f) },
+            { Xbox360Point(4.5f, 27.5f), Xbox360Point(35.5f, 27.5f), Xbox360Point(19.5f, 0.5f) },
+            { Xbox360Point(18.5f, -12.0f), Xbox360Point(18.5f, 40.0f), Xbox360Point(35.0f, 13.5f) }
+        };
+        const uint32_t test_color = 0xFF2D5A87u;
+        for (size_t triangle = 0; triangle < sizeof(triangles) / sizeof(triangles[0]); ++triangle) {
+            memset(actual, 0, sizeof(actual));
+            memset(expected, 0, sizeof(expected));
+            reference_canvas.fill_triangle(triangles[triangle][0], triangles[triangle][1],
+                    triangles[triangle][2], test_color);
+            reference_fill_triangle(expected, reference_width, reference_height,
+                    triangles[triangle][0], triangles[triangle][1],
+                    triangles[triangle][2], test_color);
+            assert(memcmp(actual, expected, sizeof(actual)) == 0);
+        }
+    }
     assert(xbox360_argb_to_frontbuffer_word(0xA1B2C3D4u) == 0xD4C3B2A1u);
     assert(xbox360_argb_to_frontbuffer_word(0xFF000000u) == 0x000000FFu);
     assert(xbox360_argb_to_frontbuffer_word(0xFFFF0000u) == 0x0000FFFFu);

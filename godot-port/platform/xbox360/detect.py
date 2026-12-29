@@ -140,6 +140,12 @@ def configure(env):
             "-pipe",
         ]
     )
+    # Without an explicit level GCC builds the engine and CPU renderer at -O0.
+    if env["target"] == "debug":
+        env.Prepend(CCFLAGS=["-g"])
+    elif env["optimize"] != "none":
+        level = "-Os" if env["optimize"] == "size" else ("-O3" if env["target"] == "release" else "-O2")
+        env.Prepend(CCFLAGS=[level])
     env.Append(
         LINKFLAGS=[
             "-static",

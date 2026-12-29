@@ -76,6 +76,24 @@ void IP_Unix::get_local_interfaces(Map<String, Interface_Info> *r_interfaces) co
 """, encoding="utf-8")
 
 
+def write_mock_embree_sources(source):
+    bezier = source / "thirdparty/embree/kernels/subdiv/bezier_curve.h"
+    bezier.parent.mkdir(parents=True, exist_ok=True)
+    bezier.write_text(
+        'return cout << "QuadraticBezierCurve ( (" << a.u.lower << ", " << a.u.upper << "), " << a.v0 << ", " << a.v1 << ", " << a.v2 << ")";\\n',
+        encoding="utf-8",
+    )
+    pointi = source / "thirdparty/embree/kernels/geometry/pointi.h"
+    pointi.parent.mkdir(parents=True, exist_ok=True)
+    pointi.write_text(
+        'friend __forceinline embree_ostream operator<<(embree_ostream cout, const PointMi& line)\\n'
+        '    {\\n'
+        '      return cout << "Line" << M << "i {" << line.v0 << ", " << line.geomID() << ", " << line.primID() << "}";\\n'
+        '    }\\n',
+        encoding="utf-8",
+    )
+
+
 def write_mock_filesystem_sources(source):
     (source / "drivers/unix/file_access_unix.cpp").write_text(
         '#include "file_access_unix.h"\n'
@@ -273,6 +291,9 @@ class PortTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             source = Path(temp_dir)
             (source / "drivers/unix").mkdir(parents=True)
+            fbx_header = source / "modules/fbx/fbx_parser/FBXCommon.h"
+            fbx_header.parent.mkdir(parents=True, exist_ok=True)
+            fbx_header.write_text("#include <string>\nconst int64_t SECOND = 1;\n", encoding="utf-8")
             (source / "drivers/SCsub").write_text(
                 'Import("env")\n'
                 'if env["platform"] != "server":\n'
@@ -285,6 +306,16 @@ class PortTests(unittest.TestCase):
                 encoding="utf-8",
             )
             (source / "SConstruct").write_text("# mock Godot source\n", encoding="utf-8")
+            fbx_header = source / "modules/fbx/fbx_parser/FBXCommon.h"
+            fbx_header.parent.mkdir(parents=True, exist_ok=True)
+            fbx_header.write_text(
+                "#ifndef FBXCOMMON_H\n"
+                "#define FBXCOMMON_H\n"
+                "#include <string>\n"
+                "const int64_t SECOND = 1;\n"
+                "#endif\n",
+                encoding="utf-8",
+            )
             (source / "drivers/unix/SCsub").write_text(
                 'Import("env")\nenv.add_source_files(env.drivers_sources, "*.cpp")\n',
                 encoding="utf-8",
@@ -420,7 +451,21 @@ class PortTests(unittest.TestCase):
             )
             write_mock_filesystem_sources(source)
             write_mock_mbedtls_sources(source)
+            write_mock_embree_sources(source)
             subprocess.check_call(["python3", str(patcher), str(source)])
+            fbx_patched = fbx_header.read_text(encoding="utf-8")
+            self.assertIn("#include <cstdint>", fbx_patched)
+            self.assertEqual(fbx_patched.count("#include <cstdint>"), 1)
+            embree_bezier = (source / "thirdparty/embree/kernels/subdiv/bezier_curve.h").read_text(encoding="utf-8")
+            embree_pointi = (source / "thirdparty/embree/kernels/geometry/pointi.h").read_text(encoding="utf-8")
+            self.assertIn('QuadraticBezierCurve (" << a.v0', embree_bezier)
+            self.assertNotIn("a.u.lower", embree_bezier)
+            self.assertIn("PointMi& point", embree_pointi)
+            self.assertNotIn("line.v0", embree_pointi)
+            subprocess.check_call(["python3", str(patcher), str(source)])
+            self.assertEqual(fbx_header.read_text(encoding="utf-8").count("#include <cstdint>"), 1)
+            self.assertNotIn("a.u.lower", (source / "thirdparty/embree/kernels/subdiv/bezier_curve.h").read_text(encoding="utf-8"))
+            self.assertNotIn("line.v0", (source / "thirdparty/embree/kernels/geometry/pointi.h").read_text(encoding="utf-8"))
             drivers_scsub = (source / "drivers/SCsub").read_text(encoding="utf-8")
             unix_scsub = (source / "drivers/unix/SCsub").read_text(encoding="utf-8")
             os_unix = (source / "drivers/unix/os_unix.cpp").read_text(encoding="utf-8")
@@ -1595,6 +1640,9 @@ int main(void) {
             source.mkdir()
             (source / "platform").mkdir()
             (source / "drivers/unix").mkdir(parents=True)
+            fbx_header = source / "modules/fbx/fbx_parser/FBXCommon.h"
+            fbx_header.parent.mkdir(parents=True, exist_ok=True)
+            fbx_header.write_text("#include <string>\nconst int64_t SECOND = 1;\n", encoding="utf-8")
             (source / "drivers/SCsub").write_text(
                 'Import("env")\nif env["platform"] != "server":\n'
                 '    SConscript("gles3/SCsub")\nelse:\n'
@@ -1606,6 +1654,7 @@ int main(void) {
             write_mock_network_sources(source)
             write_mock_filesystem_sources(source)
             write_mock_mbedtls_sources(source)
+            write_mock_embree_sources(source)
             (source / "SConstruct").write_text("# mock\n", encoding="utf-8")
             (source / "version.py").write_text("major = 3\nminor = 5\npatch = 3\n", encoding="utf-8")
             subprocess.check_call(["bash", str(ROOT / "scripts/install_godot_port.sh")], env={
@@ -1624,6 +1673,23 @@ int main(void) {
             }, capture_output=True, text=True)
             self.assertEqual(result.returncode, 3)
             self.assertIn("Expected a Godot 3.5.3", result.stderr)
+
+    def test_nightly_editor_matrix_uses_supported_runners_and_rejects_partial_releases(self):
+        workflow = (ROOT / ".github/workflows/nightly-editor.yml").read_text(encoding="utf-8")
+        self.assertIn("os: macos-15-intel", workflow)
+        self.assertIn("os: macos-15", workflow)
+        self.assertNotIn("os: macos-13", workflow)
+        self.assertNotIn("os: macos-14", workflow)
+        self.assertIn("nightly-editor-windows-x86_64", workflow)
+        self.assertIn("nightly-editor-macos-x86_64", workflow)
+        self.assertIn("nightly-editor-macos-arm64", workflow)
+        self.assertIn("refusing to publish an incomplete nightly", workflow)
+        self.assertIn("github.event_name != 'pull_request'", workflow)
+        self.assertIn("branches:\n      - main", workflow)
+        self.assertIn("scripts/patch_godot_xbox360.py", workflow)
+        self.assertEqual(workflow.count("actions/cache/restore@v4"), 3)
+        self.assertEqual(workflow.count("actions/cache/save@v4"), 3)
+        self.assertEqual(workflow.count("SCONS_CACHE: ${{ runner.temp }}/scons-cache"), 3)
 
     def test_ci_git_caches_restore_worktree_and_check_required_files(self):
         powerpc = (ROOT / ".github/workflows/powerpc-build.yml").read_text(encoding="utf-8")

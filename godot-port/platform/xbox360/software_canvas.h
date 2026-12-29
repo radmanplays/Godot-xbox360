@@ -677,20 +677,32 @@ public:
         const int min_y = (int)floorf(min_y_f < clip_top ? (float)clip_top : min_y_f);
         const int max_y = (int)ceilf(max_y_f >= clip_bottom ? (float)(clip_bottom - 1) : max_y_f);
 
+        const double inverse_area = 1.0 / area;
+        const double edge0_x_step = -((double)b.y - a.y);
+        const double edge1_x_step = -((double)c.y - b.y);
+        const double edge2_x_step = -((double)a.y - c.y);
+        const double edge0_y_step = (double)b.x - a.x;
+        const double edge1_y_step = (double)c.x - b.x;
+        const double edge2_y_step = (double)a.x - c.x;
+        double row_e0 = edge(a, b, (double)min_x + 0.5, (double)min_y + 0.5);
+        double row_e1 = edge(b, c, (double)min_x + 0.5, (double)min_y + 0.5);
+        double row_e2 = edge(c, a, (double)min_x + 0.5, (double)min_y + 0.5);
         for (int y = min_y; y <= max_y; ++y) {
-            for (int x = min_x; x <= max_x; ++x) {
-                const double px = (double)x + 0.5;
-                const double py = (double)y + 0.5;
-                const double e0 = edge(a, b, px, py);
-                const double e1 = edge(b, c, px, py);
-                const double e2 = edge(c, a, px, py);
+            double e0 = row_e0;
+            double e1 = row_e1;
+            double e2 = row_e2;
+            for (int x = min_x; x <= max_x; ++x,
+                    e0 += edge0_x_step, e1 += edge1_x_step, e2 += edge2_x_step) {
                 if (!edge_accept(e0, a, b) || !edge_accept(e1, b, c) || !edge_accept(e2, c, a)) continue;
-                const float weight_a = (float)(e1 / area);
-                const float weight_b = (float)(e2 / area);
-                const float weight_c = (float)(e0 / area);
+                const float weight_a = (float)(e1 * inverse_area);
+                const float weight_b = (float)(e2 * inverse_area);
+                const float weight_c = (float)(e0 * inverse_area);
                 put_pixel(x, y, interpolate_argb(color_a, color_b, color_c,
                         weight_a, weight_b, weight_c));
             }
+            row_e0 += edge0_y_step;
+            row_e1 += edge1_y_step;
+            row_e2 += edge2_y_step;
         }
     }
 
@@ -756,17 +768,26 @@ public:
         const int max_y = (int)ceilf(max_y_f >= clip_bottom ? (float)(clip_bottom - 1) : max_y_f);
 
         const size_t row_bytes = (size_t)texture_width * 4;
+        const double inverse_area = 1.0 / area;
+        const double edge0_x_step = -((double)b.y - a.y);
+        const double edge1_x_step = -((double)c.y - b.y);
+        const double edge2_x_step = -((double)a.y - c.y);
+        const double edge0_y_step = (double)b.x - a.x;
+        const double edge1_y_step = (double)c.x - b.x;
+        const double edge2_y_step = (double)a.x - c.x;
+        double row_e0 = edge(a, b, (double)min_x + 0.5, (double)min_y + 0.5);
+        double row_e1 = edge(b, c, (double)min_x + 0.5, (double)min_y + 0.5);
+        double row_e2 = edge(c, a, (double)min_x + 0.5, (double)min_y + 0.5);
         for (int y = min_y; y <= max_y; ++y) {
-            for (int x = min_x; x <= max_x; ++x) {
-                const double px = (double)x + 0.5;
-                const double py = (double)y + 0.5;
-                const double e0 = edge(a, b, px, py);
-                const double e1 = edge(b, c, px, py);
-                const double e2 = edge(c, a, px, py);
+            double e0 = row_e0;
+            double e1 = row_e1;
+            double e2 = row_e2;
+            for (int x = min_x; x <= max_x; ++x,
+                    e0 += edge0_x_step, e1 += edge1_x_step, e2 += edge2_x_step) {
                 if (!edge_accept(e0, a, b) || !edge_accept(e1, b, c) || !edge_accept(e2, c, a)) continue;
-                const float weight_a = (float)(e1 / area);
-                const float weight_b = (float)(e2 / area);
-                const float weight_c = (float)(e0 / area);
+                const float weight_a = (float)(e1 * inverse_area);
+                const float weight_b = (float)(e2 * inverse_area);
+                const float weight_c = (float)(e0 * inverse_area);
                 float u = weight_a * uv_a.x + weight_b * uv_b.x + weight_c * uv_c.x;
                 float v = weight_a * uv_a.y + weight_b * uv_b.y + weight_c * uv_c.y;
                 if (!finite_float(u) || !finite_float(v)) continue;
@@ -841,6 +862,9 @@ public:
                 const uint32_t al = ((uint32_t)sampled[3] * ma + 127) / 255;
                 put_pixel(x, y, (al << 24) | (r << 16) | (g << 8) | bl);
             }
+            row_e0 += edge0_y_step;
+            row_e1 += edge1_y_step;
+            row_e2 += edge2_y_step;
         }
     }
 

@@ -4,12 +4,24 @@ on:
   schedule:
     - cron: "0 3 * * *"
   workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/nightly-editor.yml"
+      - "scripts/patch_godot_xbox360.py"
+      - "godot-port/platform/xbox360/**"
+  pull_request:
+    paths:
+      - ".github/workflows/nightly-editor.yml"
+      - "scripts/patch_godot_xbox360.py"
+      - "godot-port/platform/xbox360/**"
 
 permissions:
   contents: read
 
 concurrency:
-  group: nightly-editor-builds
+  group: nightly-editor-builds-${{ github.ref }}
   cancel-in-progress: false
 
 env:
@@ -52,10 +64,28 @@ jobs:
           GODOT_SOURCE: ${{ runner.temp }}/godot-3.5.3
         run: bash scripts/install_godot_port.sh
 
+      # Saved even after a failed build, so a retry only compiles what is left.
+      - name: Restore the SCons cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/scons-cache
+          key: scons-linux-${{ github.run_id }}
+          restore-keys: scons-linux-
+
       - name: Build editor with the Xbox 360 exporter
         working-directory: ${{ runner.temp }}/godot-3.5.3
+        env:
+          SCONS_CACHE: ${{ runner.temp }}/scons-cache
+          SCONS_CACHE_LIMIT: "1536"
         run: |
           scons platform=x11 tools=yes target=release_debug -j"$(nproc)"
+
+      - name: Save the SCons cache
+        if: ${{ !cancelled() }}
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/scons-cache
+          key: scons-linux-${{ github.run_id }}
 
       - name: Collect the editor binary
         env:
@@ -88,12 +118,12 @@ jobs:
       matrix:
         include:
           - name: macOS x86_64
-            os: macos-13
+            os: macos-15-intel
             artifact: nightly-editor-macos-x86_64
             arch_flag: ""
           # Godot 3.5 needs an explicit arm64 target on Apple Silicon runners.
           - name: macOS arm64
-            os: macos-14
+            os: macos-15
             artifact: nightly-editor-macos-arm64
             arch_flag: arch=arm64
     steps:
@@ -116,10 +146,28 @@ jobs:
           GODOT_SOURCE: ${{ runner.temp }}/godot-3.5.3
         run: bash scripts/install_godot_port.sh
 
+      # Saved even after a failed build, so a retry only compiles what is left.
+      - name: Restore the SCons cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/scons-cache
+          key: scons-macos-${{ matrix.artifact }}-${{ github.run_id }}
+          restore-keys: scons-macos-${{ matrix.artifact }}-
+
       - name: Build editor with the Xbox 360 exporter
         working-directory: ${{ runner.temp }}/godot-3.5.3
+        env:
+          SCONS_CACHE: ${{ runner.temp }}/scons-cache
+          SCONS_CACHE_LIMIT: "1536"
         run: |
           scons platform=osx tools=yes target=release_debug ${{ matrix.arch_flag }} -j"$(sysctl -n hw.ncpu)"
+
+      - name: Save the SCons cache
+        if: ${{ !cancelled() }}
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/scons-cache
+          key: scons-macos-${{ matrix.artifact }}-${{ github.run_id }}
 
       - name: Collect the editor binary
         env:
@@ -179,10 +227,28 @@ jobs:
           GODOT_SOURCE: ${{ runner.temp }}/godot-3.5.3
         run: bash scripts/install_godot_port.sh
 
+      # Saved even after a failed build, so a retry only compiles what is left.
+      - name: Restore the SCons cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/scons-cache
+          key: scons-windows-${{ github.run_id }}
+          restore-keys: scons-windows-
+
       - name: Build editor with the Xbox 360 exporter
         working-directory: ${{ runner.temp }}/godot-3.5.3
+        env:
+          SCONS_CACHE: ${{ runner.temp }}/scons-cache
+          SCONS_CACHE_LIMIT: "1536"
         run: |
           scons platform=windows tools=yes target=release_debug -j"$NUMBER_OF_PROCESSORS"
+
+      - name: Save the SCons cache
+        if: ${{ !cancelled() }}
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/scons-cache
+          key: scons-windows-${{ github.run_id }}
 
       - name: Collect the editor binary
         env:
@@ -209,7 +275,7 @@ jobs:
       - linux-editor
       - macos-editor
       - windows-editor
-    if: always()
+    if: ${{ always() && github.event_name != 'pull_request' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -223,6 +289,29 @@ jobs:
         with:
           pattern: nightly-editor-*
           path: artifacts
+
+      - name: Require all four platform artifacts before publishing
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+
+          root = Path("artifacts")
+          expected = (
+              "nightly-editor-linux-x86_64",
+              "nightly-editor-windows-x86_64",
+              "nightly-editor-macos-x86_64",
+              "nightly-editor-macos-arm64",
+          )
+          missing = []
+          for name in expected:
+              bundle = root / name
+              if not bundle.is_dir() or not any(path.is_file() for path in bundle.rglob("*")):
+                  missing.append(name)
+          if missing:
+              raise SystemExit("refusing to publish an incomplete nightly; missing artifacts: " + ", ".join(missing))
+          print("All four platform editor artifacts are present.")
+          PY
 
       - name: Zip the editors and write checksums
         run: |

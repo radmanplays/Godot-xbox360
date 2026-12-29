@@ -23,6 +23,9 @@ REQUIRED_SOURCE_PATHS = [
     Path("drivers/unix/dir_access_unix.cpp"),
     Path("thirdparty/mbedtls/library/entropy_poll.c"),
     Path("thirdparty/mbedtls/library/net_sockets.c"),
+    Path("modules/fbx/fbx_parser/FBXCommon.h"),
+    Path("thirdparty/embree/kernels/subdiv/bezier_curve.h"),
+    Path("thirdparty/embree/kernels/geometry/pointi.h"),
 ]
 
 def replace_once(path, old, new):
@@ -32,6 +35,44 @@ def replace_once(path, old, new):
     if old not in text:
         raise RuntimeError("Expected Godot 3.5.3 source fragment not found: " + str(path))
     path.write_text(text.replace(old, new, 1), encoding="utf-8")
+
+HOST_SOURCE_PATHS = [
+    Path("thirdparty/libpng/pngpriv.h"),
+    Path("thirdparty/zlib/zutil.h"),
+    Path("thirdparty/miniupnpc/src/connecthostport.c"),
+    Path("drivers/wasapi/audio_driver_wasapi.cpp"),
+]
+
+def patch_host_compilers(root):
+    """Editor host builds on current Xcode and MinGW compilers."""
+    fixes = [
+        # TARGET_OS_MAC is set on every modern Apple SDK: fp.h no longer exists
+        # there, and zlib's classic Mac OS branch redefines fdopen.
+        ("thirdparty/libpng/pngpriv.h",
+         "defined(__SC__) || defined(TARGET_OS_MAC)\n", "defined(__SC__)\n"),
+        ("thirdparty/zlib/zutil.h",
+         "#if defined(MACOS) || defined(TARGET_OS_MAC)\n", "#if defined(MACOS)\n"),
+        # GCC 14 rejects a struct timeval* where Winsock declares const char*.
+        ("thirdparty/miniupnpc/src/connecthostport.c",
+         "SO_RCVTIMEO, &timeout", "SO_RCVTIMEO, (const char *)&timeout"),
+        ("thirdparty/miniupnpc/src/connecthostport.c",
+         "SO_SNDTIMEO, &timeout", "SO_SNDTIMEO, (const char *)&timeout"),
+        # Newer MinGW libuuid also defines this key: rename Godot's own copy.
+        ("drivers/wasapi/audio_driver_wasapi.cpp",
+         "DEFINE_PROPERTYKEY(PKEY_Device_FriendlyName,", "DEFINE_PROPERTYKEY(PKEY_Godot_FriendlyName,"),
+        ("drivers/wasapi/audio_driver_wasapi.cpp",
+         "GetValue(PKEY_Device_FriendlyName,", "GetValue(PKEY_Godot_FriendlyName,"),
+    ]
+    for relative_path, old, new in fixes:
+        path = root / relative_path
+        if not path.is_file():
+            continue
+        text = path.read_text(encoding="utf-8")
+        if old in text:
+            # Every occurrence: miniupnpc repeats the call in two functions.
+            path.write_text(text.replace(old, new), encoding="utf-8")
+        elif new not in text:
+            raise RuntimeError("Expected Godot 3.5.3 source fragment not found: " + str(path))
 
 def find_matching_brace(text, open_brace):
     depth = 0
@@ -142,11 +183,35 @@ def _patch_tree(root):
     dir_access = root / "drivers/unix/dir_access_unix.cpp"
     mbedtls_entropy_poll = root / "thirdparty/mbedtls/library/entropy_poll.c"
     mbedtls_net_sockets = root / "thirdparty/mbedtls/library/net_sockets.c"
+    fbx_common = root / "modules/fbx/fbx_parser/FBXCommon.h"
+    embree_bezier_curve = root / "thirdparty/embree/kernels/subdiv/bezier_curve.h"
+    embree_pointi = root / "thirdparty/embree/kernels/geometry/pointi.h"
     required_sources = [root / relative_path for relative_path in REQUIRED_SOURCE_PATHS]
     missing_sources = [str(path.relative_to(root)) for path in required_sources if not path.is_file()]
     if missing_sources:
         print("Not a compatible Godot source tree; missing: " + ", ".join(missing_sources), file=sys.stderr)
         return 2
+
+    patch_host_compilers(root)
+
+    # Godot 3.5.3 FBXCommon.h uses int64_t without including its declaration.
+    # Make the upstream header self-contained across host compiler include orders.
+    replace_once(fbx_common, "#include <string>", "#include <string>\n#include <cstdint>")
+
+    # Embree's bundled debug stream operators refer to members absent from
+    # these template types. Newer Clang/MinGW compilers diagnose the invalid
+    # members at definition time; apply upstream RenderKit/embree#486 fix.
+    replace_once(
+        embree_bezier_curve,
+        'return cout << "QuadraticBezierCurve ( (" << a.u.lower << ", " << a.u.upper << "), " << a.v0 << ", " << a.v1 << ", " << a.v2 << ")";',
+        'return cout << "QuadraticBezierCurve (" << a.v0 << ", " << a.v1 << ", " << a.v2 << ")";',
+    )
+    replace_once(embree_pointi, "const PointMi& line", "const PointMi& point")
+    replace_once(
+        embree_pointi,
+        'return cout << "Line" << M << "i {" << line.v0 << ", " << line.geomID() << ", " << line.primID() << "}";',
+        'return cout << "Point" << M << "i {" << point.geomID() << ", " << point.primID() << "}";',
+    )
 
     replace_once(
         drivers_scsub,
@@ -737,7 +802,8 @@ def main():
         print("Usage: patch_godot_xbox360.py <godot-source>", file=sys.stderr)
         return 2
     root = Path(sys.argv[1]).resolve()
-    result = apply_transaction(root, REQUIRED_SOURCE_PATHS, _patch_tree)
+    paths = REQUIRED_SOURCE_PATHS + [path for path in HOST_SOURCE_PATHS if (root / path).is_file()]
+    result = apply_transaction(root, paths, _patch_tree)
     if result == 0:
         print("Applied Godot 3.5.3 Xbox 360 Unix compatibility patch.")
     return result
