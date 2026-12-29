@@ -17,6 +17,8 @@ namespace {
 static const uint32_t XENOS_VERTEX_STRIDE = 5u * sizeof(uint32_t);
 static const uint32_t XENOS_VERTEX_BUFFER_BYTES =
         (uint32_t)Xbox360XenosGpuBackend::GPU_VERTEX_CAPACITY * XENOS_VERTEX_STRIDE;
+static const uint32_t XENOS_INDEX_BUFFER_BYTES =
+        (uint32_t)Xbox360XenosGpuBackend::GPU_INDEX_BUFFER_BYTES;
 
 static const XsdkVertexElement xenos_vertex_layout[] = {
     { XSDK_USAGE_POSITION, 0, XSDK_VERTEX_FLOAT4, 0, 0, { 0, 0, 0, 0 }, false },
@@ -39,7 +41,12 @@ Xbox360XenosGpuBackend::Xbox360XenosGpuBackend() {
     memset(&scene_depth_state, 0, sizeof(scene_depth_state));
     memset(&raster_state, 0, sizeof(raster_state));
     memset(&blend_state, 0, sizeof(blend_state));
-    for (uint32_t i = 0; i < GPU_FRAME_SLOTS; ++i) vertex_buffers[i] = NULL;
+    for (uint32_t i = 0; i < GPU_FRAME_SLOTS; ++i) {
+        vertex_buffers[i] = NULL;
+        index_buffers[i] = NULL;
+    }
+    pending_index = 0;
+    pending_index_valid = false;
     frame_slot = GPU_FRAME_SLOTS - 1;
     frame_slot_ready = false;
     width = 0;
@@ -104,11 +111,19 @@ bool Xbox360XenosGpuBackend::initialize(uint32_t p_width, uint32_t p_height) {
         return false;
     }
 
+    if (!vertex_indexer.initialize(GPU_VERTEX_CAPACITY, GPU_HASH_CAPACITY)) {
+        xsdk_log_write("godot xenos: unable to allocate the frame-local vertex indexer");
+        finalize();
+        return false;
+    }
+
     for (uint32_t i = 0; i < GPU_FRAME_SLOTS; ++i) {
         vertex_buffers[i] = (volatile uint32_t *)xsdk_gpu_alloc(XENOS_VERTEX_BUFFER_BYTES);
-        if (!vertex_buffers[i]) {
-            xsdk_log_write("godot xenos: unable to allocate frame slot %u (%u bytes)",
-                    (unsigned)i, (unsigned)XENOS_VERTEX_BUFFER_BYTES);
+        index_buffers[i] = (volatile uint32_t *)xsdk_gpu_alloc(XENOS_INDEX_BUFFER_BYTES);
+        if (!vertex_buffers[i] || !index_buffers[i]) {
+            xsdk_log_write("godot xenos: unable to allocate frame slot %u (vertex %u, index %u bytes)",
+                    (unsigned)i, (unsigned)XENOS_VERTEX_BUFFER_BYTES,
+                    (unsigned)XENOS_INDEX_BUFFER_BYTES);
             finalize();
             return false;
         }
@@ -205,6 +220,9 @@ void Xbox360XenosGpuBackend::begin_frame() {
      * up to two resolves queued while the CPU prepares later frames; wait only
      * when a slot is about to be reused, never immediately after submission. */
     frame_plan.begin_frame(frame_slot_ready, GPU_VERTEX_CAPACITY);
+    vertex_indexer.reset();
+    pending_index = 0;
+    pending_index_valid = false;
     clear_color = 0xFF000000u;
 }
 
