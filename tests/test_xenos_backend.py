@@ -115,6 +115,46 @@ class XenosBackendTests(unittest.TestCase):
         self.assertIn("depth0 < near_distance && depth1 < near_distance && depth2 < near_distance", source)
         self.assertNotIn("int clipped_count = xbox360_clip_depth_plane(clip_a, 3, clip_b", source)
 
+    def test_indexed_mesh_projection_cache_and_clipped_vertices_are_safe(self):
+        source = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
+        clipper = source[source.index("struct Xbox360ClipVertex"):
+                         source.index("static Color xbox360_shade_vertex")]
+        mesh = source[source.index("void RasterizerSceneXbox360::render_mesh_instance"):
+                      source.index("void RasterizerSceneXbox360::render_scene")]
+
+        self.assertIn("int source_vertex;", clipper)
+        self.assertIn("if (output_count < 8) output[output_count++] = b;", clipper)
+        self.assertEqual(clipper.count("output[output_count].source_vertex = -1;"), 2)
+        self.assertIn("clip_a[0].source_vertex = ia;", mesh)
+        self.assertIn("clip_a[1].source_vertex = ib;", mesh)
+        self.assertIn("clip_a[2].source_vertex = ic;", mesh)
+        self.assertIn("const bool cache_projected_vertices = indices.size() > 0", mesh)
+        self.assertIn("cached_projected_positions.resize(vertex_count);", mesh)
+        self.assertIn("vertex_ready[source_vertex] != 2u", mesh)
+        self.assertIn("vertex_ready.write[source_vertex] = 2u;", mesh)
+        self.assertIn("projection.xform(cv[v]->view_position)", mesh)
+
+    def test_console_scene_profiler_separates_geometry_transparency_resolve_and_post(self):
+        source = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
+        self.assertIn("XBOX360 SCENE:", source)
+        self.assertIn("geometry_start_ms", source)
+        self.assertIn("geometry_ms", source)
+        self.assertIn("transparent_start_ms", source)
+        self.assertIn("transparent_ms", source)
+        self.assertIn("resolve_start_ms", source)
+        self.assertIn("resolve_ms", source)
+        self.assertIn("post_start_ms", source)
+        self.assertIn("post_ms", source)
+        self.assertIn("avg_prep_ms", source)
+        self.assertIn("avg_geometry_ms", source)
+        self.assertIn("worst_geometry_ms", source)
+        self.assertIn("avg_transparent_ms", source)
+        self.assertIn("avg_resolve_ms", source)
+        self.assertIn("avg_post_ms", source)
+        self.assertIn("avg_cull_instances", source)
+        self.assertIn("avg_transparent_tris", source)
+        self.assertIn("gpu_backend && gpu_backend->will_present()", source)
+
     def test_console_presenter_reports_monotonic_cpu_and_vblank_metrics(self):
         source = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
         self.assertIn("#include <time.h>", source)
