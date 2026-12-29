@@ -32,7 +32,7 @@ class BuildPatchTests(unittest.TestCase):
         sources = {
             "thirdparty/libpng/pngpriv.h": "#  if defined(THINK_C) || defined(__SC__) || defined(TARGET_OS_MAC)\n",
             "thirdparty/zlib/zutil.h": "#if defined(MACOS) || defined(TARGET_OS_MAC)\n",
-            "thirdparty/miniupnpc/src/connecthostport.c": "SO_RCVTIMEO, &timeout\nSO_SNDTIMEO, &timeout\n",
+            "thirdparty/miniupnpc/src/connecthostport.c": "SO_RCVTIMEO, &timeout\nSO_SNDTIMEO, &timeout\n" * 2,
         }
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
@@ -43,7 +43,7 @@ class BuildPatchTests(unittest.TestCase):
             patcher.patch_host_compilers(root)
             patched = "".join((root / name).read_text(encoding="utf-8") for name in sources)
         self.assertNotIn("TARGET_OS_MAC", patched)
-        self.assertEqual(patched.count("(const char *)&timeout"), 2)
+        self.assertEqual(patched.count("(const char *)&timeout"), 4)
 
 
 if __name__ == "__main__":

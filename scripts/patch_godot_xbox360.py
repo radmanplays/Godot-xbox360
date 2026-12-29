@@ -59,8 +59,14 @@ def patch_host_compilers(root):
     ]
     for relative_path, old, new in fixes:
         path = root / relative_path
-        if path.is_file():
-            replace_once(path, old, new)
+        if not path.is_file():
+            continue
+        text = path.read_text(encoding="utf-8")
+        if old in text:
+            # Every occurrence: miniupnpc repeats the call in two functions.
+            path.write_text(text.replace(old, new), encoding="utf-8")
+        elif new not in text:
+            raise RuntimeError("Expected Godot 3.5.3 source fragment not found: " + str(path))
 
 def find_matching_brace(text, open_brace):
     depth = 0
