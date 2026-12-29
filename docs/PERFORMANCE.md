@@ -142,9 +142,11 @@ that was already below the old 32,768-vertex limit.
 The packed colour format was checked against the pinned xSDK implementation
 and its own `tests/test_vertex.c`: `XSDK_VERTEX_UBYTE4N` reads normalized
 unsigned bytes, while `W,Z,Y,X` component picks restore the intended RGBA
-channel order from big-endian PowerPC memory. A standalone host fixture checks
-the packed values; PowerPC CI compiles the actual declaration. A console pixel
-test is still required to verify hardware fetch and displayed colour.
+channel order from big-endian PowerPC memory. Godot's `0xAARRGGBB` is packed
+as `0xRRGGBBAA` in the PPC word; the shader's float4 RGBA input is unchanged.
+A standalone host fixture checks the packed values; PowerPC CI compiles the
+actual declaration. A console pixel test is still required to verify hardware
+fetch and displayed colour.
 
 ## Reusing resolved Xenos eDRAM clears
 
@@ -201,24 +203,6 @@ and multiple LOD choices. The host benchmark also compares checksums before
 reporting direct versus generic sampling time. Results are CPU-host only and
 must not be treated as Xbox 360 texture-fetch performance.
 
-## Xenos vertex upload format and buffer budget
-
-The pinned xSDK defines `XSDK_VERTEX_UBYTE4N` as four unsigned normalized
-bytes and supports per-component swizzles on `XsdkVertexElement`. Its
-`tests/test_vertex.c` specifically exercises the big-endian memory case with
-`W,Z,Y,X` picks, proving the byte-order conversion used here: Godot's
-`0xAARRGGBB` is packed as `0xRRGGBBAA` in the PPC word, then xSDK fetches it
-back into the shader's `RGBA` vector. The vertex shader itself is unchanged.
-
-This changes each streamed vertex from four position floats plus four colour
-floats (32 bytes) to four position floats plus one packed colour word (20
-bytes): 37.5% fewer bytes written and invalidated per vertex. With a 49,152
-vertex slot, the allocation is 960 KiB per slot instead of 1.5 MiB; three
-slots occupy 2.81 MiB instead of 4.5 MiB. The 49,152 count stays below the
-pinned xSDK auto-indexed draw's 65,535 vertex-count limit. A host unit test
-checks the channel packing; PowerPC CI checks the real xSDK layout compiles.
-Only a physical Xenos run can confirm the hardware fetch and frame-time effect.
-
 ## Xenos runtime performance counters
 
 The Xenos backend samples `XsdkGpuStats` once per backend frame and
@@ -232,12 +216,22 @@ instrumentation, not a performance result. It is intended to show whether the
 GPU command ring is stalling, whether presentation is progressing, and whether
 XAM is drawing into eDRAM between frames.
 
-A 20-frame GitHub Actions host run on 2026-12-29 measured 13.99 ms/frame for the
-textured 720p software 3D fixture, 20.44 ms/frame for the 720p textured/blended
-2D canvas fixture, and 3.99 vs 5.30 ms/frame for the optimized/general flat
-opaque 3D triangle comparison (1.33x). These are host-only microbenchmarks,
-not full Godot frames or Xbox 360 FPS. Runner conditions varied between runs;
-do not compare absolute timings across different CI invocations.
+A 20-frame GitHub Actions host run on 2026-12-29 measured the following
+CPU microbenchmarks ([run 52571849157](https://github.com/radmanplays/Godot-xbox360/actions/runs/52571849157)):
+
+| Workload | Optimized path | Reference path | Relative result |
+| --- | ---: | ---: | ---: |
+| 720p textured software 3D quad | 18.73 ms/frame | — | 53.4 host fixture FPS |
+| 720p flat opaque 3D quad | 5.80 ms/frame | 8.07 ms/frame | 1.39x |
+| 720p textured/blended 2D canvas | 28.58 ms/frame | — | 35.0 host fixture FPS |
+| 720p opaque rectangle fill | 0.05 ms/frame | 2.28 ms/frame | 44.76x |
+| 720p 64 opaque circles | 0.56 ms/frame | 5.57 ms/frame | 10.01x |
+| 720p nearest RGBA8 sampling | 3.97 ms/frame | 8.94 ms/frame | 2.25x; 232M samples/s |
+
+The sampler and rasterizer comparisons use matching checksums/pixel output.
+These are host-only CPU microbenchmarks, not complete Godot frame times and not
+Xbox 360 FPS. Runner conditions vary between invocations; do not compare
+absolute timings across different CI machines/runs.
 
 ## Memory on the console
 
