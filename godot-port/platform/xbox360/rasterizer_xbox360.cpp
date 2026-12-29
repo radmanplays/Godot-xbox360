@@ -120,6 +120,62 @@ static void xbox360_log_present_sample(double call_ms, double begin_wait_ms,
     total_convert_ms = total_upload_ms = 0.0;
 }
 
+/* Render-scene stages are logged separately from presenter timing so a
+ * console capture can distinguish scene traversal/vertex prep from raster,
+ * post-processing and vblank/present-queue stalls. */
+static void xbox360_log_scene_sample(double total_ms, double geometry_ms,
+        double transparent_ms, double resolve_ms, double post_ms,
+        uint32_t cull_instances, uint32_t transparent_triangles, bool gpu_presented) {
+    static uint32_t calls = 0;
+    static uint32_t gpu_calls = 0;
+    static uint32_t cpu_calls = 0;
+    static uint64_t total_instances = 0;
+    static uint64_t total_transparent = 0;
+    static double window_start_ms = 0.0;
+    static double total_scene_ms = 0.0;
+    static double worst_scene_ms = 0.0;
+    static double total_geometry_ms = 0.0;
+    static double worst_geometry_ms = 0.0;
+    static double total_transparent_ms = 0.0;
+    static double total_resolve_ms = 0.0;
+    static double total_post_ms = 0.0;
+    static double total_prep_ms = 0.0;
+    const double now_ms = xbox360_monotonic_ms();
+    if (window_start_ms == 0.0) window_start_ms = now_ms;
+    ++calls;
+    if (gpu_presented) ++gpu_calls;
+    else ++cpu_calls;
+    total_instances += cull_instances;
+    total_transparent += transparent_triangles;
+    total_scene_ms += total_ms;
+    if (total_ms > worst_scene_ms) worst_scene_ms = total_ms;
+    total_geometry_ms += geometry_ms;
+    if (geometry_ms > worst_geometry_ms) worst_geometry_ms = geometry_ms;
+    total_transparent_ms += transparent_ms;
+    total_resolve_ms += resolve_ms;
+    total_post_ms += post_ms;
+    const double prep_ms = total_ms - geometry_ms - transparent_ms - resolve_ms - post_ms;
+    total_prep_ms += prep_ms > 0.0 ? prep_ms : 0.0;
+    if (now_ms - window_start_ms < 1000.0) return;
+    const double inverse_calls = calls > 0 ? 1.0 / (double)calls : 0.0;
+    xsdk_log_write("XBOX360 SCENE: gpu=%u cpu=%u avg_total_ms=%.2f worst_total_ms=%.2f "
+            "avg_prep_ms=%.2f avg_geometry_ms=%.2f worst_geometry_ms=%.2f "
+            "avg_transparent_ms=%.2f avg_resolve_ms=%.2f avg_post_ms=%.2f "
+            "avg_cull_instances=%.1f avg_transparent_tris=%.1f",
+            (unsigned)gpu_calls, (unsigned)cpu_calls,
+            total_scene_ms * inverse_calls, worst_scene_ms,
+            total_prep_ms * inverse_calls, total_geometry_ms * inverse_calls, worst_geometry_ms,
+            total_transparent_ms * inverse_calls, total_resolve_ms * inverse_calls,
+            total_post_ms * inverse_calls,
+            (double)total_instances * inverse_calls, (double)total_transparent * inverse_calls);
+    calls = gpu_calls = cpu_calls = 0;
+    total_instances = total_transparent = 0;
+    window_start_ms = now_ms;
+    total_scene_ms = worst_scene_ms = 0.0;
+    total_geometry_ms = worst_geometry_ms = 0.0;
+    total_transparent_ms = total_resolve_ms = total_post_ms = total_prep_ms = 0.0;
+}
+
 static bool read_global_gpu_clock(uint64_t &r_ticks) {
     /* Keep the readiness lock held while querying xsdk. finalize() takes the
      * same lock to make the device unavailable before closing it, so an OS
@@ -4947,6 +5003,7 @@ void RasterizerSceneXbox360::render_scene(const Transform &p_cam_transform,
         xsdk_log_write("godot 3D: reflection probes and reflection atlases are unsupported");
     }
     if (!pixels || !depth_buffer || width <= 0 || height <= 0) return;
+    const double scene_start_ms = xbox360_monotonic_ms();
 
     EnvironmentData *environment = environment_owner.getornull(p_environment);
 
@@ -5071,6 +5128,7 @@ void RasterizerSceneXbox360::render_scene(const Transform &p_cam_transform,
         }
     }
 
+    const double geometry_start_ms = xbox360_monotonic_ms();
     if (p_cull_result && p_cull_count > 0) {
         for (int i = 0; i < p_cull_count; ++i) {
             InstanceBase *instance = p_cull_result[i];
@@ -5206,6 +5264,8 @@ void RasterizerSceneXbox360::render_scene(const Transform &p_cam_transform,
         }
     }
 
+    const double geometry_ms = xbox360_monotonic_ms() - geometry_start_ms;
+    const double transparent_start_ms = xbox360_monotonic_ms();
     /* Render opaque geometry first, then transparent triangles back-to-front.
      * Blended fragments do not write depth in the software rasterizer, so the
      * depth buffer still rejects transparent fragments hidden by opaque ones.
@@ -5252,10 +5312,14 @@ void RasterizerSceneXbox360::render_scene(const Transform &p_cam_transform,
         }
     }
     transparent_triangles.clear();
+    const double transparent_ms = xbox360_monotonic_ms() - transparent_start_ms;
 
     /* Collapse multisampled geometry into the base colour/depth surfaces
      * before post-processing, which reads them directly. */
+    const double resolve_start_ms = xbox360_monotonic_ms();
     renderer.resolve_samples();
+    const double resolve_ms = xbox360_monotonic_ms() - resolve_start_ms;
+    const double post_start_ms = xbox360_monotonic_ms();
 
     /* CPU screen-space reflection: reconstruct view-space position and a
      * depth-gradient normal, reflect the view ray, then march it through the
@@ -5665,6 +5729,12 @@ void RasterizerSceneXbox360::render_scene(const Transform &p_cam_transform,
         }
     }
     prune_texture_cache();
+    const double post_ms = xbox360_monotonic_ms() - post_start_ms;
+    const double scene_total_ms = xbox360_monotonic_ms() - scene_start_ms;
+    xbox360_log_scene_sample(scene_total_ms, geometry_ms, transparent_ms, resolve_ms,
+            post_ms, (uint32_t)MAX(0, p_cull_count),
+            (uint32_t)MAX(0, transparent_count),
+            gpu_backend && gpu_backend->will_present());
 }
 
 bool RasterizerSceneXbox360::free(RID p_rid) {
