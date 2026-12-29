@@ -41,4 +41,20 @@ public:
     void reset_after_device_close() { complete(); }
 };
 
+
+/* A submission without a usable fence cannot prove when the GPU stops
+ * referencing its buffers or shader containers. Keep all native allocations
+ * alive until xsdk_gpu_close() has completed. */
+class Xbox360XenosResourceLifetimeGuard {
+    bool untracked_submission;
+public:
+    Xbox360XenosResourceLifetimeGuard() : untracked_submission(false) {}
+    void mark_untracked_submission() { untracked_submission = true; }
+    bool can_release_resources(bool p_all_fences_drained) const {
+        return p_all_fences_drained && !untracked_submission;
+    }
+    bool has_untracked_submission() const { return untracked_submission; }
+    void reset_after_device_close() { untracked_submission = false; }
+};
+
 #endif
