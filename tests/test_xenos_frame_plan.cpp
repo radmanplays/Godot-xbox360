@@ -8,6 +8,18 @@ static void count_rejection(void *p_count) {
 }
 
 int main() {
+    /* Resolved eDRAM is reusable only when the previous frame actually
+     * resolved, XAM did not invalidate the clear, and both clear colours stay
+     * unchanged. */
+    assert(xbox360_xenos_can_reuse_resolved_clear(true,
+            0xFF202020u, 0xFF202020u, 0xFF202020u));
+    assert(!xbox360_xenos_can_reuse_resolved_clear(false,
+            0xFF202020u, 0xFF202020u, 0xFF202020u));
+    assert(!xbox360_xenos_can_reuse_resolved_clear(true,
+            0xFF202020u, 0xFF404040u, 0xFF202020u));
+    assert(!xbox360_xenos_can_reuse_resolved_clear(true,
+            0xFF202020u, 0xFF202020u, 0xFF404040u));
+
     /* The listener fires while the frame can still fall back, not after seal. */
     {
         Xbox360XenosFramePlan listened;
