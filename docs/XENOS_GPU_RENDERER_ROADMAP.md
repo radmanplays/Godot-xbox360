@@ -14,9 +14,9 @@ The Godot renderer has an experimental in-engine Xenos path for a narrow 3D subs
 - xsdk opens the Xenos GPU and display.
 - The backend loads the bootstrap's precompiled vertex and pixel shaders and patches a float4 position/colour vertex layout.
 - Godot still performs scene traversal, transforms, near/far clipping, vertex lighting and triangle preparation on the CPU.
-- Eligible opaque, untextured triangles are copied to a bounded GPU vertex buffer, rasterized with Xenos depth testing, resolved to the current present buffer and fenced.
+- Eligible opaque, untextured triangles are copied to a bounded GPU vertex buffer, rasterized with Xenos depth testing, resolved to the current present buffer and fenced. The current branch uses three display buffers and three matching vertex-buffer slots; the GPU resolve is queued, and a slot fence is waited only when that slot is reused.
 - Textures, transparent geometry, CanvasItems, custom material passes, render targets, post-processing, shadow/reflection requests and non-mesh instances reject the GPU path; the CPU renderer remains the fallback.
-- The CPU scene rasterizer still draws eligible triangles while the GPU list is being prepared. The current path therefore demonstrates GPU command submission but **does not yet save CPU rasterization work or establish a performance win**.
+- PR #32 defers CPU rasterization for eligible triangles and replays those deferred triangles if a later operation rejects the frame. This removes duplicate CPU raster work for accepted frames, but the bounded ledger is not yet a complete typed frame capture/replay system, and no console performance win has been measured.
 
 The baseline does not claim GPU feature parity, GPU scene transforms, GPU texture sampling or runtime validation on physical hardware.
 
