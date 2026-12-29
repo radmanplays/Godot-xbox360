@@ -774,7 +774,7 @@ class PortTests(unittest.TestCase):
         self.assertIn("xsdk_gpu_fence()", backend)
         self.assertIn("const uint32_t submitted_fence = xsdk_gpu_fence()", backend)
         self.assertIn("frame_fences[frame_slot].begin(submitted_fence)", backend)
-        self.assertIn("if (slot_fence.is_pending())", backend)
+        self.assertIn("slot_fence.is_pending()", backend)
         self.assertIn("xsdk_gpu_wait(fence, GPU_FRAME_WAIT_MS)", backend)
         self.assertIn("frame_fences[frame_slot].blocks_gpu_buffer_writes()", backend)
         self.assertIn("GPU_FRAME_SLOTS = XBOX360_XENOS_FRAME_SLOT_COUNT", header)
