@@ -705,8 +705,12 @@ public:
              * of multiplies and a comparison for every pixel. */
             const double raw_left = floor((double)center_x - extent) - 1.0;
             const double raw_right = ceil((double)center_x + extent) + 1.0;
-            const int row_left = (int)CLAMP(raw_left, (double)left, (double)right);
-            const int row_right = (int)CLAMP(raw_right, (double)left, (double)right);
+            const double clipped_left = raw_left < (double)left ? (double)left :
+                    (raw_left > (double)right ? (double)right : raw_left);
+            const double clipped_right = raw_right < (double)left ? (double)left :
+                    (raw_right > (double)right ? (double)right : raw_right);
+            const int row_left = (int)clipped_left;
+            const int row_right = (int)clipped_right;
             int span_left = row_left;
             int span_right = row_right;
             while (span_left <= span_right) {
