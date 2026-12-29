@@ -4752,6 +4752,7 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
                             if (cpu_depth_clear_pending) {
                                 renderer.clear_depth();
                                 cpu_depth_clear_pending = false;
+                                deferred_depth_clear_pending = false;
                             }
                             renderer.draw_triangle(screen[0], screen[1], screen[2], perspective_correct,
                                     texture_pixels, texture_width, texture_height,
@@ -4797,8 +4798,12 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
 bool RasterizerSceneXbox360::flush_deferred() {
     if (deferred_triangles.empty()) return false;
     if (deferred_depth_clear_pending) {
+        /* deferred_renderer and renderer share the same framebuffer/depth
+         * pointers; this clear satisfies both the deferred replay and the
+         * ordinary CPU fallback path. */
         deferred_renderer.clear_depth();
         deferred_depth_clear_pending = false;
+        cpu_depth_clear_pending = false;
     }
     for (uint32_t i = 0; i < deferred_triangles.size(); ++i) {
         const DeferredTriangle &triangle = deferred_triangles[i];
@@ -5133,6 +5138,7 @@ void RasterizerSceneXbox360::render_scene(const Transform &p_cam_transform,
         if (cpu_depth_clear_pending) {
             renderer.clear_depth();
             cpu_depth_clear_pending = false;
+            deferred_depth_clear_pending = false;
         }
         for (int order_index = 0; order_index < transparent_count; ++order_index) {
             const int triangle_index = transparent_order[order_index];
