@@ -287,7 +287,7 @@ texture cache keeps an RGBA8 copy plus a full mip chain for each texture.
 - The CPU fallback shades visible pixels into the 1280x720 framebuffer, converts
   the complete image and uploads it to the display. This remains the path for
   unsupported scenes and operations.
-- The project setting `rendering/xbox360/experimental_xenos_gpu` is on by default.
+- The global project setting `rendering/xbox360/experimental_xenos_gpu` defaults off; `godot-demo/project.godot` explicitly enables it for the Basic3D hardware bring-up scene.
   The hardware `Basic3D.tscn` scene now contains only opaque, untextured 3D meshes,
   a supported clear/background and a non-rendering controller node. Its ambient
   sky contribution is explicitly zero. This removes the visible CanvasItems that
