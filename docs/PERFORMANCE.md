@@ -37,6 +37,12 @@ The host microbenchmark now reports a flat opaque 720p quad against the general
 fragment path. Its results are host-only and should be treated as relative
 algorithm evidence, not an Xbox 360 FPS prediction.
 
+A short GitHub Actions host run on 2026-12-29 (Ubuntu 26.04, GCC 15.2,
+3 frames) measured 3.86 ms/frame for the optimized flat opaque 720p quad and
+5.17 ms/frame for the general fragment path (1.34x). The textured 3D fixture
+measured 13.62 ms/frame. This is a small host sample, not a statistically
+stable benchmark and not a console result.
+
 Eligible Xenos frames also defer the CPU depth-buffer clear, which is not read
 when the GPU presents successfully. If a later operation rejects the GPU frame,
 the deferred CPU reference buffer is cleared before its saved triangles are
