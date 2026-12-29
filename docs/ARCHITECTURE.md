@@ -50,7 +50,7 @@ Pinned Godot/xsdk checkouts and toolchain caches feed the PowerPC workflow. Afte
 
 ## Xenos backend status
 
-The CPU renderer remains the reference and correctness fallback. The first in-engine Xenos path is integrated for opaque, untextured 3D triangles and uses the pinned xSDK shader, vertex-buffer, draw, depth, resolve and fence APIs. It still duplicates CPU rasterization, so no speedup is claimed. `docs/XENOS_BACKEND_DESIGN.md` records the remaining work: safe preflight/command recording, GPU resource and texture lifetimes, textured/indexed meshes, CanvasItem batching, shader translation and environment/render-target passes, followed by deterministic target comparisons and profiling.
+The CPU renderer remains the reference and correctness fallback. The experimental direct-Xenos path submits a narrow opaque, untextured triangle subset using CPU-prepared vertices and indexed buffers; accepted frames defer CPU triangle rasterization and replay the saved triangles if a later operation rejects the frame. The bounded ledger and replay path do not constitute complete scene-command capture, and no console speedup or pixel parity has been measured. The global Xenos setting defaults off; the Basic3D demo explicitly opts in for hardware bring-up. `docs/GPU_RENDERER_BACKEND_DECISION.md` makes Vulkan4xenon the primary adapter experiment; the direct-xsdk path remains a reference while shader fixtures, the real adapter and hardware validation remain open.
 
 ## Why a CPU renderer first?
 
