@@ -48,6 +48,11 @@ Xbox360XenosGpuBackend::Xbox360XenosGpuBackend() {
     initialized = false;
     stats_frames = 0;
     memset(&previous_stats, 0, sizeof(previous_stats));
+    last_system_draws = 0;
+    last_resolve_clear_color = 0xFF000000u;
+    frame_background_vertices = 0;
+    previous_frame_resolved = false;
+    reuse_edram_clear_candidate = false;
     vertex_shader_loaded = false;
     pixel_shader_loaded = false;
 }
@@ -162,26 +167,32 @@ void Xbox360XenosGpuBackend::begin_frame() {
         }
         if (frame_slot_ready) slot_fence.complete();
     }
-    /* Sample the SDK's cumulative counters infrequently. xsdk_gpu_stats
-     * only closes/reopens the CPU command-write window; it does not wait for
-     * the GPU. Its deltas expose ring pressure, swap progress and XAM draws
-     * without adding a per-frame log or synchronization point. */
-    if (initialized && ++stats_frames >= 300u) {
+    /* Snapshot the xSDK counters each frame. This is a CPU-side window
+     * close/reopen, not a GPU wait. XSDK_GPU_STATS.system_draws increments when
+     * XAM submits Guide commands that overwrite eDRAM between title frames. */
+    reuse_edram_clear_candidate = false;
+    if (initialized) {
         XsdkGpuStats current_stats;
         memset(&current_stats, 0, sizeof(current_stats));
         xsdk_gpu_stats(&current_stats);
-        xsdk_log_write("XENOS PERF: frames=300 swaps=%u system_draws=%u waits=%u waited_us=%llu kicks=%u dwords=%llu swap_fence=%u landed=%u",
-                (unsigned)(current_stats.swaps - previous_stats.swaps),
-                (unsigned)(current_stats.system_draws - previous_stats.system_draws),
-                (unsigned)(current_stats.waits - previous_stats.waits),
-                (unsigned long long)(current_stats.waited_us - previous_stats.waited_us),
-                (unsigned)(current_stats.kicks - previous_stats.kicks),
-                (unsigned long long)(current_stats.dwords - previous_stats.dwords),
-                (unsigned)current_stats.swap_fence,
-                (unsigned)current_stats.swap_fence_landed);
-        previous_stats = current_stats;
-        stats_frames = 0;
+        reuse_edram_clear_candidate = previous_frame_resolved &&
+                current_stats.system_draws == last_system_draws;
+        last_system_draws = current_stats.system_draws;
+        if (++stats_frames >= 300u) {
+            xsdk_log_write("XENOS PERF: frames=300 swaps=%u system_draws=%u waits=%u waited_us=%llu kicks=%u dwords=%llu swap_fence=%u landed=%u",
+                    (unsigned)(current_stats.swaps - previous_stats.swaps),
+                    (unsigned)(current_stats.system_draws - previous_stats.system_draws),
+                    (unsigned)(current_stats.waits - previous_stats.waits),
+                    (unsigned long long)(current_stats.waited_us - previous_stats.waited_us),
+                    (unsigned)(current_stats.kicks - previous_stats.kicks),
+                    (unsigned long long)(current_stats.dwords - previous_stats.dwords),
+                    (unsigned)current_stats.swap_fence,
+                    (unsigned)current_stats.swap_fence_landed);
+            previous_stats = current_stats;
+            stats_frames = 0;
+        }
     }
+    frame_background_vertices = 0;
     /* Three vertex buffers match the three display buffers. The GPU can keep
      * up to two resolves queued while the CPU prepares later frames; wait only
      * when a slot is about to be reused, never immediately after submission. */
@@ -271,7 +282,16 @@ bool Xbox360XenosGpuBackend::append_background(uint32_t p_argb) {
 bool Xbox360XenosGpuBackend::begin_scene(uint32_t p_background_argb, bool p_supported) {
     const bool opaque_background = (p_background_argb >> 24) == 0xFFu;
     if (!frame_plan.begin_scene(p_supported && opaque_background)) return false;
-    return append_background(p_background_argb);
+
+    /* Every successful resolve copies the frame and clears eDRAM colour and
+     * depth. Reuse that clear when XAM did not draw since the previous swap
+     * and both the scene and resolve clear colours are unchanged. Otherwise
+     * redraw the full-screen quad to establish known colour/depth contents. */
+    const bool can_reuse_clear = reuse_edram_clear_candidate &&
+            p_background_argb == last_resolve_clear_color &&
+            clear_color == last_resolve_clear_color;
+    frame_background_vertices = can_reuse_clear ? 0u : GPU_BACKGROUND_VERTICES;
+    return frame_background_vertices == 0u || append_background(p_background_argb);
 }
 
 bool Xbox360XenosGpuBackend::append_screen_vertex(
@@ -336,7 +356,7 @@ bool Xbox360XenosGpuBackend::present(uint32_t p_front_buffer_address) {
      * callbacks have completed for this Godot frame. */
     (void)frame_plan.seal_frame();
     if (!initialized || !frame_slot_ready ||
-            !frame_plan.can_submit(GPU_BACKGROUND_VERTICES) || !vertex_buffers[frame_slot]) {
+            !frame_plan.can_submit(frame_background_vertices) || !vertex_buffers[frame_slot]) {
         return false;
     }
 
@@ -355,21 +375,25 @@ bool Xbox360XenosGpuBackend::present(uint32_t p_front_buffer_address) {
     xsdk_gpu_set_shaders(&vertex_shader, &pixel_shader);
     xsdk_gpu_set_vertices(0, xsdk_gpu_address(vertex_buffers[frame_slot]), vertex_bytes);
 
-    xsdk_gpu_set_depth_stencil(&background_depth_state);
-    xsdk_gpu_draw(XSDK_PRIMITIVE_TRIANGLE_LIST, GPU_BACKGROUND_VERTICES);
-    if (vertex_count > GPU_BACKGROUND_VERTICES) {
+    if (frame_background_vertices > 0) {
+        xsdk_gpu_set_depth_stencil(&background_depth_state);
+        xsdk_gpu_draw(XSDK_PRIMITIVE_TRIANGLE_LIST, frame_background_vertices);
+    }
+    if (vertex_count > frame_background_vertices) {
         /* xSDK auto-indexed draws always begin at the currently bound stream
-         * address. Advance stream 0 past the full-screen clear quad so the
-         * scene draw consumes only the submitted mesh vertices. */
-        const uint32_t scene_vertex_offset = GPU_BACKGROUND_VERTICES * XENOS_VERTEX_STRIDE;
+         * address. Skip the optional full-screen clear quad when the previous
+         * resolve's eDRAM clear is still valid. */
+        const uint32_t scene_vertex_offset = frame_background_vertices * XENOS_VERTEX_STRIDE;
         xsdk_gpu_set_vertices(0,
                 xsdk_gpu_address(vertex_buffers[frame_slot]) + scene_vertex_offset,
                 vertex_bytes - scene_vertex_offset);
         xsdk_gpu_set_depth_stencil(&scene_depth_state);
-        xsdk_gpu_draw(XSDK_PRIMITIVE_TRIANGLE_LIST, vertex_count - GPU_BACKGROUND_VERTICES);
+        xsdk_gpu_draw(XSDK_PRIMITIVE_TRIANGLE_LIST, vertex_count - frame_background_vertices);
     }
 
     xsdk_gpu_resolve(p_front_buffer_address, width, height, clear_color);
+    last_resolve_clear_color = clear_color;
+    previous_frame_resolved = true;
     const uint32_t submitted_fence = xsdk_gpu_fence();
     if (!frame_fences[frame_slot].begin(submitted_fence)) {
         /* begin_frame() proves the selected slot is idle; keep the submitted
@@ -420,6 +444,9 @@ void Xbox360XenosGpuBackend::finalize() {
     vertex_shader_loaded = false;
     initialized = false;
     frame_slot_ready = false;
+    frame_background_vertices = 0;
+    previous_frame_resolved = false;
+    reuse_edram_clear_candidate = false;
     frame_plan.begin_frame(false, 0);
     width = 0;
     height = 0;
