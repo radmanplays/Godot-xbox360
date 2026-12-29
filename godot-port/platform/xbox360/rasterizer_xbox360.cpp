@@ -1420,7 +1420,6 @@ static int xbox360_clip_depth_plane(const Xbox360ClipVertex *input, int input_co
                 output[output_count].color = xbox360_lerp_color(a.color, b.color, t);
                 output[output_count].uv = a.uv + (b.uv - a.uv) * t;
                 output[output_count].source_vertex = -1;
-                output[output_count].source_vertex = -1;
                 ++output_count;
             }
         } else if (!inside_a && inside_b) {
@@ -1430,6 +1429,7 @@ static int xbox360_clip_depth_plane(const Xbox360ClipVertex *input, int input_co
                 output[output_count].view_position = a.view_position + (b.view_position - a.view_position) * t;
                 output[output_count].color = xbox360_lerp_color(a.color, b.color, t);
                 output[output_count].uv = a.uv + (b.uv - a.uv) * t;
+                output[output_count].source_vertex = -1;
                 ++output_count;
             }
             if (output_count < 8) output[output_count++] = b;
