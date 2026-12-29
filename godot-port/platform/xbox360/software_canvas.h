@@ -578,7 +578,6 @@ public:
             return;
         }
         for (int64_t py = top; py < bottom; ++py) {
-            uint32_t *row = pixels + (size_t)py * (size_t)width;
             for (int64_t px = left; px < right; ++px) put_pixel((int)px, (int)py, color);
         }
     }
