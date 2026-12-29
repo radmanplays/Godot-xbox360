@@ -239,7 +239,6 @@ public:
         return gpu_ready && sealed && scene_started_value &&
                 rejection_mask == XBOX360_XENOS_REJECT_NONE &&
                 vertex_count_value >= p_background_vertex_count &&
-                p_background_vertex_count > 0 &&
                 ((vertex_count_value - p_background_vertex_count) % 3u) == 0u;
     }
 
