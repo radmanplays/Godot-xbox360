@@ -745,6 +745,7 @@ public:
         const int max_y = (int)ceilf(max_y_f >= clip_bottom ? (float)(clip_bottom - 1) : max_y_f);
 
         const double inverse_area = 1.0 / area;
+        const bool flat_color = color_a == color_b && color_b == color_c;
         const double edge0_x_step = -((double)b.y - a.y);
         const double edge1_x_step = -((double)c.y - b.y);
         const double edge2_x_step = -((double)a.y - c.y);
@@ -766,11 +767,15 @@ public:
             for (int x = min_x + first; x <= min_x + last; ++x,
                     e0 += edge0_x_step, e1 += edge1_x_step, e2 += edge2_x_step) {
                 if (!edge_accept(e0, a, b) || !edge_accept(e1, b, c) || !edge_accept(e2, c, a)) continue;
-                const float weight_a = (float)(e1 * inverse_area);
-                const float weight_b = (float)(e2 * inverse_area);
-                const float weight_c = (float)(e0 * inverse_area);
-                put_pixel(x, y, interpolate_argb(color_a, color_b, color_c,
-                        weight_a, weight_b, weight_c));
+                if (flat_color) {
+                    put_pixel(x, y, color_a);
+                } else {
+                    const float weight_a = (float)(e1 * inverse_area);
+                    const float weight_b = (float)(e2 * inverse_area);
+                    const float weight_c = (float)(e0 * inverse_area);
+                    put_pixel(x, y, interpolate_argb(color_a, color_b, color_c,
+                            weight_a, weight_b, weight_c));
+                }
             }
             row_e0 += edge0_y_step;
             row_e1 += edge1_y_step;
