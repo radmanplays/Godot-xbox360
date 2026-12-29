@@ -108,6 +108,6 @@ Do not try to call Godot 3.5's GLES renderer through a pretend GL implementation
 
 ## Current state and honesty boundary
 
-The existing in-engine direct-Xenos backend is still only a narrow opaque/untextured 3D bring-up path. Godot still prepares and CPU-rasterizes those triangles, so it has not yet demonstrated a CPU-time reduction or a speedup. The current successful PowerPC build validates the Godot Xbox 360 runtime/templates, not Vulkan4xenon integration. The current editor build validates exporter compilation, not a completed export workflow until the editor smoke workflow passes.
+The in-engine direct-Xenos backend remains a narrow opaque/untextured 3D bring-up path. Godot prepares candidate geometry on the CPU, but accepted frames now defer CPU triangle rasterization and replay the saved triangles when a later operation rejects the frame. This removes that CPU raster work in the supported source path, but no end-to-end CPU-time reduction or speedup has been established on physical hardware. The current PowerPC build validates the Godot Xbox 360 runtime/templates, not Vulkan4xenon integration. The editor exporter workflow validates exporter compilation and its smoke fixture, not runtime console export correctness.
 
 The compatibility matrix is now documented, but no Vulkan4xenon code is linked into Godot at this decision point. No Xbox 360 hardware is available in this environment, so visual correctness, boot behavior and performance must be confirmed by a physical-console test.
