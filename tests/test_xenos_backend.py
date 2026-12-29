@@ -112,7 +112,9 @@ class XenosBackendTests(unittest.TestCase):
 
     def test_gpu_eligible_frames_defer_unused_cpu_depth_clear(self):
         source = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
-        self.assertIn("bool cpu_depth_clear_pending = gpu_backend && gpu_backend->will_present()", source)
+        header = (PORT / "rasterizer_xbox360.h").read_text(encoding="utf-8")
+        self.assertIn("bool cpu_depth_clear_pending;", header)
+        self.assertIn("cpu_depth_clear_pending = gpu_backend && gpu_backend->will_present()", source)
         self.assertIn("if (!cpu_depth_clear_pending) renderer.clear_depth();", source)
         self.assertIn("deferred_depth_clear_pending = cpu_depth_clear_pending;", source)
         self.assertIn("if (deferred_depth_clear_pending) {", source)
