@@ -120,6 +120,8 @@ class XenosBackendTests(unittest.TestCase):
         mesh = source[source.index("void RasterizerSceneXbox360::render_mesh_instance"):
                       source.index("void RasterizerSceneXbox360::render_scene")]
         self.assertIn("const bool pre_cull_static_vertices = cache_projected_vertices", mesh)
+        self.assertIn("if (cache_projected_vertices) cached_projected_positions.resize(vertex_count);", mesh)
+        self.assertIn("if (pre_cull_static_vertices) {", mesh)
         self.assertIn("!use_skinning && blend_shapes.size() == 0", mesh)
         self.assertIn("get_static_view_position", mesh)
         self.assertIn("pre_depths_finite", mesh)
