@@ -363,14 +363,32 @@ class XenosBackendTests(unittest.TestCase):
         present = source[source.index("bool Xbox360XenosGpuBackend::present"):
                          source.index("void Xbox360XenosGpuBackend::finalize")]
         self.assertIn("frame_plan.can_submit(frame_background_vertices)", present)
-        self.assertIn("if (frame_background_vertices > 0)", present)
-        self.assertIn("xsdk_gpu_draw(XSDK_PRIMITIVE_TRIANGLE_LIST, frame_background_vertices)", present)
-        self.assertIn("vertex_count > frame_background_vertices", present)
-        self.assertIn("frame_background_vertices * XENOS_VERTEX_STRIDE", present)
+        self.assertIn("const uint32_t index_count = frame_plan.vertex_count();", present)
+        self.assertIn("vertex_indexer.get_vertex_count()", present)
+        self.assertIn("xsdk_gpu_invalidate(xsdk_gpu_address(index_buffers[frame_slot]), index_bytes)", present)
+        self.assertIn("xsdk_gpu_draw_indexed(XSDK_PRIMITIVE_TRIANGLE_LIST, index_address", present)
+        self.assertIn("index_count - frame_background_vertices, false", present)
+        self.assertNotIn("xsdk_gpu_draw(XSDK_PRIMITIVE_TRIANGLE_LIST", present)
         self.assertIn("last_resolve_clear_color = clear_color;", present)
         self.assertIn("previous_frame_resolved = true;", present)
         self.assertIn("++background_quads_reused;", present)
         self.assertIn("++background_quads_drawn;", present)
+
+    def test_xenos_backend_deduplicates_vertices_into_indexed_draws(self):
+        header = (PORT / "xenos_gpu_backend.h").read_text(encoding="utf-8")
+        source = (PORT / "xenos_gpu_backend.cpp").read_text(encoding="utf-8")
+        helper = (PORT / "xenos_index_stream.h").read_text(encoding="utf-8")
+
+        self.assertIn("GPU_HASH_CAPACITY = 131072", header)
+        self.assertIn("volatile uint32_t *index_buffers[GPU_FRAME_SLOTS];", header)
+        self.assertIn("Xbox360XenosVertexIndexer vertex_indexer;", header)
+        self.assertIn("vertex_indexer.find_or_insert(key, vertex_index, inserted)", source)
+        self.assertIn("xbox360_xenos_pack_indices_be", source)
+        self.assertIn("xsdk_gpu_draw_indexed", source)
+        self.assertIn("xsdk_gpu_invalidate(xsdk_gpu_address(index_buffers[frame_slot]), index_bytes)", source)
+        self.assertIn("memcmp(keys[index].words, key.words, sizeof(key.words)) == 0", helper)
+        self.assertIn("bool find_or_insert", helper)
+        self.assertIn("r_inserted = false;", helper)
 
     def test_renderer_records_viewport_blit_canvas_and_transparency_rejections(self):
         source = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
