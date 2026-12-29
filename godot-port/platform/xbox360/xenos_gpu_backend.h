@@ -6,6 +6,7 @@
 #include "software_3d.h"
 #include "xenos_frame_plan.h"
 #include "xenos_fence_guard.h"
+#include "xenos_index_stream.h"
 #include "xsdk/gpu.h"
 #include "xsdk/shader.h"
 
@@ -22,7 +23,11 @@ public:
     enum {
         /* 49,152 * 20-byte vertices = 960 KiB per slot, 2.81 MiB total.
          * Stay below the 65,535 auto-indexed vertex-count ceiling. */
+        /* The frame-plan capacity bounds index entries, not unique vertices.
+         * All indices are 16-bit and stay below the xSDK 65,535 draw limit. */
         GPU_VERTEX_CAPACITY = 49152,
+        GPU_HASH_CAPACITY = 131072,
+        GPU_INDEX_BUFFER_BYTES = GPU_VERTEX_CAPACITY * 2,
         GPU_BACKGROUND_VERTICES = 6,
         GPU_FRAME_WAIT_MS = 1000,
         GPU_FRAME_SLOTS = XBOX360_XENOS_FRAME_SLOT_COUNT
@@ -37,6 +42,10 @@ private:
     XsdkShader vertex_shader;
     XsdkShader pixel_shader;
     volatile uint32_t *vertex_buffers[GPU_FRAME_SLOTS];
+    volatile uint32_t *index_buffers[GPU_FRAME_SLOTS];
+    Xbox360XenosVertexIndexer vertex_indexer;
+    uint32_t pending_index;
+    bool pending_index_valid;
     Xbox360XenosFenceGuard frame_fences[GPU_FRAME_SLOTS];
     uint32_t frame_slot;
     bool frame_slot_ready;
@@ -65,6 +74,7 @@ private:
     XsdkBlendState blend_state;
 
     bool append_vertex(float x, float y, float z, float w, uint32_t argb);
+    bool append_index(uint32_t index);
     bool append_background(uint32_t argb);
     bool append_screen_vertex(const Xbox360Software3DVertex &vertex,
             bool p_perspective, float p_near, float p_far);
