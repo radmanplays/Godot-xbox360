@@ -287,9 +287,9 @@ bool Xbox360XenosGpuBackend::begin_scene(uint32_t p_background_argb, bool p_supp
      * depth. Reuse that clear when XAM did not draw since the previous swap
      * and both the scene and resolve clear colours are unchanged. Otherwise
      * redraw the full-screen quad to establish known colour/depth contents. */
-    const bool can_reuse_clear = reuse_edram_clear_candidate &&
-            p_background_argb == last_resolve_clear_color &&
-            clear_color == last_resolve_clear_color;
+    const bool can_reuse_clear = xbox360_xenos_can_reuse_resolved_clear(
+            reuse_edram_clear_candidate, last_resolve_clear_color,
+            p_background_argb, clear_color);
     frame_background_vertices = can_reuse_clear ? 0u : GPU_BACKGROUND_VERTICES;
     return frame_background_vertices == 0u || append_background(p_background_argb);
 }
