@@ -4491,6 +4491,9 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
         normal_scale = CLAMP(normal_scale, 0.0f, 1.0f);
         const bool normal_map_requested = normal_texture.is_valid();
         const bool normal_map_attributes_valid = has_normals && has_tangents && has_uvs;
+        const bool need_normal_attributes = has_normals && !material_unshaded;
+        const bool need_tangent_attributes = normal_map_requested &&
+                normal_map_attributes_valid && !material_unshaded;
         if (gpu_backend && (normal_map_requested || use_alpha_scissor || surface_transparent)) {
             gpu_backend->mark_unsupported();
         }
@@ -4639,18 +4642,23 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
         const auto prepare_vertex = [&](int vertex) {
             if (vertex_ready[vertex] & 1u) return;
             Vector3 local_position = vertex_read[vertex];
-            Vector3 local_normal = has_normals ? normal_read[vertex] : Vector3();
-            Vector3 local_tangent = has_tangents ?
+            /* Unshaded surfaces never consume normals or tangents. Do not
+             * read/copy those arrays for flat materials; lit and normal-mapped
+             * materials keep their original attribute path. */
+            Vector3 local_normal = need_normal_attributes ? normal_read[vertex] : Vector3();
+            Vector3 local_tangent = need_tangent_attributes ?
                     Vector3(tangent_read[vertex * 4], tangent_read[vertex * 4 + 1],
                             tangent_read[vertex * 4 + 2]) : Vector3();
-            float tangent_handedness = has_tangents ? (float)tangent_read[vertex * 4 + 3] : 1.0f;
+            float tangent_handedness = need_tangent_attributes ?
+                    (float)tangent_read[vertex * 4 + 3] : 1.0f;
             Color local_color = has_colors ? color_read[vertex] : default_color;
             Vector2 local_uv = has_uvs ? uv_read[vertex] : Vector2();
             if (blend_shapes.size() > 0) {
                 const Color base_color = has_colors ? color_read[vertex] : default_color;
                 local_position = vertex_read[vertex] * blend_shape_base_weight;
-                if (has_normals) local_normal = normal_read[vertex] * blend_shape_base_weight;
-                if (has_tangents) {
+                if (need_normal_attributes)
+                    local_normal = normal_read[vertex] * blend_shape_base_weight;
+                if (need_tangent_attributes) {
                     local_tangent = Vector3(tangent_read[vertex * 4],
                             tangent_read[vertex * 4 + 1], tangent_read[vertex * 4 + 2]) *
                             blend_shape_base_weight;
@@ -4665,11 +4673,11 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
                     const float weight = blend_weight_read[shape.shape_index];
                     if (!(weight != 0.0f) || weight != weight) continue;
                     local_position += shape.vertices[vertex] * weight;
-                    if (has_normals) {
+                    if (need_normal_attributes) {
                         local_normal += (shape.has_normals ? shape.normals[vertex] :
                                 normal_read[vertex]) * weight;
                     }
-                    if (has_tangents) {
+                    if (need_tangent_attributes) {
                         if (shape.has_tangents) {
                             local_tangent += Vector3(shape.tangents[vertex * 4],
                                     shape.tangents[vertex * 4 + 1],
@@ -4715,12 +4723,12 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
                 if (used_weight > 1.0e-6f) {
                     local_position = skin_basis.xform(local_position) + skin_origin;
                     const float determinant = skin_basis.determinant();
-                    if (has_normals) {
+                    if (need_normal_attributes) {
                         const Basis skin_normal_basis = fabsf(determinant) > 1.0e-8f ?
                                 skin_basis.inverse().transposed() : skin_basis;
                         local_normal = skin_normal_basis.xform(local_normal).normalized();
                     }
-                    if (has_tangents) {
+                    if (need_tangent_attributes) {
                         local_tangent = skin_basis.xform(local_tangent);
                         if (determinant < 0.0f) tangent_handedness = -tangent_handedness;
                     }
