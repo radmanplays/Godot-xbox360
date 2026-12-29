@@ -45,7 +45,7 @@ CanvasItem rejection that previously forced the entire frame through the
 1280x720 software renderer. Performance is logged as
 `XBOX360 PERF: fps=... avg_frame_ms=... worst_frame_ms=...`.
 
-Press Y on controller 0 (or F1 on a keyboard) to switch scenes. The hardware
+Press Y on any connected controller (or F1 on a keyboard) to switch scenes. The hardware
 scene uses a non-rendering `Node` for this input path; the desktop/demo scenes
 retain the on-screen button. The Xbox OS maps `INPUT_GAMEPAD_Y` to
 `JOY_XBOX_Y` (Godot button index 3). The switch handler consumes the
