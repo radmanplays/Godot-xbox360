@@ -10,6 +10,7 @@ const GAMEPAD_BUTTON := JOY_XBOX_Y
 var index := 0
 
 func _ready() -> void:
+    set_process_input(true)
     call_deferred("_sync_index")
 
 func _sync_index() -> void:
