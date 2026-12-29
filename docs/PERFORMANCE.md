@@ -126,15 +126,47 @@ contiguous row writes. The full-screen rectangle microbenchmark showed no
 repeatable benefit on the host runner, so that path is retained for code-path
 simplicity but is not counted as a measured performance win.
 
-## Larger Xenos opaque-scene budget
+## Larger Xenos opaque-scene budget and packed vertices
 
 The GPU vertex slot now holds 49,152 screen-space vertices instead of 32,768.
-At the current 32-byte vertex stride this allocates 1.5 MiB per frame slot
-(4.5 MiB across the three rotating slots). The capacity remains below xSDK's
-16-bit auto-indexed draw-count limit and leaves room for the six background
-vertices, so it admits 16,382 opaque triangles in one frame before the backend
-falls back. This increases the eligible scene-size ceiling; it does not reduce
-the cost of a frame that was already below the old limit.
+Each vertex is four position floats plus one packed RGBA8 colour word (20 bytes),
+rather than eight floats (32 bytes). That allocates 960 KiB per frame slot
+(2.81 MiB across the three rotating slots), down from 1.5 MiB per slot and
+4.5 MiB total. The 49,152 capacity remains below xSDK's 16-bit auto-indexed
+draw-count limit: a frame with the six-vertex background quad admits 16,382
+opaque triangles; a frame that safely reuses eDRAM's clear can admit 16,384.
+This increases the eligible scene-size ceiling and reduces bytes written and
+invalidated for every submitted vertex, but does not reduce the cost of a frame
+that was already below the old 32,768-vertex limit.
+
+The packed colour format was checked against the pinned xSDK implementation
+and its own `tests/test_vertex.c`: `XSDK_VERTEX_UBYTE4N` reads normalized
+unsigned bytes, while `W,Z,Y,X` component picks restore the intended RGBA
+channel order from big-endian PowerPC memory. A standalone host fixture checks
+the packed values; PowerPC CI compiles the actual declaration. A console pixel
+test is still required to verify hardware fetch and displayed colour.
+
+## Reusing resolved Xenos eDRAM clears
+
+The pinned xSDK resolve path copies the frame and clears both eDRAM colour and
+depth. The SDK's `XsdkGpuStats.system_draws` counter records when XAM submits
+Guide/system draws that overwrite eDRAM between title frames. At the start of
+each frame, the backend snapshots this counter without waiting for GPU
+completion. It omits the six-vertex full-screen background quad only when the
+previous frame successfully queued a resolve, the system-draw counter is
+unchanged, and both the scene background and next resolve clear colours match
+the clear colour left by that resolve. Any XAM draw, changed background or
+changed resolve colour retains the original full-screen clear.
+The frame-plan supports zero background vertices and still validates that the
+remaining scene stream is a complete triangle list.
+
+The 300-frame `XENOS PERF` summary reports how many background quads were
+submitted versus how many clears were reused (`bg_drawn` / `bg_reused`), in
+addition to xSDK ring waits, wait time, dwords, kicks, swaps and system draws.
+This is a full-screen GPU fill-rate and command-stream optimization, but its
+console benefit has not yet been measured. The fail-closed fallback continues
+to restore the CPU clear and replay all saved triangles if a later operation
+rejects the GPU frame.
 
 ## Indexed-mesh and 2D scanline work
 
@@ -174,15 +206,16 @@ Only a physical Xenos run can confirm the hardware fetch and frame-time effect.
 
 ## Xenos runtime performance counters
 
-The Xenos backend now emits one `XENOS PERF` summary every 300 backend frames.
-It reports SDK command dwords/kicks, ring waits and time spent waiting,
-presentation swaps, XAM system draws, and the most recent swap-fence state.
-The pinned xSDK implementation confirms that `xsdk_gpu_stats` only closes and
-reopens the CPU command-write window to snapshot counters; it does not wait for
-GPU completion. This is diagnostic instrumentation, not a performance result.
-It is intended to show whether the GPU command ring is stalling, whether
-presentation is progressing, and whether XAM is drawing into eDRAM between
-frames.
+The Xenos backend samples `XsdkGpuStats` once per backend frame and
+emits one `XENOS PERF` summary every 300 frames. It reports SDK command
+dwords/kicks, ring waits and time spent waiting, presentation swaps, XAM system
+draws, the most recent swap-fence state, and the number of background quads
+drawn versus eDRAM clears reused. The pinned xSDK implementation confirms that
+`xsdk_gpu_stats` only closes/reopens the CPU command-write window to snapshot
+counters; it does not wait for GPU completion. This is diagnostic
+instrumentation, not a performance result. It is intended to show whether the
+GPU command ring is stalling, whether presentation is progressing, and whether
+XAM is drawing into eDRAM between frames.
 
 A 20-frame GitHub Actions host run on 2026-12-29 measured 13.99 ms/frame for the
 textured 720p software 3D fixture, 20.44 ms/frame for the 720p textured/blended
