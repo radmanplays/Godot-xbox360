@@ -120,6 +120,12 @@ class XenosBackendTests(unittest.TestCase):
         self.assertIn("if (gpu_opt_in && !gpu_backend.initialize(width, height))", source)
         self.assertIn("xbox360/experimental_xenos_gpu=true", project)
 
+    def test_basic3d_reports_fps_from_elapsed_sample_time(self):
+        script = (DEMO / "scripts/Basic3D.gd").read_text(encoding="utf-8")
+        self.assertIn("var average_fps := float(sample_frames) / sample_elapsed", script)
+        self.assertIn('fps=%.2f avg_frame_ms=%.2f worst_frame_ms=%.2f', script)
+        self.assertNotIn("fps=%d", script)
+
     def test_basic3d_hardware_scene_is_gpu_eligible_and_y_switches(self):
         scene = (DEMO / "scenes/Basic3D.tscn").read_text(encoding="utf-8")
         script = (DEMO / "scripts/Basic3D.gd").read_text(encoding="utf-8")
