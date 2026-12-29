@@ -926,11 +926,18 @@ class PortTests(unittest.TestCase):
                 ("docs/PORT_STATUS.md", status)):
             self.assertNotIn("Nobody has run this title on a console", text, name)
             self.assertIn("0.5 FPS", text, name)
-        # The editor export smoke test is still open, so the docs must not claim it passed.
-        self.assertIn("editor build job is green", readme)
-        self.assertNotIn("editor workflow run remains open", readme)
-        self.assertIn("successful non-cancelled editor workflow run remains open", roadmap)
-
+        # CI builds the current head, so "pending build" wording is stale.
+        for name in ("README.md", "docs/PORT_STATUS.md", "docs/IMPLEMENTATION_CHECKLIST.md",
+                "docs/ROADMAP.md", "godot-port/platform/xbox360/PORTING_NOTES.md"):
+            text = (ROOT / name).read_text(encoding="utf-8")
+            for stale in ("PowerPC build verification pending", "PowerPC CI run pending",
+                    "requires a fresh pinned PowerPC build", "PowerPC cross-build and XEX packaging run is required",
+                    "PowerPC template build and host editor/exporter validation are still in progress"):
+                self.assertNotIn(stale, text, name)
+        # The smoke test passes with synthetic templates; docs must not call it open.
+        self.assertIn("export smoke test passes with synthetic templates", readme)
+        self.assertNotIn("export smoke test is still open", readme)
+        self.assertNotIn("editor workflow run remains open", roadmap)
 
     def test_audio_driver_reports_open_and_cleanup_failures(self):
         source = (PORT / "audio_driver_xsdk.cpp").read_text(encoding="utf-8")
@@ -1810,6 +1817,24 @@ int main(void) {
         self.assertIn("RENDER_TARGET_NO_SAMPLING", update)
         self.assertIn("target->used = false", source)
 
+
+    def test_light_shadows_and_sky_reflections_are_reported(self):
+        platform = ROOT / "godot-port/platform/xbox360"
+        renderer = (platform / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
+        header = (platform / "rasterizer_xbox360.h").read_text(encoding="utf-8")
+        self.assertIn("RasterizerStorageXbox360::canvas_light_shadow_buffer_create", renderer)
+        self.assertIn("unsupported feature: 2D light shadows", renderer)
+        self.assertIn("sky radiance and reflection maps are unsupported", renderer)
+        self.assertIn("unsupported_canvas_light_shadows_logged = false", header)
+        self.assertIn("unsupported_sky_reflections_logged = false", header)
+
+    def test_disabled_engine_modules_stay_recorded(self):
+        detect = (ROOT / "godot-port/platform/xbox360/detect.py").read_text(encoding="utf-8")
+        features = (ROOT / "FEATURES.md").read_text(encoding="utf-8")
+        for module in ("enet", "upnp", "gdnative", "webm", "mobile_vr"):
+            flag = "module_%s_enabled" % module
+            self.assertRegex(detect, flag + r"\W+False")
+            self.assertIn(flag, features)
 
     def test_viewport_unsupported_flags_are_reported(self):
         header = (PORT / "rasterizer_xbox360.h").read_text(encoding="utf-8")

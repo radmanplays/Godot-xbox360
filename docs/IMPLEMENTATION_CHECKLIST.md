@@ -8,10 +8,10 @@ Persistent execution ledger for docs/ROADMAP.md. Update it when implementation o
 |---|---|---|
 | Preserve Godot 3.5.3 and xsdk pins | IMPLEMENTED | Versions recorded in README.md, FEATURES.md and build scripts |
 | Idempotent overlay installer and source patchers | IMPLEMENTED | install_godot_port.sh, patch_godot_xbox360.py and xsdk patchers; repeat clean-checkout fixtures |
-| PowerPC compiler selection, xsdk link and XEX packager | IMPLEMENTED | detect.py, platform SCsub and build_godot_port.sh; rebuild current head |
+| PowerPC compiler selection, xsdk link and XEX packager | VERIFIED | detect.py, platform SCsub and build_godot_port.sh; PR #26 current-main-equivalent PowerPC Debug/Release build and XEX packaging passed in [run 52347459894](https://github.com/radmanplays/Godot-xbox360/actions/runs/52347459894); console execution remains unverified |
 | One-command clean setup with prerequisite diagnostics | IMPLEMENTED | `scripts/setup.sh` supports `--check`/`--build`, validates Python/Godot/xsdk pins and reports missing build tools; `tests/test_release_tools.py` covers preflight cases. Target build remains separate. |
-| Reproducible template metadata and artifact manifest | IMPLEMENTED | `write_build_manifest.py`, `verify_build_manifest.py`, CI artifact names with `VERSION`/commit, and `package_release.py` checksums/manifests. `VERSION` now matches `0.7.0-experimental`; `ci_checks.sh` and `test_release_tools.py` guard the version/CHANGELOG match. Current-head PowerPC CI run pending. |
-| SCons overlay path resolution without Python `__file__` | IMPLEMENTED | `platform/xbox360/SCsub` uses `env.Dir("#platform/xbox360")` and `env.File("#platform/xbox360/title_metadata.py")`; `test_scaffold.py` executes the SConscript with a mock env and no `__file__`. PowerPC build verification pending. |
+| Reproducible template metadata and artifact manifest | IMPLEMENTED | `write_build_manifest.py`, `verify_build_manifest.py`, CI artifact names with `VERSION`/commit, and `package_release.py` checksums/manifests. `VERSION` now matches `0.7.0-experimental`; `ci_checks.sh` and `test_release_tools.py` guard the version/CHANGELOG match. The pinned PowerPC workflow passes in CI. |
+| SCons overlay path resolution without Python `__file__` | IMPLEMENTED | `platform/xbox360/SCsub` uses `env.Dir("#platform/xbox360")` and `env.File("#platform/xbox360/title_metadata.py")`; `test_scaffold.py` executes the SConscript with a mock env and no `__file__`. The pinned PowerPC workflow passes in CI. |
 | Overflow-safe C++/Python XEX version validation | IMPLEMENTED | `parse_version` and both Python validators accumulate bounded ASCII components with 4/4/16/8-bit limits before overflow; `test_xex_metadata_patch.py` compares C++ and Python accept/reject/value results for boundaries, malformed and 4096-digit inputs. |
 
 ## Stage 1 — OS and engine services
@@ -68,7 +68,7 @@ Persistent execution ledger for docs/ROADMAP.md. Update it when implementation o
 
 | Item | Status | Evidence / next action |
 |---|---|---|
-| Native Xbox 360 editor export platform and sidecar PCK contract | IMPLEMENTED | export/export.cpp; `validate_editor_export.sh` fixtures updated; host-editor CI run pending |
+| Native Xbox 360 editor export platform and sidecar PCK contract | IMPLEMENTED | export/export.cpp; `validate_editor_export.sh` fixtures updated; host-editor CI export passes |
 | Debug/release template parameterization | IMPLEMENTED | platform SCsub and build script; current artifacts not built here |
 | Per-XEX source/revision/title/size/SHA-256 manifest | IMPLEMENTED | `write_build_manifest.py` invoked after packaging; `tests/test_build_manifest.py` passed in local host suite |
 | Preset persistence, include/exclude and script-mode export tests | IMPLEMENTED | `validate_editor_export.sh` has three presets, include/exclude, text/binary scripts, default bundle templates and repeat-export assertions; `inspect_pck.py` host tests pass; Godot CI run pending |
@@ -84,7 +84,7 @@ Persistent execution ledger for docs/ROADMAP.md. Update it when implementation o
 | Persistent ordered implementation ledger | IMPLEMENTED | This file |
 | Host helper/structural test infrastructure | IMPLEMENTED | tests/test_port.py, tests/test_export_workflow.py and portable C++ fixtures |
 | Clean-checkout install, patch idempotence and generated-file cleanliness | IMPLEMENTED | `scripts/ci_checks.sh` runs syntax/format/pin/generated-file checks and host tests; the final local run passed before commit |
-| Headless import/export fixtures using real projects/resources | IMPLEMENTED | `validate_editor_export.sh` creates input-map/2D/script/resource/include-exclude fixtures and runs headless import+exports; requires CI host-editor build and is not executed here |
+| Headless import/export fixtures using real projects/resources | IMPLEMENTED | `validate_editor_export.sh` creates input-map/2D/script/resource/include-exclude fixtures and runs headless import+exports; passes in CI with synthetic templates |
 | CPU renderer performance and memory regression benchmarks | IMPLEMENTED | `run_benchmarks.sh` plus 3D and 2D canvas benchmarks; smoke tests pass; no console performance claim |
 | Remove duplicate manual packaging paths | NOT STARTED | Retain legacy helper until native exporter is validated |
 

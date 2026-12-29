@@ -29,6 +29,26 @@ The baseline does not claim GPU feature parity, GPU scene transforms, GPU textur
 5. **No unsupported silent success.** Unsupported shaders, texture formats and viewport flags must be reported and routed to CPU fallback.
 6. **Keep measurements honest.** A passing host test or PowerPC compile is not proof of correct pixels or faster rendering on console.
 
+## Performance eligibility filter
+
+A GPU feature belongs on the implementation path only when its workload is expected to amortize CPU preparation, uploads, command recording, synchronization, eDRAM transitions and resolve/presentation. Compare complete frame costs, not isolated raster throughput:
+
+- CPU path: scene preparation + CPU raster/shading + framebuffer conversion/upload.
+- GPU path: scene preparation + resource/geometry upload + command submission + GPU execution + fence/wait + resolve/presentation.
+
+Prioritize only these workload classes, and keep each conditional until measured on console:
+
+1. **Large or frequently reused opaque 3D meshes:** GPU vertex/index buffers and vertex-shader transforms can remove repeated per-vertex CPU transforms and per-pixel CPU rasterization. Prioritize static/reused meshes or large vertex counts; do not upload small, fully dynamic meshes every frame.
+2. **Large textured 3D surfaces with stable textures:** GPU sampling can replace CPU texel filtering and avoid per-frame texture copies when the texture stays resident and covers enough pixels to repay upload and cache costs.
+3. **High-volume 2D batches:** GPU CanvasItem draws are candidates only when many compatible quads/primitives can be batched while preserving painter order. Small UI overlays and a few rectangles should stay on the CPU path.
+4. **Large full-screen post-process passes:** consider GPU effects only when intermediate surfaces remain GPU-resident and avoid CPU readback/re-upload. Small targets or multi-pass effects whose eDRAM/resolve traffic dominates remain CPU candidates.
+5. **Off-screen Viewports:** accelerate only when render, resolve and subsequent sampling stay on the GPU. A Viewport that must be copied back to CPU pixels for composition is not a GPU win by default.
+6. **High-vertex skinning or dense lighting:** move these to vertex/fragment shaders only when representative mesh size or shaded pixel count is high enough to beat uniform uploads, shader cost and synchronization.
+
+Do not prioritize GPU compute particle simulation: the pinned Vulkan4xenon capability contract has no compute stage. Keep particle simulation, physics, small draw lists, infrequent texture updates and CPU-only gameplay work on the CPU. Do not expand transparency, complex shader, shadow or reflection support merely for feature count; add them only after a workload-specific performance case and parity path exist.
+
+Every candidate must include a break-even workload description and report CPU preparation, bytes uploaded, GPU time, fence wait, resolve time, frame latency and peak memory. If the measured GPU path is not faster end to end, keep that workload on CPU and do not count it as a renderer optimization.
+
 ## Milestone 0 — establish a safe GPU submission contract
 
 **Goal:** make the currently narrow draw path bounded, deterministic and testable before adding features.
@@ -41,7 +61,7 @@ The baseline does not claim GPU feature parity, GPU scene transforms, GPU textur
 - [x] Require an explicit Godot clear before accepting the GPU scene; `clear_mode=NEVER`/keep-previous frames fall back rather than being overwritten by a synthetic full-screen clear.
 - [x] Run the frame-plan unit tests through the normal host CI suite.
 - [x] Add host tests for the fence guard's CPU-fallback and GPU-buffer-write blocking behavior while a fence is outstanding, plus backend source-wiring checks. Host validation passed for current PR head `dca0ddf34e26ae51687bd446fc3b37fe346c8c31`.
-- [ ] Verify the new backend and all current renderer changes in a completed PowerPC build for the exact branch head.
+- [x] Verify the backend and current renderer changes in a completed PowerPC build: run [52278746984](https://github.com/radmanplays/Godot-xbox360/actions/runs/52278746984) on `aa87ab7`.
 - [ ] Run the Xenos smoke scene on physical hardware and verify clear, colour, depth, fence completion and clean teardown.
 
 **Exit criteria:** host tests and current-head PowerPC build pass; console smoke rendering is visible and teardown is clean. Until the hardware gate passes, keep the GPU option experimental.
@@ -50,7 +70,8 @@ The baseline does not claim GPU feature parity, GPU scene transforms, GPU textur
 
 **Goal:** decide whether a complete presented frame is GPU-supported before omitting any CPU raster work.
 
-- [ ] Introduce a typed, bounded per-frame command list. Record viewport identity, target, clear state, geometry, material state, texture revisions and draw order; do not retain transient pointers into Godot-owned arrays.
+- [ ] Introduce a complete typed, bounded per-frame command list. A first fixed-capacity preflight ledger is now present in `xenos_frame_plan.h`: it records the final clear, scene begin, coalesced opaque-triangle ranges and named rejection events, and is sealed at presentation. It does not yet record viewport/target identity, material state, texture revisions or replayable payloads; host validation is pending for this change.
+- [ ] Extend the ledger with stable viewport/target identifiers, material/texture revision snapshots and draw-order metadata; never retain transient pointers into Godot-owned arrays.
 - [ ] Collect the full frame, including scene, CanvasItems, screen blits and viewport composition, before deciding the execution path.
 - [ ] Reject a frame if any draw or state transition is unsupported; keep a reason mask and once-per-feature diagnostics.
 - [ ] Provide complete CPU fallback. Either replay the recorded CPU reference operations after a GPU rejection or retain the existing CPU pass until the full preflight has finished.
@@ -125,10 +146,10 @@ The baseline does not claim GPU feature parity, GPU scene transforms, GPU textur
 
 **Goal:** expand beyond the bootstrap's simple vertex-colour pipeline.
 
-- [ ] Add GPU directional and then omni/spot lighting with explicit supported material limits.
-- [ ] Add alpha scissor, transparent blend/depth policy and stable transparent draw ordering.
-- [ ] Add skinning and MultiMesh instancing with bounded GPU buffers.
-- [ ] Add particles and supported environment passes.
+- [ ] Add GPU directional and then omni/spot lighting only for high-pixel-coverage scenes where fragment work exceeds CPU setup and state costs.
+- [ ] Add alpha scissor and transparent blend/depth policy only for scenes whose transparent pixel coverage justifies the extra sorting/state cost; preserve CPU fallback for small or complex transparent lists.
+- [ ] Add skinning and MultiMesh instancing only for high-vertex/high-instance workloads where persistent buffers amortize uploads; small meshes remain CPU-side.
+- [ ] Keep particle simulation on CPU (no compute stage at the pinned Vulkan4xenon revision); consider GPU particle drawing only for large batches with a measured vertex/fragment workload win. Add environment passes only when they remain GPU-resident and avoid CPU readback.
 - [ ] Establish an offline shader toolchain for the supported shader subset using xsdk/xost shader compilation; version generated shader containers and their source.
 - [ ] Add material/shader source parsing and diagnostics; never silently treat arbitrary Godot shader code as supported.
 - [ ] Treat shadows, reflections, GI, arbitrary CanvasItem shaders and advanced post-processing as separate opt-in milestones.

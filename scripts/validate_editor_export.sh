@@ -198,7 +198,7 @@ run_editor "editor import" --editor --quit
 test -f "$PROJECT_DIR/.import" || find "$PROJECT_DIR" -name '*.import' | grep -q . || true
 
 # --- Release export: custom template, text scripts, per-preset metadata ----
-run_editor "export release preset" --export-release "Smoke Release" "$OUTPUT_DIR/SmokeRelease.xex"
+run_editor "export release preset" --export "Smoke Release" "$OUTPUT_DIR/SmokeRelease.xex"
 test -s "$OUTPUT_DIR/SmokeRelease.xex"
 test -s "$OUTPUT_DIR/SmokeRelease.pck"
 python3 "$ROOT_DIR/scripts/xex_metadata.py" inspect "$OUTPUT_DIR/SmokeRelease.xex" > "$WORK_DIR/release_meta.json"
@@ -237,7 +237,7 @@ python3 "$ROOT_DIR/scripts/inspect_pck.py" "$OUTPUT_DIR/SmokeDebug.pck" \
 test "$(stat -c %s "$OUTPUT_DIR/SmokeDebug.pck")" -gt 0
 
 # --- Default template lookup from the no-.tpz editor bundle layout ----------
-run_editor "export with default templates" --export-release "Smoke Default Templates" "$OUTPUT_DIR/SmokeDefault.xex"
+run_editor "export with default templates" --export "Smoke Default Templates" "$OUTPUT_DIR/SmokeDefault.xex"
 test -s "$OUTPUT_DIR/SmokeDefault.xex"
 python3 "$ROOT_DIR/scripts/xex_metadata.py" inspect "$OUTPUT_DIR/SmokeDefault.xex" > "$WORK_DIR/default_meta.json"
 python3 - "$WORK_DIR/default_meta.json" <<'PY'
@@ -253,7 +253,7 @@ test -s "$OUTPUT_DIR/SmokeDefault.pck"
 grep -q 'name="Smoke Release"' "$PROJECT_DIR/export_presets.cfg"
 grep -q 'xbox360/title_id="13572468"' "$PROJECT_DIR/export_presets.cfg"
 cp "$OUTPUT_DIR/SmokeRelease.xex" "$WORK_DIR/release_first.xex"
-run_editor "export release preset again" --export-release "Smoke Release" "$OUTPUT_DIR/SmokeReleaseAgain.xex"
+run_editor "export release preset again" --export "Smoke Release" "$OUTPUT_DIR/SmokeReleaseAgain.xex"
 cmp "$WORK_DIR/release_first.xex" "$OUTPUT_DIR/SmokeReleaseAgain.xex"
 
 echo "Xbox 360 editor export smoke test passed (XEX metadata, include/exclude, PCK, presets, bundle templates)."

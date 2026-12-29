@@ -12,6 +12,14 @@ Vulkan4xenon has already implemented much of the low-level GPU machinery that th
 
 It is nevertheless a deliberately limited Vulkan 1.0 subset and does not claim Vulkan conformance. Its support document records deviations and unsupported cases, including no compute stage, one graphics queue, no sparse binding, restricted descriptor types and constrained shader/format support. It also documents Xenos-specific memory behavior and shader lowering through xost. We must treat `docs/SUPPORT.md` as a capability contract, not infer support from the presence of a Vulkan function.
 
+## Workload and performance selection rule
+
+The Vulkan4xenon adapter is a means to accelerate selected workloads, not a goal to move every renderer feature to GPU. A candidate is eligible only when its expected saved CPU raster/shading or per-vertex work exceeds resource upload, command recording, synchronization, eDRAM transition, resolve and presentation overhead.
+
+The initial candidates are therefore large/reused opaque meshes, stable large textures sampled over many pixels, high-volume order-preserving 2D batches, GPU-resident full-screen passes and off-screen Viewports that never require CPU readback. Small UI, low-poly scenes, small dynamic meshes, infrequently updated textures, CPU particle simulation and low draw counts remain CPU-side unless measurements show a break-even win. The pinned layer has no compute stage, so GPU particle simulation is not an initial candidate.
+
+Every feature must state its break-even workload and be benchmarked end to end on the console. If it is not faster after uploads, waits and resolve, it stays on CPU even if the GPU implementation is technically possible.
+
 ## Options weighed
 
 | Option | Benefits | Costs and risks | Decision |

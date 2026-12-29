@@ -1800,6 +1800,16 @@ void RasterizerStorageXbox360::texture_set_proxy(RID p_proxy, RID p_base) {
     bump_texture_revision(p_proxy);
 }
 
+RID RasterizerStorageXbox360::canvas_light_shadow_buffer_create(int p_width) {
+    (void)p_width;
+    /* The dummy storage drops the request, so this is the only place to report it. */
+    if (!unsupported_canvas_light_shadows_logged) {
+        unsupported_canvas_light_shadows_logged = true;
+        xsdk_log_write("godot canvas: unsupported feature: 2D light shadows");
+    }
+    return RID();
+}
+
 RID RasterizerStorageXbox360::sky_create() {
     SkyData *sky = memnew(SkyData);
     ERR_FAIL_COND_V(!sky, RID());
@@ -1821,6 +1831,10 @@ void RasterizerStorageXbox360::sky_set_texture(RID p_sky, RID p_panorama, int p_
         return;
     }
     sky->panorama = p_panorama;
+    if (!unsupported_sky_reflections_logged) {
+        unsupported_sky_reflections_logged = true;
+        xsdk_log_write("godot 3D: sky radiance and reflection maps are unsupported; the panorama only draws the background and averages into ambient light");
+    }
 }
 
 RID RasterizerStorageXbox360::sky_get_panorama(RID p_sky) const {
@@ -4702,7 +4716,7 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
                             (surface_transparent || surface_albedo.a < 0.999f || texture_has_alpha ||
                             cv[0]->color.a < 0.999f || cv[1]->color.a < 0.999f || cv[2]->color.a < 0.999f);
                     if (transparent) {
-                        if (gpu_backend) gpu_backend->mark_unsupported();
+                        if (gpu_backend) gpu_backend->reject_transparent_draw();
                         TransparentTriangle pending;
                         pending.vertices[0] = screen[0];
                         pending.vertices[1] = screen[1];
@@ -5753,7 +5767,7 @@ void RasterizerXbox360::configure_current_render_target() {
 }
 
 void RasterizerXbox360::set_current_render_target(RID p_render_target) {
-    if (p_render_target.is_valid()) gpu_backend.mark_unsupported();
+    if (p_render_target.is_valid()) gpu_backend.reject_nested_viewport();
     if (current_render_target == p_render_target) return;
     flush_current_render_target();
     current_render_target = p_render_target;
@@ -5795,7 +5809,7 @@ void RasterizerXbox360::clear_render_target(const Color &p_color) {
     }
     const uint32_t color = color_to_argb(clear_color);
     if (gpu_backend.is_initialized()) {
-        if (current_render_target.is_valid()) gpu_backend.mark_unsupported();
+        if (current_render_target.is_valid()) gpu_backend.reject_nested_viewport();
         else gpu_backend.set_clear_color(color);
     }
     const size_t count = (size_t)current_width * (size_t)current_height;
@@ -5813,7 +5827,7 @@ void RasterizerXbox360::clear_render_target(const Color &p_color) {
 
 void RasterizerXbox360::blit_render_target_to_screen(RID p_render_target,
         const Rect2 &p_screen_rect, int p_screen) {
-    gpu_backend.mark_unsupported();
+    gpu_backend.reject_screen_blit();
     (void)p_screen;
     if (!framebuffer || width == 0 || height == 0) return;
     RasterizerStorageXbox360::RenderTargetData *target =
@@ -5860,7 +5874,7 @@ void RasterizerXbox360::blit_render_target_to_screen(RID p_render_target,
 
 void RasterizerXbox360::output_lens_distorted_to_screen(RID p_render_target, const Rect2 &p_screen_rect,
         float p_k1, float p_k2, const Vector2 &p_eye_center, float p_oversample) {
-    gpu_backend.mark_unsupported();
+    gpu_backend.reject_screen_blit();
     (void)p_render_target;
     (void)p_screen_rect;
     (void)p_k1;

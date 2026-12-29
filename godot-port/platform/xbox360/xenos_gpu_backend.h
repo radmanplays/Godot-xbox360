@@ -63,6 +63,9 @@ public:
     void mark_unsupported();
     /* A CanvasItem draw cannot be recorded by the early mesh-only backend. */
     void reject_canvas_item();
+    void reject_screen_blit();
+    void reject_nested_viewport();
+    void reject_transparent_draw();
     bool begin_scene(uint32_t p_background_argb, bool p_supported);
     void submit_triangle(const Xbox360Software3DVertex &a,
             const Xbox360Software3DVertex &b, const Xbox360Software3DVertex &c,

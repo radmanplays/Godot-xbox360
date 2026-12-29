@@ -63,6 +63,11 @@ class ExportWorkflowTests(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
         self.assertIn("Usage:", result.stderr)
 
+    def test_scripts_use_only_godot_3_export_flags(self):
+        # 3.5 ignores unknown flags and runs the game instead, so the editor never exits.
+        for script in SCRIPT.parent.glob("*.sh"):
+            self.assertNotIn("--export-release", script.read_text(encoding="utf-8"), script.name)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

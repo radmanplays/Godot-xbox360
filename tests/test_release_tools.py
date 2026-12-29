@@ -97,7 +97,8 @@ class SetupPreflightTests(unittest.TestCase):
             result = self.run_setup({"GODOT_SOURCE": str(godot), "XSDK_ROOT": str(xsdk),
                                      "XSDK_ALLOW_UNPINNED": "1"}, ("--check", "--build"))
             self.assertNotEqual(result.returncode, 0)
-            self.assertIn("scons is required", result.stderr)
+            # Which tool is reported first depends on whether the host already has SCons.
+            self.assertRegex(result.stderr, "scons is required|xsdk toolchain is missing")
 
     def test_check_rejects_wrong_godot_version_without_git(self):
         with tempfile.TemporaryDirectory() as temp:
