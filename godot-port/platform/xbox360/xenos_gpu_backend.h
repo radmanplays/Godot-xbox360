@@ -20,7 +20,9 @@
 class Xbox360XenosGpuBackend {
 public:
     enum {
-        GPU_VERTEX_CAPACITY = 32768,
+        /* 49,152 * 32-byte vertices = 1.5 MiB per slot, 4.5 MiB total.
+         * Stay below the 65,535 auto-indexed vertex-count ceiling. */
+        GPU_VERTEX_CAPACITY = 49152,
         GPU_BACKGROUND_VERTICES = 6,
         GPU_FRAME_WAIT_MS = 1000,
         GPU_FRAME_SLOTS = XBOX360_XENOS_FRAME_SLOT_COUNT
