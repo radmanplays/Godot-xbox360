@@ -56,5 +56,27 @@ int main(int argc, char **argv) {
     std::printf("%dx%d 2D textured + blended canvas: %.2f ms/frame, %.1f FPS, %zu framebuffer bytes\n",
             width, height, frame_ms, frame_ms > 0.0 ? 1000.0 / frame_ms : 0.0,
             pixels.size() * sizeof(uint32_t));
+    canvas.set_blend_mode(XBOX360_CANVAS_BLEND_MIX);
+    const uint32_t opaque_rect_color = 0xFF336699u;
+    const std::chrono::steady_clock::time_point fast_fill_start = std::chrono::steady_clock::now();
+    for (int frame = 0; frame < frames; ++frame) {
+        canvas.fill_rect(0, 0, width, height, opaque_rect_color);
+    }
+    const std::chrono::steady_clock::time_point fast_fill_end = std::chrono::steady_clock::now();
+    const double fast_fill_ms = std::chrono::duration<double, std::milli>(
+            fast_fill_end - fast_fill_start).count() / (double)frames;
+
+    const std::chrono::steady_clock::time_point general_fill_start = std::chrono::steady_clock::now();
+    for (int frame = 0; frame < frames; ++frame) {
+        for (int y = 0; y < height; ++y) {
+            for (int x = 0; x < width; ++x) canvas.put_pixel(x, y, opaque_rect_color);
+        }
+    }
+    const std::chrono::steady_clock::time_point general_fill_end = std::chrono::steady_clock::now();
+    const double general_fill_ms = std::chrono::duration<double, std::milli>(
+            general_fill_end - general_fill_start).count() / (double)frames;
+    std::printf("720p opaque rectangle: row fill %.2f ms/frame, per-pixel %.2f ms/frame, %.2fx speedup\\n",
+            fast_fill_ms, general_fill_ms,
+            fast_fill_ms > 0.0 ? general_fill_ms / fast_fill_ms : 0.0);
     return 0;
 }
