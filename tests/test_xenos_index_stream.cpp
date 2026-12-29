@@ -108,7 +108,10 @@ int main() {
     assert(!bounded.find_or_insert(c, index, inserted));
     bounded.finalize();
 
-    /* Invalid non-power-of-two hash capacity is rejected. */
+    /* Invalid non-power-of-two hash capacity and values that cannot be
+     * represented by the 16-bit index + generation-tagged slot are rejected. */
     assert(!bounded.initialize(4u, 7u));
+    assert(!bounded.initialize(65536u, 131072u));
+    assert(!bounded.initialize(0xFFFFFFFFu, 2u));
     return 0;
 }
