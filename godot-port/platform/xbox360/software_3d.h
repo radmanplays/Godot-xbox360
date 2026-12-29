@@ -362,6 +362,13 @@ public:
         const bool flat_color = a.color == b.color && b.color == c.color;
         /* Opaque constant-colour triangles need no texture, interpolation or blend work. */
         const bool flat_opaque = flat_color && !texture && (a.color >> 24) == 255u && alpha_scissor < 0.0f;
+        const float fast_depth_a = perspective_correct ? inverse_depth_a : a.depth;
+        const float fast_depth_b = perspective_correct ? inverse_depth_b : b.depth;
+        const float fast_depth_c = perspective_correct ? inverse_depth_c : c.depth;
+        const float fast_depth_step_x = (float)weight_step_x_a * fast_depth_a +
+                (float)weight_step_x_b * fast_depth_b + (float)weight_step_x_c * fast_depth_c;
+        const float fast_depth_step_y = (float)weight_step_y_a * fast_depth_a +
+                (float)weight_step_y_b * fast_depth_b + (float)weight_step_y_c * fast_depth_c;
 
         /* Edge functions are evaluated once per row and then stepped by
          * addition for each pixel. The former path recomputed three full
@@ -382,6 +389,8 @@ public:
         double row_weight_a = row_edge0 * inverse_area;
         double row_weight_b = row_edge1 * inverse_area;
         double row_weight_c = row_edge2 * inverse_area;
+        float row_fast_depth = (float)row_weight_a * fast_depth_a +
+                (float)row_weight_b * fast_depth_b + (float)row_weight_c * fast_depth_c;
         for (int y = top; y <= bottom; ++y) {
             /* Skip straight to the covered columns: half or more of a
              * triangle's bounding box is outside it. */
@@ -396,26 +405,43 @@ public:
             double weight_a = row_weight_a + weight_step_x_a * first;
             double weight_b = row_weight_b + weight_step_x_b * first;
             double weight_c = row_weight_c + weight_step_x_c * first;
+            float fast_depth = row_fast_depth + fast_depth_step_x * (float)first;
             for (int x = left + first; x <= left + last; ++x) {
                 if (!((e0 < 0.0) || (e0 == 0.0 && !edge0_top_left) ||
                         (e1 < 0.0) || (e1 == 0.0 && !edge1_top_left) ||
                         (e2 < 0.0) || (e2 == 0.0 && !edge2_top_left))) {
-                    const float wa = (float)weight_a;
-                    const float wb = (float)weight_b;
-                    const float wc = (float)weight_c;
+                    float wa = 0.0f;
+                    float wb = 0.0f;
+                    float wc = 0.0f;
                     float depth;
                     float reciprocal_interpolated_inverse_depth = 0.0f;
-                    if (perspective_correct) {
-                        const float inverse_depth = wa * inverse_depth_a +
-                                wb * inverse_depth_b + wc * inverse_depth_c;
-                        if (inverse_depth > 0.0f && inverse_depth == inverse_depth) {
-                            reciprocal_interpolated_inverse_depth = 1.0f / inverse_depth;
-                            depth = reciprocal_interpolated_inverse_depth;
+                    if (flat_opaque) {
+                        if (perspective_correct) {
+                            if (fast_depth > 0.0f && fast_depth == fast_depth) {
+                                reciprocal_interpolated_inverse_depth = 1.0f / fast_depth;
+                                depth = reciprocal_interpolated_inverse_depth;
+                            } else {
+                                depth = 0.0f;
+                            }
                         } else {
-                            depth = 0.0f;
+                            depth = fast_depth;
                         }
                     } else {
-                        depth = wa * a.depth + wb * b.depth + wc * c.depth;
+                        wa = (float)weight_a;
+                        wb = (float)weight_b;
+                        wc = (float)weight_c;
+                        if (perspective_correct) {
+                            const float inverse_depth = wa * inverse_depth_a +
+                                    wb * inverse_depth_b + wc * inverse_depth_c;
+                            if (inverse_depth > 0.0f && inverse_depth == inverse_depth) {
+                                reciprocal_interpolated_inverse_depth = 1.0f / inverse_depth;
+                                depth = reciprocal_interpolated_inverse_depth;
+                            } else {
+                                depth = 0.0f;
+                            }
+                        } else {
+                            depth = wa * a.depth + wb * b.depth + wc * c.depth;
+                        }
                     }
                     if (depth > 0.0f && depth == depth) {
                         const size_t offset = ((size_t)y * (size_t)width + (size_t)x) *
@@ -478,16 +504,24 @@ public:
                 e0 += edge0_step_x;
                 e1 += edge1_step_x;
                 e2 += edge2_step_x;
-                weight_a += weight_step_x_a;
-                weight_b += weight_step_x_b;
-                weight_c += weight_step_x_c;
+                if (flat_opaque) {
+                    fast_depth += fast_depth_step_x;
+                } else {
+                    weight_a += weight_step_x_a;
+                    weight_b += weight_step_x_b;
+                    weight_c += weight_step_x_c;
+                }
             }
             row_edge0 += edge0_step_y;
             row_edge1 += edge1_step_y;
             row_edge2 += edge2_step_y;
-            row_weight_a += weight_step_y_a;
-            row_weight_b += weight_step_y_b;
-            row_weight_c += weight_step_y_c;
+            if (flat_opaque) {
+                row_fast_depth += fast_depth_step_y;
+            } else {
+                row_weight_a += weight_step_y_a;
+                row_weight_b += weight_step_y_b;
+                row_weight_c += weight_step_y_c;
+            }
         }
         }
 
