@@ -81,17 +81,9 @@ The itemized implementation plan, dependency order and acceptance criteria now l
 6. Add lighting only for high-pixel-coverage scenes and skinning only for high-vertex meshes. Keep particle simulation on CPU because the pinned Vulkan4xenon path has no compute stage; consider GPU particle drawing only for large batches with measured benefit.
 7. Prove image parity, lifetime safety and end-to-end performance on physical hardware before treating any candidate as an optimization.
 
-Milestone 0 now has a host-testable \`Xbox360XenosFramePlan\` with a fixed-capacity
-256-entry typed ledger for clear state, scene start, coalesced opaque-triangle ranges and
-unique rejection events. The ledger is sealed at presentation, and host tests cover
-coalescing, late rejection, sealing, vertex bounds and command-ledger overflow (PR #29
-host validation run 52387094239). The backend still preflights capacity for the background
-quad and each triangle before recording. This is a bounded preflight trace, not a replayable
-command buffer: viewport/target identity, material state, texture revisions and deferred CPU
-replay are not implemented. It does **not** yet perform complete whole-frame preflight: the
-CPU renderer still rasterizes eligible triangles, and a later CanvasItem or other unsupported
-operation can still force CPU presentation. Do not remove that CPU work until the remaining
-Milestone 1 state capture and fallback/replay gates are complete.
+Milestone 0 has a host-testable Xbox360XenosFramePlan with a fixed-capacity 256-entry typed ledger for clear state, scene start, coalesced opaque-triangle ranges and unique rejection events. The backend also has bounded indexed vertex packing, three fenced presentation slots, eDRAM-clear reuse checks and explicit single-sample eligibility. PR #32 defers CPU triangle rasterization and the compatible screen clear/composite for accepted opaque/untextured frames; if a later CanvasItem, viewport, transparency or other unsupported operation rejects the frame, the deferred CPU clear is restored and saved triangles are replayed before software presentation. A submission without a usable fence is treated as untracked and its GPU allocations are retained until device close.
+
+This remains a narrow, incremental fallback path rather than complete scene-command capture. The typed ledger does not yet record stable viewport/target identity, full material state or texture revisions, and the repository still lacks end-to-end Godot VisualServer fixtures for all late rejection and presentation combinations. Host helper/source tests verify local contracts, not all callback orderings or GPU pixels. Keep the milestone partial and do not broaden direct-xsdk rendering as the primary feature path: the repository's backend decision selects Vulkan4xenon for the primary adapter experiment, with direct-xsdk retained as a bring-up/reference backend.
 
 ## Verification gates
 
