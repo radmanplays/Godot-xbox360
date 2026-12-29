@@ -126,6 +126,16 @@ contiguous row writes. The full-screen rectangle microbenchmark showed no
 repeatable benefit on the host runner, so that path is retained for code-path
 simplicity but is not counted as a measured performance win.
 
+## Larger Xenos opaque-scene budget
+
+The GPU vertex slot now holds 49,152 screen-space vertices instead of 32,768.
+At the current 32-byte vertex stride this allocates 1.5 MiB per frame slot
+(4.5 MiB across the three rotating slots). The capacity remains below xSDK's
+16-bit auto-indexed draw-count limit and leaves room for the six background
+vertices, so it admits 16,382 opaque triangles in one frame before the backend
+falls back. This increases the eligible scene-size ceiling; it does not reduce
+the cost of a frame that was already below the old limit.
+
 ## Xenos runtime performance counters
 
 The Xenos backend now emits one `XENOS PERF` summary every 300 backend frames.
