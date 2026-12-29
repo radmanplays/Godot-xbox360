@@ -46,6 +46,61 @@ int main() {
     assert(indexer.find_or_insert(a, index, inserted) && inserted && index == 0u);
     indexer.finalize();
 
+    /* Force two distinct keys into the same initial hash bucket. */
+    Xbox360XenosVertexIndexer collisions;
+    assert(collisions.initialize(8u, 16u));
+    Xbox360XenosVertexKey bucket_keys[16];
+    bool occupied[16] = { false };
+    Xbox360XenosVertexKey first_collision = {};
+    Xbox360XenosVertexKey second_collision = {};
+    bool collision_found = false;
+    for (uint32_t value = 0; value < 1000u && !collision_found; ++value) {
+        const Xbox360XenosVertexKey candidate = make_key(value, 2u, 3u, 4u, 5u);
+        const uint32_t bucket = xbox360_xenos_hash_vertex_key(candidate) & 15u;
+        if (occupied[bucket]) {
+            first_collision = bucket_keys[bucket];
+            second_collision = candidate;
+            collision_found = true;
+        } else {
+            occupied[bucket] = true;
+            bucket_keys[bucket] = candidate;
+        }
+    }
+    assert(collision_found);
+    assert(collisions.find_or_insert(first_collision, index, inserted) && inserted);
+    assert(collisions.find_or_insert(second_collision, index, inserted) && inserted);
+    assert(collisions.find_or_insert(first_collision, index, inserted) && !inserted);
+    assert(collisions.get_vertex_count() == 2u);
+    collisions.finalize();
+
+    /* A 32x32 quad grid has 6,144 triangle indices but only 1,089 vertices.
+     * The index stream + unique vertices is materially smaller than expanding
+     * all 6,144 vertices into the old non-indexed stream. */
+    const uint32_t grid_side = 32u;
+    const uint32_t grid_vertex_count = (grid_side + 1u) * (grid_side + 1u);
+    Xbox360XenosVertexIndexer grid;
+    assert(grid.initialize(grid_vertex_count, 4096u));
+    uint32_t grid_indices = 0;
+    for (uint32_t y = 0; y < grid_side; ++y) {
+        for (uint32_t x = 0; x < grid_side; ++x) {
+            const Xbox360XenosVertexKey a0 = make_key(x, y, 0u, 1u, 0xFFFFFFFFu);
+            const Xbox360XenosVertexKey b0 = make_key(x + 1u, y, 0u, 1u, 0xFFFFFFFFu);
+            const Xbox360XenosVertexKey c0 = make_key(x + 1u, y + 1u, 0u, 1u, 0xFFFFFFFFu);
+            const Xbox360XenosVertexKey d0 = make_key(x, y + 1u, 0u, 1u, 0xFFFFFFFFu);
+            const Xbox360XenosVertexKey triangle[6] = { a0, b0, c0, a0, c0, d0 };
+            for (uint32_t v = 0; v < 6u; ++v) {
+                assert(grid.find_or_insert(triangle[v], index, inserted));
+                ++grid_indices;
+            }
+        }
+    }
+    assert(grid.get_vertex_count() == grid_vertex_count);
+    assert(grid_indices == 6144u);
+    const uint32_t expanded_bytes = grid_indices * 20u;
+    const uint32_t indexed_bytes = grid_vertex_count * 20u + grid_indices * 2u;
+    assert(indexed_bytes * 100u < expanded_bytes * 28u);
+    grid.finalize();
+
     Xbox360XenosVertexIndexer bounded;
     assert(bounded.initialize(2u, 4u));
     assert(bounded.find_or_insert(a, index, inserted) && inserted);
