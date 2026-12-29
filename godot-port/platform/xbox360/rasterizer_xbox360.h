@@ -645,6 +645,7 @@ class RasterizerSceneXbox360 : public RasterizerSceneDummy {
     };
     LocalVector<DeferredTriangle> deferred_triangles;
     Xbox360Software3D deferred_renderer;
+    bool cpu_depth_clear_pending;
     bool deferred_depth_clear_pending;
 
     struct TransparentTriangle {
