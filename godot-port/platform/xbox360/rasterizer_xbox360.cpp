@@ -4832,6 +4832,10 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
                         if ((vertex_ready[source_vertex] & 2u) == 0u) {
                             cached_projected_positions.write[source_vertex] =
                                     projection.xform(cached_view_positions[source_vertex]);
+                            /* The later clipped-triangle projection path uses
+                             * the same cache/flag. Mark it here so every
+                             * surviving indexed vertex is projected once, not
+                             * once for pre-cull and again for rasterization. */
                             vertex_ready.write[source_vertex] |= 2u;
                         }
                         projected[vertex] = cached_projected_positions[source_vertex];
