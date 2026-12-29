@@ -21,10 +21,8 @@
 class Xbox360XenosGpuBackend {
 public:
     enum {
-        /* 49,152 * 20-byte vertices = 960 KiB per slot, 2.81 MiB total.
-         * Stay below the 65,535 auto-indexed vertex-count ceiling. */
-        /* The frame-plan capacity bounds index entries, not unique vertices.
-         * All indices are 16-bit and stay below the xSDK 65,535 draw limit. */
+        /* Each of three slots holds 960 KiB of vertices + 96 KiB of
+         * 16-bit indices. Index count stays below xSDK's 65,535 draw limit. */
         GPU_VERTEX_CAPACITY = 49152,
         GPU_HASH_CAPACITY = 131072,
         GPU_INDEX_BUFFER_BYTES = GPU_VERTEX_CAPACITY * 2,
