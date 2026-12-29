@@ -31,6 +31,12 @@ class BenchmarkSmokeTests(unittest.TestCase):
         self.assertIn("1280x720", output)
         self.assertIn("framebuffer bytes", output)
 
+    def test_nearest_texture_sampler_benchmark_smoke(self):
+        output = self.run_benchmark("bench_texture_sampling.cpp")
+        self.assertIn("nearest RGBA8 sampler", output)
+        self.assertIn("generic", output)
+        self.assertIn("samples/s", output)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
