@@ -75,7 +75,7 @@ int main(int argc, char **argv) {
     const std::chrono::steady_clock::time_point general_fill_end = std::chrono::steady_clock::now();
     const double general_fill_ms = std::chrono::duration<double, std::milli>(
             general_fill_end - general_fill_start).count() / (double)frames;
-    std::printf("720p opaque rectangle: row fill %.2f ms/frame, per-pixel %.2f ms/frame, %.2fx speedup\\n",
+    std::printf("720p opaque rectangle: row fill %.2f ms/frame, per-pixel %.2f ms/frame, %.2fx speedup\n",
             fast_fill_ms, general_fill_ms,
             fast_fill_ms > 0.0 ? general_fill_ms / fast_fill_ms : 0.0);
     return 0;
