@@ -6,10 +6,11 @@ It runs on normal desktop Godot; it does not prove console rendering.
 ## Scenes
 
 - `scenes/Basic3D.tscn` — the hardware performance scene: a rotating cube and
-  sphere with a directional light, a `WorldEnvironment` and a perspective
-  camera. It deliberately contains no visible CanvasItems, so the current
-  opaque/untextured Xenos path can accept the complete frame. Frame timing is
-  printed once per second instead of using an on-screen Label.
+  sphere with flat unshaded materials, a `WorldEnvironment` and a perspective
+  camera. It deliberately contains no directional lights or visible CanvasItems,
+  so the current opaque/untextured Xenos path can accept the complete frame
+  without CPU vertex-lighting work. Frame timing is printed once per second
+  instead of using an on-screen Label.
 - `scenes/Main.tscn` — a `Control` page that counts `ui_accept` and
   `ui_cancel` presses.
 - `scenes/Showcase.tscn` — a self-test scene for 2D canvas items, 3D meshes,
@@ -40,7 +41,9 @@ the Xbox 360 runtime for visual checks.
 ## Hardware performance scene
 
 The default main scene is `Basic3D.tscn`. Its visible scene content is limited
-to opaque, untextured 3D meshes and a supported clear/background, avoiding the
+to opaque, untextured 3D meshes with unshaded materials and a supported
+clear/background. It has no directional light, so the renderer skips CPU
+per-vertex lighting and normal/tangent preparation as well as avoiding the
 CanvasItem rejection that previously forced the entire frame through the
 1280x720 software renderer. Performance is logged as
 `XBOX360 PERF: fps=... avg_frame_ms=... worst_frame_ms=...`.
