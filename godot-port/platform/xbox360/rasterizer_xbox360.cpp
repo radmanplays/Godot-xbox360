@@ -4623,9 +4623,9 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
          * Skinning and blend-shape paths keep the established ordering. */
         const bool pre_cull_static_vertices = cache_projected_vertices &&
                 !use_skinning && blend_shapes.size() == 0;
+        if (cache_projected_vertices) cached_projected_positions.resize(vertex_count);
         Vector<uint8_t> position_ready;
         if (pre_cull_static_vertices) {
-            cached_projected_positions.resize(vertex_count);
             position_ready.resize(vertex_count);
             for (int vertex = 0; vertex < vertex_count; ++vertex)
                 position_ready.write[vertex] = 0;
