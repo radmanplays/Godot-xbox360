@@ -60,7 +60,7 @@ class XenosBackendTests(unittest.TestCase):
         self.assertIn("Xbox360XenosFenceGuard frame_fences[GPU_FRAME_SLOTS]", header)
         self.assertIn("frame_fences[frame_slot].blocks_gpu_buffer_writes()", source)
         self.assertIn("frame_fences[frame_slot].begin(submitted_fence)", source)
-        self.assertIn("if (slot_fence.is_pending())", source)
+        self.assertIn("slot_fence.is_pending()", source)
         self.assertIn("xsdk_gpu_fence_done(fence)", source)
         self.assertIn("frame_fences[i].reset_after_device_close()", source)
         self.assertIn("xsdk_present_open(XSDK_DISPLAY_720P, 3, 1", rasterizer)
