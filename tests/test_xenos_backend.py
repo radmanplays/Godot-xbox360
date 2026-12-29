@@ -115,6 +115,25 @@ class XenosBackendTests(unittest.TestCase):
         self.assertIn("depth0 < near_distance && depth1 < near_distance && depth2 < near_distance", source)
         self.assertNotIn("int clipped_count = xbox360_clip_depth_plane(clip_a, 3, clip_b", source)
 
+    def test_static_indexed_3d_backfaces_are_culled_before_lighting(self):
+        source = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
+        mesh = source[source.index("void RasterizerSceneXbox360::render_mesh_instance"):
+                      source.index("void RasterizerSceneXbox360::render_scene")]
+        self.assertIn("const bool pre_cull_static_vertices = cache_projected_vertices", mesh)
+        self.assertIn("!use_skinning && blend_shapes.size() == 0", mesh)
+        self.assertIn("get_static_view_position", mesh)
+        self.assertIn("pre_depths_finite", mesh)
+        self.assertIn("pre_depths_inside", mesh)
+        pre_cull = mesh[mesh.index("const bool pre_cull_static_vertices"):
+                        mesh.index("prepare_vertex(ia);")]
+        self.assertIn("xbox360_software_3d_should_cull(pre_screen_area, material_cull_mode)", pre_cull)
+        self.assertIn("vertex_ready[source_vertex] |= 2u;", pre_cull)
+        self.assertIn("vertex_ready[vertex] & 1u", mesh)
+        self.assertIn("vertex_ready.write[vertex] |= 1u;", mesh)
+        # Clipped and deforming geometry must continue through the established path.
+        self.assertIn("if (need_near_clip) {", mesh)
+        self.assertIn("if (need_far_clip) {", mesh)
+
     def test_indexed_mesh_projection_cache_and_clipped_vertices_are_safe(self):
         source = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
         clipper = source[source.index("struct Xbox360ClipVertex"):
