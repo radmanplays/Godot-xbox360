@@ -37,6 +37,12 @@ texture cache keeps an RGBA8 copy plus a full mip chain for each texture.
 - The CPU rasterizer shades every visible pixel. The 3D scene and the 2D canvas
   both write 32-bit pixels, then `present_frame` converts and uploads the whole
   frame.
+- The Xenos path is unreachable by default: Godot renders the main viewport into
+  an off-screen target and the backend rejects those frames. Set the project
+  setting `rendering/xbox360/experimental_xenos_gpu` to allow the full-screen
+  one. It has never been checked on a console, and it is not faster yet because
+  the CPU draw still runs. Next: test `Basic3D.tscn` with it on hardware, then
+  skip the CPU draw.
 - Any visible CanvasItem, including the FPS label, rejects the Xenos fast path
   for the frame. The CPU draw still runs.
 - Glow and tone mapping are full-screen CPU passes. The showcase scene keeps

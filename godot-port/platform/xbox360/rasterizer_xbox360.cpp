@@ -5700,6 +5700,7 @@ void RasterizerXbox360::initialize() {
     texture_ready = true;
     /* Optional acceleration subset: failed shader or resource initialization
      * leaves the existing CPU renderer and presenter usable. */
+    gpu_opt_in = GLOBAL_DEF("rendering/xbox360/experimental_xenos_gpu", false);
     if (!gpu_backend.initialize(width, height)) {
         xsdk_log_write("godot: Xenos scene backend unavailable; retaining software renderer");
     }
@@ -5710,6 +5711,7 @@ void RasterizerXbox360::initialize() {
 
 void RasterizerXbox360::begin_frame(double p_frame_step) {
     gpu_backend.begin_frame();
+    gpu_screen_target = RID();
     (void)p_frame_step;
     /* Every frame starts on the display target; each active Godot Viewport
      * explicitly switches to its independent software surface before drawing. */
@@ -5766,8 +5768,22 @@ void RasterizerXbox360::configure_current_render_target() {
             sample_target ? sample_target->msaa_samples : 1);
 }
 
+/* True for the one full-screen target per frame the opt-in Xenos path accepts. */
+bool RasterizerXbox360::claim_gpu_screen_target(RID p_render_target) {
+    if (!gpu_opt_in) return false;
+    if (gpu_screen_target.is_valid()) return gpu_screen_target == p_render_target;
+    RasterizerStorageXbox360::RenderTargetData *target =
+            storage_xbox360.render_target_get_data(p_render_target);
+    if (!target || !xbox360_gpu_screen_target(target->width, target->height, (int)width, (int)height,
+            (target->flags & (1u << RasterizerStorage::RENDER_TARGET_TRANSPARENT)) != 0,
+            (target->flags & (1u << RasterizerStorage::RENDER_TARGET_VFLIP)) != 0)) return false;
+    gpu_screen_target = p_render_target;
+    return true;
+}
+
 void RasterizerXbox360::set_current_render_target(RID p_render_target) {
-    if (p_render_target.is_valid()) gpu_backend.reject_nested_viewport();
+    if (p_render_target.is_valid() && !claim_gpu_screen_target(p_render_target))
+        gpu_backend.reject_nested_viewport();
     if (current_render_target == p_render_target) return;
     flush_current_render_target();
     current_render_target = p_render_target;
@@ -5809,7 +5825,8 @@ void RasterizerXbox360::clear_render_target(const Color &p_color) {
     }
     const uint32_t color = color_to_argb(clear_color);
     if (gpu_backend.is_initialized()) {
-        if (current_render_target.is_valid()) gpu_backend.reject_nested_viewport();
+        if (current_render_target.is_valid() && !claim_gpu_screen_target(current_render_target))
+            gpu_backend.reject_nested_viewport();
         else gpu_backend.set_clear_color(color);
     }
     const size_t count = (size_t)current_width * (size_t)current_height;
@@ -5827,7 +5844,8 @@ void RasterizerXbox360::clear_render_target(const Color &p_color) {
 
 void RasterizerXbox360::blit_render_target_to_screen(RID p_render_target,
         const Rect2 &p_screen_rect, int p_screen) {
-    gpu_backend.reject_screen_blit();
+    if (!gpu_opt_in || p_render_target != gpu_screen_target ||
+            p_screen_rect != Rect2(0, 0, width, height)) gpu_backend.reject_screen_blit();
     (void)p_screen;
     if (!framebuffer || width == 0 || height == 0) return;
     RasterizerStorageXbox360::RenderTargetData *target =

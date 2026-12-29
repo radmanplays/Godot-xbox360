@@ -860,6 +860,8 @@ class RasterizerXbox360 : public RasterizerDummy {
     RasterizerCanvasXbox360 canvas_xbox360;
     RasterizerSceneXbox360 scene_xbox360;
     Xbox360XenosGpuBackend gpu_backend;
+    bool gpu_opt_in = false;
+    RID gpu_screen_target;
     uint32_t *framebuffer;
     uint32_t *upload_buffer;
     float *depthbuffer;
@@ -879,6 +881,7 @@ class RasterizerXbox360 : public RasterizerDummy {
     void present_frame();
     void flush_current_render_target();
     void configure_current_render_target();
+    bool claim_gpu_screen_target(RID p_render_target);
 
 public:
     static void make_current();
