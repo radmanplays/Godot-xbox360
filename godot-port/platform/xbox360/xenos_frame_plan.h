@@ -32,6 +32,11 @@ static inline bool xbox360_xenos_can_reuse_resolved_clear(bool p_resolve_clear_v
             p_next_resolve_clear == p_previous_resolve_clear;
 }
 
+/* The direct Xenos path has no multisample resolve implementation. */
+static inline bool xbox360_xenos_sample_count_supported(uint32_t p_sample_count) {
+    return p_sample_count == 1u;
+}
+
 /* Typed high-level operations observed while Godot renders a frame. The GPU
  * backend still emits one packed opaque triangle-list draw; this ledger is a
  * bounded preflight trace, not a replayable general-purpose command buffer. */
