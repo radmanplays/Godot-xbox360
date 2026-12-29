@@ -78,7 +78,10 @@ static void xbox360_log_present_sample(double call_ms, double begin_wait_ms,
     static double total_wait_ms = 0.0;
     static double total_convert_ms = 0.0;
     static double total_upload_ms = 0.0;
+    static double window_start_ms = 0.0;
     static XsdkPresentStats previous_stats = {};
+    const double now_ms = xbox360_monotonic_ms();
+    if (window_start_ms == 0.0) window_start_ms = now_ms;
     ++frames;
     if (gpu_presented) ++gpu_frames;
     else ++cpu_frames;
@@ -87,7 +90,9 @@ static void xbox360_log_present_sample(double call_ms, double begin_wait_ms,
     total_wait_ms += begin_wait_ms;
     total_convert_ms += convert_ms;
     total_upload_ms += upload_ms;
-    if (frames < 60) return;
+    /* Use elapsed time rather than frame count so a severely slow title still
+     * emits diagnostics every second instead of every thirty seconds. */
+    if (now_ms - window_start_ms < 1000.0) return;
 
     XsdkPresentStats stats = {};
     xsdk_present_stats(&stats);
@@ -104,6 +109,7 @@ static void xbox360_log_present_sample(double call_ms, double begin_wait_ms,
             (unsigned)(stats.system_frames - previous_stats.system_frames),
             (unsigned)stats.longest_wait_us);
     previous_stats = stats;
+    window_start_ms = now_ms;
     frames = gpu_frames = cpu_frames = 0;
     total_call_ms = worst_call_ms = total_wait_ms = 0.0;
     total_convert_ms = total_upload_ms = 0.0;
