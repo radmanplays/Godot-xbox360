@@ -218,6 +218,8 @@ void Xbox360XenosGpuBackend::reject_transparent_draw() {
 
 bool Xbox360XenosGpuBackend::append_vertex(
         float p_x, float p_y, float p_z, float p_w, uint32_t p_argb) {
+    static_assert(sizeof(GpuVertex) == XENOS_VERTEX_STRIDE,
+            "Xenos vertex layout and upload stride must agree");
     if (!vertex_buffers[frame_slot] || !frame_slot_ready ||
             frame_fences[frame_slot].blocks_gpu_buffer_writes() || !frame_plan.can_append(1)) {
         frame_plan.reject(XBOX360_XENOS_REJECT_VERTEX_CAPACITY);
