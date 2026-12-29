@@ -74,6 +74,7 @@ class XenosBackendTests(unittest.TestCase):
         script = (DEMO / "scripts/Basic3D.gd").read_text(encoding="utf-8")
         switch_scene = (DEMO / "scenes/SceneSwitchController.tscn").read_text(encoding="utf-8")
         switch_script = (DEMO / "scripts/SceneSwitchController.gd").read_text(encoding="utf-8")
+        desktop_switch_script = (DEMO / "scripts/SceneSwitch.gd").read_text(encoding="utf-8")
         os_source = (PORT / "os_xbox360.cpp").read_text(encoding="utf-8")
 
         for canvas_node in ('type="CanvasLayer"', 'type="Label"', 'type="Button"'):
@@ -86,6 +87,8 @@ class XenosBackendTests(unittest.TestCase):
         self.assertIn("event.device == 0", switch_script)
         self.assertIn("event.pressed", switch_script)
         self.assertIn("get_tree().change_scene(next_scene)", switch_script)
+        self.assertIn("InputEventJoypadButton", desktop_switch_script)
+        self.assertIn("JOY_XBOX_Y", desktop_switch_script)
         self.assertIn("{ INPUT_GAMEPAD_Y, JOY_XBOX_Y }", os_source)
         self.assertIn("XBOX360 PERF:", script)
 
