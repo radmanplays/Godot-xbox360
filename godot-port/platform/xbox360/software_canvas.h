@@ -438,7 +438,12 @@ public:
             dest = source;
             return;
         }
-        if (active_blend == XBOX360_CANVAS_BLEND_MIX && source_alpha == 0) return;
+        if (active_blend == XBOX360_CANVAS_BLEND_MIX && source_alpha == 0) {
+            /* Preserve a non-transparent destination, but canonicalize the
+             * fully transparent result to transparent black like source-over. */
+            if (destination_alpha == 0) dest = 0;
+            return;
+        }
         if ((active_blend == XBOX360_CANVAS_BLEND_ADD ||
                 active_blend == XBOX360_CANVAS_BLEND_SUB ||
                 active_blend == XBOX360_CANVAS_BLEND_PREMULTIPLIED_ALPHA) && source_alpha == 0) return;
