@@ -253,11 +253,40 @@ void Xbox360XenosGpuBackend::reject_transparent_draw() {
     (void)frame_plan.record_transparent_draw();
 }
 
+bool Xbox360XenosGpuBackend::append_index(uint32_t p_index) {
+    if (p_index >= GPU_VERTEX_CAPACITY || !index_buffers[frame_slot] || !frame_slot_ready) {
+        frame_plan.reject(XBOX360_XENOS_REJECT_VERTEX_CAPACITY);
+        return false;
+    }
+
+    /* The plan's bounded stream count is the number of 16-bit index entries.
+     * Two indices are written together as one volatile big-endian 32-bit word
+     * because xsdk GPU memory must not receive ordinary 16-bit stores. */
+    const uint32_t index_offset = frame_plan.vertex_count();
+    if (!frame_plan.record_vertices(1)) return false;
+    volatile uint32_t *indices = index_buffers[frame_slot];
+    if ((index_offset & 1u) == 0u) {
+        pending_index = p_index;
+        pending_index_valid = true;
+    } else {
+        if (!pending_index_valid) {
+            frame_plan.reject(XBOX360_XENOS_REJECT_INVALID_ORDER);
+            return false;
+        }
+        indices[index_offset >> 1] = xbox360_xenos_pack_indices_be(
+                (uint16_t)pending_index, (uint16_t)p_index);
+        pending_index_valid = false;
+    }
+    return true;
+}
+
 bool Xbox360XenosGpuBackend::append_vertex(
         float p_x, float p_y, float p_z, float p_w, uint32_t p_argb) {
     static_assert(sizeof(GpuVertex) == XENOS_VERTEX_STRIDE,
             "Xenos vertex layout and upload stride must agree");
-    if (!vertex_buffers[frame_slot] || !frame_slot_ready ||
+    static_assert(sizeof(Xbox360XenosVertexKey) == XENOS_VERTEX_STRIDE,
+            "Xenos vertex key and GPU vertex layouts must agree");
+    if (!vertex_buffers[frame_slot] || !index_buffers[frame_slot] || !frame_slot_ready ||
             frame_fences[frame_slot].blocks_gpu_buffer_writes() || !frame_plan.can_append(1)) {
         frame_plan.reject(XBOX360_XENOS_REJECT_VERTEX_CAPACITY);
         return false;
@@ -277,16 +306,31 @@ bool Xbox360XenosGpuBackend::append_vertex(
         return false;
     }
 
-    const uint32_t vertex_index = frame_plan.vertex_count();
-    if (!frame_plan.record_vertices(1)) return false;
-    volatile GpuVertex *vertices = (volatile GpuVertex *)vertex_buffers[frame_slot];
-    volatile GpuVertex &vertex = vertices[vertex_index];
-    vertex.position[0] = clip_x;
-    vertex.position[1] = clip_y;
-    vertex.position[2] = clip_z;
-    vertex.position[3] = p_w;
-    vertex.color_rgba = xbox360_xenos_pack_argb_ubyte4n(p_argb);
-    return true;
+    GpuVertex candidate;
+    candidate.position[0] = clip_x;
+    candidate.position[1] = clip_y;
+    candidate.position[2] = clip_z;
+    candidate.position[3] = p_w;
+    candidate.color_rgba = xbox360_xenos_pack_argb_ubyte4n(p_argb);
+    Xbox360XenosVertexKey key;
+    memcpy(key.words, &candidate, sizeof(candidate));
+
+    uint32_t vertex_index = 0;
+    bool inserted = false;
+    if (!vertex_indexer.find_or_insert(key, vertex_index, inserted)) {
+        frame_plan.reject(XBOX360_XENOS_REJECT_VERTEX_CAPACITY);
+        return false;
+    }
+    if (inserted) {
+        volatile GpuVertex *vertices = (volatile GpuVertex *)vertex_buffers[frame_slot];
+        volatile GpuVertex &vertex = vertices[vertex_index];
+        vertex.position[0] = clip_x;
+        vertex.position[1] = clip_y;
+        vertex.position[2] = clip_z;
+        vertex.position[3] = p_w;
+        vertex.color_rgba = candidate.color_rgba;
+    }
+    return append_index(vertex_index);
 }
 
 bool Xbox360XenosGpuBackend::append_background(uint32_t p_argb) {
