@@ -1687,6 +1687,9 @@ int main(void) {
         self.assertIn("github.event_name != 'pull_request'", workflow)
         self.assertIn("branches:\n      - main", workflow)
         self.assertIn("scripts/patch_godot_xbox360.py", workflow)
+        self.assertEqual(workflow.count("actions/cache/restore@v4"), 3)
+        self.assertEqual(workflow.count("actions/cache/save@v4"), 3)
+        self.assertEqual(workflow.count("SCONS_CACHE: ${{ runner.temp }}/scons-cache"), 3)
 
     def test_ci_git_caches_restore_worktree_and_check_required_files(self):
         powerpc = (ROOT / ".github/workflows/powerpc-build.yml").read_text(encoding="utf-8")

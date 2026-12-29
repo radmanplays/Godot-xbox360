@@ -64,10 +64,28 @@ jobs:
           GODOT_SOURCE: ${{ runner.temp }}/godot-3.5.3
         run: bash scripts/install_godot_port.sh
 
+      # Saved even after a failed build, so a retry only compiles what is left.
+      - name: Restore the SCons cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/scons-cache
+          key: scons-linux-${{ github.run_id }}
+          restore-keys: scons-linux-
+
       - name: Build editor with the Xbox 360 exporter
         working-directory: ${{ runner.temp }}/godot-3.5.3
+        env:
+          SCONS_CACHE: ${{ runner.temp }}/scons-cache
+          SCONS_CACHE_LIMIT: "1536"
         run: |
           scons platform=x11 tools=yes target=release_debug -j"$(nproc)"
+
+      - name: Save the SCons cache
+        if: ${{ !cancelled() }}
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/scons-cache
+          key: scons-linux-${{ github.run_id }}
 
       - name: Collect the editor binary
         env:
@@ -128,10 +146,28 @@ jobs:
           GODOT_SOURCE: ${{ runner.temp }}/godot-3.5.3
         run: bash scripts/install_godot_port.sh
 
+      # Saved even after a failed build, so a retry only compiles what is left.
+      - name: Restore the SCons cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/scons-cache
+          key: scons-macos-${{ matrix.artifact }}-${{ github.run_id }}
+          restore-keys: scons-macos-${{ matrix.artifact }}-
+
       - name: Build editor with the Xbox 360 exporter
         working-directory: ${{ runner.temp }}/godot-3.5.3
+        env:
+          SCONS_CACHE: ${{ runner.temp }}/scons-cache
+          SCONS_CACHE_LIMIT: "1536"
         run: |
           scons platform=osx tools=yes target=release_debug ${{ matrix.arch_flag }} -j"$(sysctl -n hw.ncpu)"
+
+      - name: Save the SCons cache
+        if: ${{ !cancelled() }}
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/scons-cache
+          key: scons-macos-${{ matrix.artifact }}-${{ github.run_id }}
 
       - name: Collect the editor binary
         env:
@@ -191,10 +227,28 @@ jobs:
           GODOT_SOURCE: ${{ runner.temp }}/godot-3.5.3
         run: bash scripts/install_godot_port.sh
 
+      # Saved even after a failed build, so a retry only compiles what is left.
+      - name: Restore the SCons cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/scons-cache
+          key: scons-windows-${{ github.run_id }}
+          restore-keys: scons-windows-
+
       - name: Build editor with the Xbox 360 exporter
         working-directory: ${{ runner.temp }}/godot-3.5.3
+        env:
+          SCONS_CACHE: ${{ runner.temp }}/scons-cache
+          SCONS_CACHE_LIMIT: "1536"
         run: |
           scons platform=windows tools=yes target=release_debug -j"$NUMBER_OF_PROCESSORS"
+
+      - name: Save the SCons cache
+        if: ${{ !cancelled() }}
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/scons-cache
+          key: scons-windows-${{ github.run_id }}
 
       - name: Collect the editor binary
         env:
