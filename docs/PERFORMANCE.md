@@ -43,7 +43,7 @@ A short GitHub Actions host run on 2026-12-29 (Ubuntu 26.04, GCC 15.2,
 measured 13.62 ms/frame. This is a small host sample, not a statistically
 stable benchmark and not a console result.
 
-Eligible Xenos frames also defer the CPU depth-buffer clear, which is not read
+Eligible Xenos frames also defer the CPU colour/depth clear, which is not read
 when the GPU presents successfully. If a later operation rejects the GPU frame,
 the deferred CPU reference buffer is cleared before its saved triangles are
 rasterized, preserving the fallback path. This avoids a full 720p float-depth
@@ -70,6 +70,32 @@ The mesh adapter now bypasses the near/far polygon clipper for triangles wholly
 inside the camera depth interval and calls only the plane(s) crossed by a
 triangle. Non-finite depths retain the original two-plane clipping path.
 This reduces per-triangle CPU work without changing the clipping equations.
+
+Static indexed 3D meshes also cache view-space positions before lighting and
+projected positions when reused by multiple triangles. For triangles fully
+inside the depth interval, the renderer can calculate their actual projected
+screen-space winding first and reject back-faces before running per-vertex
+normal transforms, normal-map sampling and lighting. Skinned, blend-shaped and
+near/far-clipped geometry retains the established preparation and culling path.
+The projection cache uses separate prepared/projected state bits so an early
+cull can cache projection without incorrectly treating vertex attributes as
+prepared; clipped intersection vertices carry an explicit invalid source ID
+and are projected independently.
+
+The 2D software canvas now clips circle fill work to one scanline span and tests
+only its boundary pixels with the original squared-distance equation. Flat-colour
+2D triangles skip unnecessary colour interpolation; transparent-source fast
+paths preserve the exact source-over result, including canonical transparent
+black when both input alphas are zero. The row-fill and circle paths retain the
+general per-pixel renderer for blend/light cases they cannot safely replace.
+
+The XBOX360 SCENE log is emitted once per second and reports the time spent
+before geometry, in scene/mesh iteration and vertex preparation, in transparent
+sorting/rasterization, in MSAA resolve, and in post-processing. It includes
+average and worst total scene-call time, worst geometry time, cull-list size,
+transparent triangle count, and whether the render-scene call remained GPU
+eligible. Pair it with XBOX360 PRESENT and Basic3D's whole-frame average/worst
+delta: these are stage timings, not console FPS claims.
 
 On-console diagnostics emit one `XBOX360 PRESENT` line per second. It separates
 GPU-presented and CPU-fallback frames and reports average/worst presenter call
@@ -152,7 +178,7 @@ texture cache keeps an RGBA8 copy plus a full mip chain for each texture.
 - Any visible CanvasItem, transparent draw, nested viewport, screen blit or
   unsupported environment/material feature still rejects the GPU frame and
   triggers the CPU fallback. The full `Showcase.tscn` intentionally exercises
-  CanvasItems and CPU particles, so it is not the 30-FPS hardware benchmark.
+  CanvasItems and CPU particles, so it is not the 20-FPS hardware benchmark.
 - Glow and tone mapping remain full-screen CPU passes.
 
 ## Next steps, in order
