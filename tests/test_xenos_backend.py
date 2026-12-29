@@ -74,7 +74,7 @@ class XenosBackendTests(unittest.TestCase):
         source = (PORT / "xenos_gpu_backend.cpp").read_text(encoding="utf-8")
         self.assertIn("GPU_VERTEX_CAPACITY = 49152", header)
         self.assertLess(49152, 65536)
-        self.assertIn("XENOS_VERTEX_STRIDE = 8u * sizeof(float)", source)
+        self.assertIn("XENOS_VERTEX_STRIDE = 5u * sizeof(uint32_t)", source)
         self.assertIn("GPU_VERTEX_CAPACITY * XENOS_VERTEX_STRIDE", source)
 
     def test_xenos_packed_colour_uses_sdk_big_endian_ubyte4n_layout(self):
@@ -160,7 +160,7 @@ class XenosBackendTests(unittest.TestCase):
         pre_cull = mesh[mesh.index("const bool pre_cull_static_vertices"):
                         mesh.index("prepare_vertex(ia);")]
         self.assertIn("xbox360_software_3d_should_cull(pre_screen_area, material_cull_mode)", pre_cull)
-        self.assertIn("vertex_ready[source_vertex] |= 2u;", pre_cull)
+        self.assertIn("vertex_ready.write[source_vertex] |= 2u;", pre_cull)
         self.assertIn("vertex_ready[vertex] & 1u", mesh)
         self.assertIn("vertex_ready.write[vertex] |= 1u;", mesh)
         # Clipped and deforming geometry must continue through the established path.
@@ -182,8 +182,8 @@ class XenosBackendTests(unittest.TestCase):
         self.assertIn("clip_a[2].source_vertex = ic;", mesh)
         self.assertIn("const bool cache_projected_vertices = indices.size() > 0", mesh)
         self.assertIn("cached_projected_positions.resize(vertex_count);", mesh)
-        self.assertIn("vertex_ready[source_vertex] != 2u", mesh)
-        self.assertIn("vertex_ready.write[source_vertex] = 2u;", mesh)
+        self.assertIn("(vertex_ready[source_vertex] & 2u) == 0u", mesh)
+        self.assertIn("vertex_ready.write[source_vertex] |= 2u;", mesh)
         self.assertIn("projection.xform(cv[v]->view_position)", mesh)
 
     def test_console_scene_profiler_separates_geometry_transparency_resolve_and_post(self):
