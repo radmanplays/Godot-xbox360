@@ -785,7 +785,8 @@ class PortTests(unittest.TestCase):
         self.assertIn("gpu_backend.device_closed()", renderer)
         self.assertNotIn("pending_gpu_work", backend)
         self.assertNotIn("pending_fence", backend)
-        self.assertIn("GPU_VERTEX_CAPACITY = 32768", header)
+        self.assertIn("GPU_VERTEX_CAPACITY = 49152", header)
+        self.assertLess(49152, 65536)  # xSDK auto-indexed draw count is 16-bit.
         self.assertIn("gpu_backend->submit_triangle", renderer)
         self.assertIn("gpu_backend.present(address)", renderer)
         self.assertIn("gpu_backend.finalize()", renderer)
