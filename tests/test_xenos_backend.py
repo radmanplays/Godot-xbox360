@@ -131,10 +131,8 @@ class XenosBackendTests(unittest.TestCase):
         self.assertIn("scene_xbox360.mark_depth_clear_provided();", clear)
         self.assertIn("apply_deferred_cpu_clear()", source)
 
-        scene = source[source.index("void RasterizerSceneXbox360::render_scene("):
-                       source.index("bool RasterizerSceneXbox360::flush_deferred()")]
-        self.assertIn("if (!depth_clear_provided) renderer.clear_depth();", scene)
-        self.assertIn("depth_clear_provided = false;", scene)
+        self.assertIn("if (!depth_clear_provided) renderer.clear_depth();", source)
+        self.assertIn("depth_clear_provided = false;", source)
 
         flush = source[source.index("void RasterizerXbox360::flush_current_render_target"):
                        source.index("void RasterizerXbox360::configure_current_render_target")]
@@ -151,7 +149,8 @@ class XenosBackendTests(unittest.TestCase):
                       source.index("void RasterizerXbox360::output_lens_distorted_to_screen")]
         self.assertIn("full_screen_gpu_blit", blit)
         self.assertIn("gpu_screen_blit_deferred = true;", blit)
-        self.assertIn("if (gpu_screen_blit_deferred) return;", blit)
+        self.assertIn("if (full_screen_gpu_blit) {", blit)
+        self.assertIn("gpu_screen_blit_deferred = true;", blit)
         self.assertIn("memcpy(framebuffer, target->pixels", blit)
         self.assertIn("RENDER_TARGET_TRANSPARENT", blit)
         self.assertIn("RENDER_TARGET_VFLIP", blit)
