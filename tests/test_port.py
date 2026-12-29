@@ -825,8 +825,10 @@ class PortTests(unittest.TestCase):
         scene = (ROOT / "godot-demo/scenes/Basic3D.tscn").read_text(encoding="utf-8")
         script = (ROOT / "godot-demo/scripts/Basic3D.gd").read_text(encoding="utf-8")
         self.assertIn('run/main_scene="res://scenes/Basic3D.tscn"', project)
-        for token in ('type="CubeMesh"', 'type="SphereMesh"', 'type="DirectionalLight"', 'type="WorldEnvironment"'):
+        for token in ('type="CubeMesh"', 'type="SphereMesh"', 'type="WorldEnvironment"'):
             self.assertIn(token, scene)
+        self.assertEqual(scene.count("flags_unshaded = true"), 2)
+        self.assertNotIn('type="DirectionalLight"', scene)
         self.assertIn("rotate_y", script)
         resource_ids = re.findall(r'^\[(?:ext_resource|sub_resource).*?\bid=([0-9]+)', scene, re.MULTILINE)
         self.assertEqual(len(resource_ids), len(set(resource_ids)), "TSCN resource IDs must be unique")
