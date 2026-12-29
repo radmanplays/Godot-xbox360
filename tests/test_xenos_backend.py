@@ -100,6 +100,13 @@ class XenosBackendTests(unittest.TestCase):
         self.assertIn("0xRRGGBBAA", format_header)
         self.assertNotIn("xenos_color_channel", source)
 
+    def test_gpu_scene_rejects_multisampled_render_targets(self):
+        source = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
+        self.assertIn(
+            "xbox360_xenos_sample_count_supported((uint32_t)renderer.get_sample_count())",
+            source,
+        )
+
     def test_basic3d_hardware_scene_is_gpu_eligible_and_y_switches(self):
         scene = (DEMO / "scenes/Basic3D.tscn").read_text(encoding="utf-8")
         script = (DEMO / "scripts/Basic3D.gd").read_text(encoding="utf-8")
