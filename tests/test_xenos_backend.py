@@ -86,7 +86,7 @@ class XenosBackendTests(unittest.TestCase):
         self.assertIn("InputEventJoypadButton", switch_script)
         self.assertIn("set_process_input(true)", switch_script)
         self.assertIn("JOY_XBOX_Y", switch_script)
-        self.assertIn("event.device == 0", switch_script)
+        self.assertNotIn("event.device == 0", switch_script)
         self.assertIn("event.pressed", switch_script)
         self.assertIn("get_tree().change_scene(next_scene)", switch_script)
         self.assertIn("InputEventJoypadButton", desktop_switch_script)
