@@ -12,6 +12,7 @@ onready var button: Button = $Button
 var index := 0
 
 func _ready() -> void:
+    set_process_input(true)
     button.connect("pressed", self, "_switch_scene")
     call_deferred("_sync_index")
 
