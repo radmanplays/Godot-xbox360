@@ -430,11 +430,26 @@ bool Xbox360XenosGpuBackend::present(uint32_t p_front_buffer_address) {
         return false;
     }
 
-    const uint32_t vertex_count = frame_plan.vertex_count();
+    const uint32_t index_count = frame_plan.vertex_count();
+    const uint32_t vertex_count = vertex_indexer.get_vertex_count();
     const uint32_t vertex_bytes = vertex_count * XENOS_VERTEX_STRIDE;
-    if (vertex_bytes > 0) {
+    const uint32_t index_bytes = ((index_count + 1u) & ~1u) * sizeof(uint16_t);
+    if (pending_index_valid) {
+        /* Pad the final odd index to a complete write-combined dword. The draw
+         * count excludes this pad and remains bounded by the frame plan. */
+        volatile uint32_t *indices = index_buffers[frame_slot];
+        indices[index_count >> 1] = xbox360_xenos_pack_indices_be(
+                (uint16_t)pending_index, 0u);
+        pending_index_valid = false;
+    }
+    if (vertex_bytes > 0 || index_bytes > 0) {
         __asm__ volatile("sync" ::: "memory");
-        xsdk_gpu_invalidate(xsdk_gpu_address(vertex_buffers[frame_slot]), vertex_bytes);
+        if (vertex_bytes > 0) {
+            xsdk_gpu_invalidate(xsdk_gpu_address(vertex_buffers[frame_slot]), vertex_bytes);
+        }
+        if (index_bytes > 0) {
+            xsdk_gpu_invalidate(xsdk_gpu_address(index_buffers[frame_slot]), index_bytes);
+        }
     }
 
     xsdk_gpu_set_resolve_clears(true, true);
@@ -445,23 +460,25 @@ bool Xbox360XenosGpuBackend::present(uint32_t p_front_buffer_address) {
     xsdk_gpu_set_raster(&raster_state);
     xsdk_gpu_set_blend(&blend_state);
     xsdk_gpu_set_shaders(&vertex_shader, &pixel_shader);
-    if (vertex_count > 0)
+    if (vertex_count > 0) {
         xsdk_gpu_set_vertices(0, xsdk_gpu_address(vertex_buffers[frame_slot]), vertex_bytes);
+    }
 
+    const uint32_t index_address = xsdk_gpu_address(index_buffers[frame_slot]);
     if (frame_background_vertices > 0) {
         xsdk_gpu_set_depth_stencil(&background_depth_state);
-        xsdk_gpu_draw(XSDK_PRIMITIVE_TRIANGLE_LIST, frame_background_vertices);
+        xsdk_gpu_draw_indexed(XSDK_PRIMITIVE_TRIANGLE_LIST, index_address,
+                frame_background_vertices, false);
     }
-    if (vertex_count > frame_background_vertices) {
-        /* xSDK auto-indexed draws always begin at the currently bound stream
-         * address. Skip the optional full-screen clear quad when the previous
-         * resolve's eDRAM clear is still valid. */
-        const uint32_t scene_vertex_offset = frame_background_vertices * XENOS_VERTEX_STRIDE;
-        xsdk_gpu_set_vertices(0,
-                xsdk_gpu_address(vertex_buffers[frame_slot]) + scene_vertex_offset,
-                vertex_bytes - scene_vertex_offset);
+    if (index_count > frame_background_vertices) {
+        /* The frame background is six indices (12 bytes), so the scene index
+         * list still begins on xSDK's required four-byte boundary. Vertex
+         * indices continue to address the same deduplicated stream. */
+        const uint32_t scene_index_address =
+                index_address + frame_background_vertices * sizeof(uint16_t);
         xsdk_gpu_set_depth_stencil(&scene_depth_state);
-        xsdk_gpu_draw(XSDK_PRIMITIVE_TRIANGLE_LIST, vertex_count - frame_background_vertices);
+        xsdk_gpu_draw_indexed(XSDK_PRIMITIVE_TRIANGLE_LIST, scene_index_address,
+                index_count - frame_background_vertices, false);
     }
 
     xsdk_gpu_resolve(p_front_buffer_address, width, height, clear_color);
