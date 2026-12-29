@@ -43,6 +43,12 @@ the deferred CPU reference buffer is cleared before its saved triangles are
 rasterized, preserving the fallback path. This avoids a full 720p float-depth
 write on successful GPU-only frames.
 
+The same GPU triangle stream now accepts Immediate geometry and MultiMesh
+instances: the adapter expands their supported opaque/untextured surfaces into
+the frame's existing vertex stream instead of rejecting the whole frame solely
+because of the instance type. Textures, transparency, particles, unsupported
+materials, and other rejected operations still trigger the software fallback.
+
 ## Memory on the console
 
 The 360 has 512 MiB of shared memory for the CPU and the GPU.
