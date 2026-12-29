@@ -34,7 +34,7 @@ jobs:
         run: bash scripts/ci_checks.sh
 
       - name: Measure host 3D and 2D rasterizer microbenchmarks
-        run: bash scripts/run_benchmarks.sh 3
+        run: bash scripts/run_benchmarks.sh 20
 
       - name: Run host C++ fixtures under ASan and UBSan
         run: bash scripts/run_sanitizers.sh
