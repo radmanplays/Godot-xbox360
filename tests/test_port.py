@@ -846,6 +846,7 @@ class PortTests(unittest.TestCase):
         self.assertIn("get_tree().change_scene(SCENES[index])", script)
         # Both desktop and hardware switch paths consume the explicit Y event.
         self.assertIn("InputEventJoypadButton", script)
+        self.assertIn("set_process_input(true)", script)
         self.assertIn("JOY_XBOX_Y", script)
         self.assertIn("{ INPUT_GAMEPAD_Y, JOY_XBOX_Y }", (PORT / "os_xbox360.cpp").read_text(encoding="utf-8"))
         self.assertIn('type="Button"', overlay)
