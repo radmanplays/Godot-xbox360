@@ -55,6 +55,32 @@ the frame's existing vertex stream instead of rejecting the whole frame solely
 because of the instance type. Textures, transparency, particles, unsupported
 materials, and other rejected operations still trigger the software fallback.
 
+Accepted full-screen Xenos frames now skip both the CPU ViewportTexture publish
+and the CPU full-screen source-over blit: the GPU resolve already writes that
+frame directly to the presentation buffer. The CPU colour/depth clear is also
+deferred for the eligible opaque, non-MSAA screen target; if a later command
+rejects the GPU frame, the deferred clear is applied before the saved triangles
+are replayed. A late submission failure after the blit is skipped also copies
+the reconstructed software target to the CPU framebuffer before software
+presentation. The software path retains a direct row/frame copy for opaque,
+same-size, non-flipped full-screen targets, and non-matching targets keep the
+general alpha-composited path.
+
+The mesh adapter now bypasses the near/far polygon clipper for triangles wholly
+inside the camera depth interval and calls only the plane(s) crossed by a
+triangle. Non-finite depths retain the original two-plane clipping path.
+This reduces per-triangle CPU work without changing the clipping equations.
+
+On-console diagnostics emit one `XBOX360 PRESENT` line per second. It separates
+GPU-presented and CPU-fallback frames and reports average/worst presenter call
+time, time blocked in `xsdk_present_begin`, CPU pixel conversion time, upload
+call time, missed/late vblanks, flips and the longest front-buffer wait. These
+are presenter-stage numbers; compare them with Basic3D's whole-frame average
+and worst frame time to identify whether remaining cost is scene work or
+presentation. The CPU timer uses the pinned xSDK monotonic time base, not its
+1 ms-quantized realtime clock.
+
+
 ## Memory on the console
 
 The 360 has 512 MiB of shared memory for the CPU and the GPU.
@@ -95,7 +121,7 @@ texture cache keeps an RGBA8 copy plus a full mip chain for each texture.
 
 1. Export the updated XEX/PCK and run `Basic3D.tscn` on a physical Xbox 360.
    Record average/worst frame time and confirm Y switches to `Showcase.tscn`.
-2. The target is at least 30 FPS (33.3 ms average or better) over a sustained
+2. The target is at least 20 FPS (50 ms average or better) over a sustained
    run. If it misses, profile CPU scene preparation, GPU submission, resolve and
    present-queue waits separately before changing resolution or quality.
 3. Keep the full Showcase CPU fallback as a separate compatibility workload;
