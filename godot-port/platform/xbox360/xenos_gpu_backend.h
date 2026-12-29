@@ -45,6 +45,7 @@ private:
     uint32_t pending_index;
     bool pending_index_valid;
     Xbox360XenosFenceGuard frame_fences[GPU_FRAME_SLOTS];
+    Xbox360XenosResourceLifetimeGuard resource_lifetime_guard;
     uint32_t frame_slot;
     bool frame_slot_ready;
     uint32_t width;
