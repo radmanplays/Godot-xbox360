@@ -110,24 +110,58 @@ class XenosBackendTests(unittest.TestCase):
         self.assertNotIn("cached_view_normals", source)
         self.assertIn("normal_map_attributes_valid && !material_unshaded", source)
 
-    def test_gpu_eligible_frames_defer_unused_cpu_depth_clear(self):
+    def test_gpu_frames_skip_cpu_clear_publish_and_fullscreen_blit(self):
         source = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
         header = (PORT / "rasterizer_xbox360.h").read_text(encoding="utf-8")
-        self.assertIn("bool cpu_depth_clear_pending;", header)
-        self.assertIn("cpu_depth_clear_pending = gpu_backend && gpu_backend->will_present()", source)
-        self.assertIn("if (!cpu_depth_clear_pending) renderer.clear_depth();", source)
-        self.assertIn("deferred_depth_clear_pending = cpu_depth_clear_pending;", source)
-        self.assertIn("if (deferred_depth_clear_pending) {", source)
-        flush = source[source.index("bool RasterizerSceneXbox360::flush_deferred()"):
-                       source.index("void RasterizerSceneXbox360::render_scene(")]
-        self.assertIn("deferred_renderer.clear_depth();", flush)
-        self.assertIn("deferred_depth_clear_pending = false;", flush)
-        self.assertIn("cpu_depth_clear_pending = false;", flush)
-        self.assertEqual(source.count("deferred_depth_clear_pending = false;"), 3)
-        self.assertEqual(source.count("cpu_depth_clear_pending = false;"), 3)
-        # Both renderer objects hold the same framebuffer/depth pointers; the first
-        # CPU clear satisfies both the deferred replay and direct fallback.
-        self.assertIn("deferred_renderer = renderer;", source)
+
+        self.assertIn("bool deferred_cpu_clear_pending = false;", header)
+        self.assertIn("bool gpu_screen_blit_deferred = false;", header)
+        self.assertIn("void apply_deferred_cpu_clear();", header)
+        self.assertIn("bool depth_clear_provided;", header)
+        self.assertNotIn("cpu_depth_clear_pending", header + source)
+        self.assertNotIn("deferred_depth_clear_pending", header + source)
+
+        clear = source[source.index("void RasterizerXbox360::clear_render_target"):
+                       source.index("void RasterizerXbox360::blit_render_target_to_screen")]
+        self.assertIn("gpu_clear_can_be_deferred", clear)
+        self.assertIn("gpu_backend.is_frame_supported()", clear)
+        self.assertIn("active_target->msaa_samples <= 1", clear)
+        self.assertIn("deferred_cpu_clear_pixels = current_framebuffer;", clear)
+        self.assertIn("deferred_cpu_clear_depth = current_depthbuffer;", clear)
+        self.assertIn("scene_xbox360.mark_depth_clear_provided();", clear)
+        self.assertIn("apply_deferred_cpu_clear()", source)
+
+        scene = source[source.index("void RasterizerSceneXbox360::render_scene("):
+                       source.index("bool RasterizerSceneXbox360::flush_deferred()")]
+        self.assertIn("if (!depth_clear_provided) renderer.clear_depth();", scene)
+        self.assertIn("depth_clear_provided = false;", scene)
+
+        flush = source[source.index("void RasterizerXbox360::flush_current_render_target"):
+                       source.index("void RasterizerXbox360::configure_current_render_target")]
+        self.assertIn("gpu_backend.will_present()", flush)
+        self.assertIn("return;", flush)
+
+        callback = source[source.index("void RasterizerXbox360::on_gpu_frame_rejected"):
+                          source.index("void RasterizerXbox360::configure_current_render_target")]
+        self.assertIn("apply_deferred_cpu_clear()", callback)
+        self.assertIn("scene_xbox360.flush_deferred()", callback)
+        self.assertIn("blit_was_deferred", callback)
+
+        blit = source[source.index("void RasterizerXbox360::blit_render_target_to_screen"):
+                      source.index("void RasterizerXbox360::output_lens_distorted_to_screen")]
+        self.assertIn("full_screen_gpu_blit", blit)
+        self.assertIn("gpu_screen_blit_deferred = true;", blit)
+        self.assertIn("if (gpu_screen_blit_deferred) return;", blit)
+        self.assertIn("memcpy(framebuffer, target->pixels", blit)
+        self.assertIn("RENDER_TARGET_TRANSPARENT", blit)
+        self.assertIn("RENDER_TARGET_VFLIP", blit)
+
+        present = source[source.index("void RasterizerXbox360::present_frame"):
+                         source.index("void RasterizerXbox360::end_frame")]
+        self.assertIn("gpu_backend.present(address)", present)
+        self.assertIn("apply_deferred_cpu_clear()", present)
+        self.assertIn("scene_xbox360.flush_deferred()", present)
+        self.assertIn("memcpy(framebuffer, target->pixels", present)
 
     def test_immediate_and_multimesh_can_share_xenos_triangle_stream(self):
         source = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
