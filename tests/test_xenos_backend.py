@@ -120,6 +120,9 @@ class XenosBackendTests(unittest.TestCase):
         self.assertIn("if (deferred_depth_clear_pending) {", source)
         self.assertIn("deferred_renderer.clear_depth();", source)
         self.assertIn("cpu_depth_clear_pending = false;", source)
+        self.assertEqual(source.count("deferred_depth_clear_pending = false;"), 2)
+        self.assertNotIn("cpu_depth_clear_pending = false;\\n                                deferred_depth_clear_pending = false;", source)
+        self.assertNotIn("cpu_depth_clear_pending = false;\\n            deferred_depth_clear_pending = false;", source)
         self.assertNotIn("if (cpu_depth_clear_pending) deferred_renderer.clear_depth();", source)
 
     def test_immediate_and_multimesh_can_share_xenos_triangle_stream(self):
