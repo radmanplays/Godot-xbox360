@@ -689,11 +689,42 @@ public:
         const int top = (int)ceil(top_f < clip_top ? clip_top : top_f);
         const int bottom = (int)floor(bottom_f >= clip_bottom ? clip_bottom - 1 : bottom_f);
         const double radius_squared = r * r;
+        const uint32_t alpha = color >> 24;
+        const bool replace_blend = blend_mode == XBOX360_CANVAS_BLEND_DISABLED &&
+                (transparent_target || alpha == 255u);
+        const bool opaque_mix = blend_mode == XBOX360_CANVAS_BLEND_MIX && alpha == 255u;
+        const bool can_fill_row = !active_light && (replace_blend || opaque_mix);
         for (int y = top; y <= bottom; ++y) {
-            for (int x = left; x <= right; ++x) {
-                const double dx = (double)x - center_x;
-                const double dy = (double)y - center_y;
-                if (dx * dx + dy * dy <= radius_squared) put_pixel(x, y, color);
+            const double dy = (double)y - (double)center_y;
+            const double remaining = radius_squared - dy * dy;
+            if (!(remaining >= 0.0)) continue;
+            const double extent = sqrt(remaining);
+            /* Expand by one pixel, then test only the two boundary pixels
+             * with the original squared-distance equation. This keeps exact
+             * edge inclusion while doing one sqrt per scanline, not a pair
+             * of multiplies and a comparison for every pixel. */
+            const double raw_left = floor((double)center_x - extent) - 1.0;
+            const double raw_right = ceil((double)center_x + extent) + 1.0;
+            const int row_left = (int)CLAMP(raw_left, (double)left, (double)right);
+            const int row_right = (int)CLAMP(raw_right, (double)left, (double)right);
+            int span_left = row_left;
+            int span_right = row_right;
+            while (span_left <= span_right) {
+                const double dx = (double)span_left - (double)center_x;
+                if (dx * dx + dy * dy <= radius_squared) break;
+                ++span_left;
+            }
+            while (span_right >= span_left) {
+                const double dx = (double)span_right - (double)center_x;
+                if (dx * dx + dy * dy <= radius_squared) break;
+                --span_right;
+            }
+            if (span_left > span_right) continue;
+            if (can_fill_row) {
+                uint32_t *row = pixels + (size_t)y * (size_t)width + (size_t)span_left;
+                fill_words(row, (size_t)(span_right - span_left + 1), color);
+            } else {
+                for (int x = span_left; x <= span_right; ++x) put_pixel(x, y, color);
             }
         }
     }
