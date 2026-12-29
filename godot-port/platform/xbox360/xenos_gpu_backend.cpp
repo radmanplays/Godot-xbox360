@@ -362,8 +362,10 @@ bool Xbox360XenosGpuBackend::present(uint32_t p_front_buffer_address) {
 
     const uint32_t vertex_count = frame_plan.vertex_count();
     const uint32_t vertex_bytes = vertex_count * XENOS_VERTEX_STRIDE;
-    __asm__ volatile("sync" ::: "memory");
-    xsdk_gpu_invalidate(xsdk_gpu_address(vertex_buffers[frame_slot]), vertex_bytes);
+    if (vertex_bytes > 0) {
+        __asm__ volatile("sync" ::: "memory");
+        xsdk_gpu_invalidate(xsdk_gpu_address(vertex_buffers[frame_slot]), vertex_bytes);
+    }
 
     xsdk_gpu_set_resolve_clears(true, true);
     xsdk_gpu_set_depth_clear(1.0f, 0);
@@ -373,7 +375,8 @@ bool Xbox360XenosGpuBackend::present(uint32_t p_front_buffer_address) {
     xsdk_gpu_set_raster(&raster_state);
     xsdk_gpu_set_blend(&blend_state);
     xsdk_gpu_set_shaders(&vertex_shader, &pixel_shader);
-    xsdk_gpu_set_vertices(0, xsdk_gpu_address(vertex_buffers[frame_slot]), vertex_bytes);
+    if (vertex_count > 0)
+        xsdk_gpu_set_vertices(0, xsdk_gpu_address(vertex_buffers[frame_slot]), vertex_bytes);
 
     if (frame_background_vertices > 0) {
         xsdk_gpu_set_depth_stencil(&background_depth_state);
