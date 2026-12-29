@@ -98,7 +98,13 @@ static void check_opaque_and_rectangle_fast_paths() {
             const uint32_t destination = (destination_alpha << 24) | 0x003957C1u;
             pixel[0] = destination;
             canvas.put_pixel(0, 0, source);
-            assert(pixel[0] == reference_source_over(source, destination));
+            const uint32_t expected = reference_source_over(source, destination);
+            if (pixel[0] != expected) {
+                fprintf(stderr, "MIX mismatch sa=%u da=%u actual=%08X expected=%08X\\n",
+                        (unsigned)source_alpha, (unsigned)destination_alpha,
+                        (unsigned)pixel[0], (unsigned)expected);
+            }
+            assert(pixel[0] == expected);
         }
     }
 
