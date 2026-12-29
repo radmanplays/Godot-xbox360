@@ -20,7 +20,7 @@
 class Xbox360XenosGpuBackend {
 public:
     enum {
-        /* 49,152 * 32-byte vertices = 1.5 MiB per slot, 4.5 MiB total.
+        /* 49,152 * 20-byte vertices = 960 KiB per slot, 2.81 MiB total.
          * Stay below the 65,535 auto-indexed vertex-count ceiling. */
         GPU_VERTEX_CAPACITY = 49152,
         GPU_BACKGROUND_VERTICES = 6,
@@ -46,6 +46,11 @@ private:
     bool initialized;
     uint32_t stats_frames;
     XsdkGpuStats previous_stats;
+    uint32_t last_system_draws;
+    uint32_t last_resolve_clear_color;
+    uint32_t frame_background_vertices;
+    bool previous_frame_resolved;
+    bool reuse_edram_clear_candidate;
     bool vertex_shader_loaded;
     bool pixel_shader_loaded;
     Xbox360XenosFramePlan frame_plan;
