@@ -19,6 +19,24 @@ static uint32_t fnv1a(const uint32_t *data, size_t count) {
     return hash;
 }
 
+static uint32_t reference_nearest_texture_sample(const Xbox360TextureSampling &sampling,
+        double u, double v, float lod) {
+    u = xbox360_texture_wrap_coordinate_double(u, sampling.repeat, sampling.mirrored_repeat);
+    v = xbox360_texture_wrap_coordinate_double(v, sampling.repeat, sampling.mirrored_repeat);
+    float level_f = sampling.mipmaps ? lod : 0.0f;
+    if (level_f != level_f || level_f < 0.0f) level_f = 0.0f;
+    const int max_level = sampling.mip_count - 1;
+    if (level_f > (float)max_level) level_f = (float)max_level;
+    const int level = xbox360_texture_lod_level(level_f, sampling.mip_count, false);
+    float rgba[4];
+    xbox360_sample_mip_level(sampling.mips[level], u, v, sampling.repeat,
+            sampling.mirrored_repeat, false, false, rgba);
+    return ((uint32_t)xbox360_float_to_u8(rgba[3]) << 24) |
+            ((uint32_t)xbox360_float_to_u8(rgba[0]) << 16) |
+            ((uint32_t)xbox360_float_to_u8(rgba[1]) << 8) |
+            (uint32_t)xbox360_float_to_u8(rgba[2]);
+}
+
 int main() {
     /* Texture flags, mip levels and LOD helpers. */
     assert(xbox360_mipmap_level_size(256, 0) == 256);
@@ -83,6 +101,48 @@ int main() {
     mip_sampling.mipmaps = false;
     mip_sampling.filter = false;
     assert(xbox360_sample_texture_rgba8(mip_sampling, 1.0, 0.0, 0.0f) == 0xFF0000FFu);
+
+    /* Direct nearest RGBA8 reads must exactly match the float sampler for
+     * repeat, mirrored-repeat, clamp and mip-level selection, including UVs
+     * on and outside every texture edge. */
+    uint8_t nearest_base[3 * 2 * 4];
+    uint8_t nearest_mip[4];
+    for (int i = 0; i < 6; ++i) {
+        nearest_base[i * 4 + 0] = (uint8_t)(i * 31 + 3);
+        nearest_base[i * 4 + 1] = (uint8_t)(i * 19 + 7);
+        nearest_base[i * 4 + 2] = (uint8_t)(i * 11 + 13);
+        nearest_base[i * 4 + 3] = (uint8_t)(i * 37 + 17);
+    }
+    nearest_mip[0] = 201; nearest_mip[1] = 101;
+    nearest_mip[2] = 51; nearest_mip[3] = 151;
+    Xbox360TextureMipLevel nearest_levels[2] = {
+        Xbox360TextureMipLevel(nearest_base, 3, 2),
+        Xbox360TextureMipLevel(nearest_mip, 1, 1)
+    };
+    const double nearest_uv[] = {
+        -3.25, -1.0, -0.25, -0.001, 0.0, 0.1, 0.5, 0.99, 1.0, 1.25, 2.5
+    };
+    const float nearest_lods[] = { -0.5f, 0.0f, 0.49f, 0.51f, 1.0f, 5.0f };
+    for (int wrap = 0; wrap < 3; ++wrap) {
+        Xbox360TextureSampling nearest_sampling;
+        nearest_sampling.mips = nearest_levels;
+        nearest_sampling.mip_count = 2;
+        nearest_sampling.mipmaps = true;
+        nearest_sampling.trilinear = true; // Nearest filtering still selects one level.
+        nearest_sampling.repeat = wrap == 0;
+        nearest_sampling.mirrored_repeat = wrap == 1;
+        for (size_t lod = 0; lod < sizeof(nearest_lods) / sizeof(nearest_lods[0]); ++lod) {
+            for (size_t u = 0; u < sizeof(nearest_uv) / sizeof(nearest_uv[0]); ++u) {
+                for (size_t v = 0; v < sizeof(nearest_uv) / sizeof(nearest_uv[0]); ++v) {
+                    const uint32_t expected = reference_nearest_texture_sample(
+                            nearest_sampling, nearest_uv[u], nearest_uv[v], nearest_lods[lod]);
+                    const uint32_t actual = xbox360_sample_texture_rgba8(
+                            nearest_sampling, nearest_uv[u], nearest_uv[v], nearest_lods[lod]);
+                    assert(actual == expected);
+                }
+            }
+        }
+    }
 
     /* Triangle LOD uses texel footprint and anisotropic major/minor ratio. */
     const float square_uv[3][2] = { { 0.0f, 0.0f }, { 1.0f, 0.0f }, { 0.0f, 1.0f } };
