@@ -56,7 +56,94 @@ static uint32_t pixel_at(const uint32_t *pixels, int width, int x, int y) {
     return pixels[(size_t)y * (size_t)width + (size_t)x];
 }
 
+static uint32_t reference_source_over(uint32_t source, uint32_t destination) {
+    const uint32_t source_alpha = source >> 24;
+    const uint32_t destination_alpha = destination >> 24;
+    const uint32_t inverse = 255u - source_alpha;
+    const uint32_t out_alpha = source_alpha +
+            (destination_alpha * inverse + 127u) / 255u;
+    if (out_alpha == 0u) return 0u;
+    const uint32_t denominator = out_alpha * 255u;
+    uint32_t result = out_alpha << 24;
+    for (int shift = 0; shift <= 16; shift += 8) {
+        const uint32_t source_channel = (source >> shift) & 255u;
+        const uint32_t destination_channel = (destination >> shift) & 255u;
+        const uint32_t value = (source_channel * source_alpha * 255u +
+                destination_channel * destination_alpha * inverse +
+                denominator / 2u) / denominator;
+        result |= value << shift;
+    }
+    return result;
+}
+
+static void check_opaque_and_rectangle_fast_paths() {
+    /* The opaque-target source-over specialization must match the original
+     * denominator-based integer equation for every sampled alpha pair. */
+    uint32_t pixel[1];
+    Xbox360SoftwareCanvas canvas;
+    canvas.configure(pixel, 1, 1);
+    canvas.set_blend_mode(XBOX360_CANVAS_BLEND_MIX);
+    canvas.set_transparent_target(false);
+    for (uint32_t source_alpha = 0; source_alpha <= 255u; source_alpha += 7u) {
+        for (uint32_t destination_alpha = 0; destination_alpha <= 255u; destination_alpha += 11u) {
+            const uint32_t source = (source_alpha << 24) | 0x00D36A29u;
+            const uint32_t destination = (destination_alpha << 24) | 0x003957C1u;
+            pixel[0] = destination;
+            canvas.put_pixel(0, 0, source);
+            assert(pixel[0] == reference_source_over(source, destination));
+        }
+    }
+
+    /* Row-fill rectangle fast paths must be byte-identical to the general
+     * per-pixel blend path for clipping, negative extents and each replacement
+     * mode that is allowed to bypass put_pixel. */
+    const int width = 17;
+    const int height = 13;
+    uint32_t actual[width * height];
+    uint32_t expected[width * height];
+    Xbox360SoftwareCanvas fast;
+    Xbox360SoftwareCanvas reference;
+    fast.configure(actual, width, height);
+    reference.configure(expected, width, height);
+    const int modes[] = { XBOX360_CANVAS_BLEND_MIX, XBOX360_CANVAS_BLEND_DISABLED };
+    const bool transparent_targets[] = { false, true };
+    const uint32_t colors[] = { 0xFF2A91E3u, 0x804070A0u };
+    for (size_t mode = 0; mode < sizeof(modes) / sizeof(modes[0]); ++mode) {
+        for (size_t target = 0; target < sizeof(transparent_targets) / sizeof(transparent_targets[0]); ++target) {
+            for (size_t color = 0; color < sizeof(colors) / sizeof(colors[0]); ++color) {
+                for (int i = 0; i < width * height; ++i) {
+                    const uint32_t seed = (uint32_t)i * 2654435761u;
+                    actual[i] = expected[i] = 0x40000000u | (seed & 0x00FFFFFFu);
+                }
+                fast.set_transparent_target(transparent_targets[target]);
+                reference.set_transparent_target(transparent_targets[target]);
+                fast.set_blend_mode((Xbox360CanvasBlendMode)modes[mode]);
+                reference.set_blend_mode((Xbox360CanvasBlendMode)modes[mode]);
+                fast.set_clip(2, 1, width - 2, height - 1);
+                reference.set_clip(2, 1, width - 2, height - 1);
+                fast.fill_rect(13, 10, -9, -7, colors[color]);
+                /* Reference rectangle: normalize dimensions, intersect the
+                 * same clip, then use the general pixel blend operation. */
+                int left = 13, right = 4, top = 10, bottom = 3;
+                if (right < left) { const int temp = left; left = right; right = temp; }
+                if (bottom < top) { const int temp = top; top = bottom; bottom = temp; }
+                if (left < 2) left = 2;
+                if (right > width - 2) right = width - 2;
+                if (top < 1) top = 1;
+                if (bottom > height - 1) bottom = height - 1;
+                for (int y = top; y < bottom; ++y)
+                    for (int x = left; x < right; ++x)
+                        reference.put_pixel(x, y, colors[color]);
+                assert(memcmp(actual, expected, sizeof(actual)) == 0);
+                fast.reset_clip();
+                reference.reset_clip();
+            }
+        }
+    }
+}
+
 int main() {
+    check_opaque_and_rectangle_fast_paths();
     /* Differential coverage test: incremental edge stepping must preserve the
      * previous double-precision edge-function/top-left rasterization exactly. */
     {
