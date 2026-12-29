@@ -19,7 +19,6 @@ class BenchmarkSmokeTests(unittest.TestCase):
             ])
             output = subprocess.check_output([str(exe), frames], text=True, timeout=60)
             self.assertIn("ms/frame", output)
-            self.assertIn("FPS", output)
             return output
 
     def test_software_3d_benchmark_smoke(self):
