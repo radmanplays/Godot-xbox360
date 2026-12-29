@@ -68,6 +68,25 @@ int main() {
     assert(plan.can_submit(6));
     assert(plan.vertex_count() == 12);
 
+    /* A successfully resolved previous frame may leave the same clear in
+     * eDRAM. In that case the next frame can record only scene triangles;
+     * a zero-vertex background is a valid, sealed submission plan. */
+    plan.begin_frame(true, 12);
+    assert(plan.record_clear(0xFF202020u));
+    assert(plan.begin_scene(true));
+    assert(plan.seal_frame());
+    assert(plan.can_submit(0));
+    assert(plan.vertex_count() == 0);
+
+    plan.begin_frame(true, 12);
+    assert(plan.record_clear(0xFF202020u));
+    assert(plan.begin_scene(true));
+    assert(plan.record_vertices(3));
+    assert(plan.record_opaque_triangles(0, 3));
+    assert(plan.seal_frame());
+    assert(plan.can_submit(0));
+    assert(plan.vertex_count() == 3);
+
     /* A non-triangle tail cannot be submitted, even after the frame is sealed. */
     plan.begin_frame(true, 16);
     assert(plan.record_clear());
