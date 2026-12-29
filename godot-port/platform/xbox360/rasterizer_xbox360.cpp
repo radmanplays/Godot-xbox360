@@ -4219,7 +4219,8 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
     /* Normals transform by the inverse transpose of the complete model-view
      * basis. Applying the camera basis directly is incorrect under rotated or
      * non-uniformly scaled meshes. */
-    const Basis normal_basis = model_view.basis.inverse().transposed();
+    Basis normal_basis;
+    bool normal_basis_ready = false;
     const float near_distance = MAX(0.001f, (float)projection.get_z_near());
     const float far_distance = MAX(near_distance + 0.001f, (float)projection.get_z_far());
     const Color default_color(1.0f, 1.0f, 1.0f, 1.0f);
@@ -4255,6 +4256,10 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
         PoolVector<int> indices = arrays[VS::ARRAY_INDEX];
         const int vertex_count = vertices.size();
         const bool has_normals = normals.size() == vertex_count;
+        if (has_normals && !normal_basis_ready) {
+            normal_basis = model_view.basis.inverse().transposed();
+            normal_basis_ready = true;
+        }
         const bool has_tangents = vertex_count > 0 && tangent_values.size() == vertex_count * 4;
         const bool skinning_requested = bone_indices.size() > 0 || bone_weights.size() > 0;
         const bool skinning_arrays_valid = bone_indices.size() == vertex_count * 4 &&
@@ -4370,7 +4375,8 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
             xsdk_log_write("godot 3D: normal map skipped because the surface has no complete normal, tangent and UV vertex data");
         }
         PoolRealArray::Read tangent_read = tangent_values.read();
-        TextureCacheEntry *normal_texture_entry = normal_map_requested && normal_map_attributes_valid ?
+        TextureCacheEntry *normal_texture_entry = normal_map_requested &&
+                normal_map_attributes_valid && !material_unshaded ?
                 get_texture_cache(normal_texture) : NULL;
         Xbox360TextureSamplingView<TextureCacheEntry> normal_texture_sampling;
         if (normal_texture_entry) {
@@ -4480,7 +4486,6 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
          * repeated matrix multiplies and every light evaluation per index.
          * Cache the results lazily once per used vertex for this surface. */
         Vector<Vector3> cached_view_positions;
-        Vector<Vector3> cached_view_normals;
         Vector<Color> cached_lit_colors;
         Vector<Color> cached_local_colors;
         Vector<Vector2> cached_local_uvs;
@@ -4490,10 +4495,7 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
         cached_local_uvs.resize(vertex_count);
         vertex_ready.resize(vertex_count);
         for (int vertex = 0; vertex < vertex_count; ++vertex) vertex_ready.write[vertex] = 0;
-        if (has_normals) {
-            cached_view_normals.resize(vertex_count);
-            cached_lit_colors.resize(vertex_count);
-        }
+        if (has_normals) cached_lit_colors.resize(vertex_count);
         const float model_view_handedness = model_view.basis.determinant() < 0.0f ? -1.0f : 1.0f;
         const auto prepare_vertex = [&](int vertex) {
             if (vertex_ready[vertex]) return;
@@ -4588,32 +4590,44 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
             const Vector3 view_position = model_view.xform(local_position);
             cached_view_positions.write[vertex] = view_position;
             if (has_normals) {
-                Vector3 transformed_normal = normal_basis.xform(local_normal).normalized();
-                if (normal_texture_entry) {
-                    const Vector2 uv = local_uv;
-                    const uint32_t packed_sample = xbox360_sample_texture_rgba8(
-                            normal_texture_sampling.sampling, uv.x, uv.y, 0.0f);
-                    const float normal_sample[3] = {
-                        (float)((packed_sample >> 16) & 255u) / 255.0f,
-                        (float)((packed_sample >> 8) & 255u) / 255.0f,
-                        (float)(packed_sample & 255u) / 255.0f
-                    };
-                    const float normal_vector[3] = { transformed_normal.x, transformed_normal.y, transformed_normal.z };
-                    const Vector3 tangent_view = model_view.basis.xform(local_tangent);
-                    const float tangent_vector[3] = { tangent_view.x, tangent_view.y, tangent_view.z };
-                    float mapped_normal[3];
-                    xbox360_apply_tangent_space_normal_map(normal_vector, tangent_vector,
-                            tangent_handedness * model_view_handedness,
-                            normal_sample, normal_scale, mapped_normal);
-                    transformed_normal = Vector3(mapped_normal[0], mapped_normal[1], mapped_normal[2]);
-                }
-                cached_view_normals.write[vertex] = transformed_normal;
                 const Color base_color = surface_albedo * local_color;
-                cached_lit_colors.write[vertex] = xbox360_shade_vertex(base_color,
-                        transformed_normal, view_position, ambient, lights, instance->layer_mask,
-                        emission_enabled, emission, emission_energy, emission_operator,
-                        material_specular, material_roughness, material_metallic,
-                        material_unshaded);
+                if (material_unshaded) {
+                    /* Unshaded surfaces do not consume normals or lights. Keep
+                     * only the optional emission operation for their colour. */
+                    cached_lit_colors.write[vertex] = emission_enabled ?
+                            xbox360_shade_vertex(base_color, Vector3(), view_position, ambient,
+                                    lights, instance->layer_mask, emission_enabled, emission,
+                                    emission_energy, emission_operator, material_specular,
+                                    material_roughness, material_metallic, true) : base_color;
+                } else {
+                    Vector3 transformed_normal = normal_basis.xform(local_normal).normalized();
+                    if (normal_texture_entry) {
+                        const Vector2 uv = local_uv;
+                        const uint32_t packed_sample = xbox360_sample_texture_rgba8(
+                                normal_texture_sampling.sampling, uv.x, uv.y, 0.0f);
+                        const float normal_sample[3] = {
+                            (float)((packed_sample >> 16) & 255u) / 255.0f,
+                            (float)((packed_sample >> 8) & 255u) / 255.0f,
+                            (float)(packed_sample & 255u) / 255.0f
+                        };
+                        const float normal_vector[3] = {
+                            transformed_normal.x, transformed_normal.y, transformed_normal.z
+                        };
+                        const Vector3 tangent_view = model_view.basis.xform(local_tangent);
+                        const float tangent_vector[3] = {
+                            tangent_view.x, tangent_view.y, tangent_view.z
+                        };
+                        float mapped_normal[3];
+                        xbox360_apply_tangent_space_normal_map(normal_vector, tangent_vector,
+                                tangent_handedness * model_view_handedness,
+                                normal_sample, normal_scale, mapped_normal);
+                        transformed_normal = Vector3(mapped_normal[0], mapped_normal[1], mapped_normal[2]);
+                    }
+                    cached_lit_colors.write[vertex] = xbox360_shade_vertex(base_color,
+                            transformed_normal, view_position, ambient, lights, instance->layer_mask,
+                            emission_enabled, emission, emission_energy, emission_operator,
+                            material_specular, material_roughness, material_metallic, false);
+                }
             }
             vertex_ready.write[vertex] = 1;
         };
@@ -4652,7 +4666,7 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
             const Vector3 view_b = cached_view_positions[ib];
             const Vector3 view_c = cached_view_positions[ic];
             Vector3 face_normal(0.0f, 0.0f, 0.0f);
-            if (!has_normals) {
+            if (!has_normals && !material_unshaded) {
                 face_normal = (view_b - view_a).cross(view_c - view_a);
                 if (face_normal.length_squared() < 1.0e-12f) continue;
                 face_normal.normalize();
