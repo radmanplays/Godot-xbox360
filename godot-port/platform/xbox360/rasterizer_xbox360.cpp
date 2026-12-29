@@ -4256,10 +4256,6 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
         PoolVector<int> indices = arrays[VS::ARRAY_INDEX];
         const int vertex_count = vertices.size();
         const bool has_normals = normals.size() == vertex_count;
-        if (has_normals && !material_unshaded && !normal_basis_ready) {
-            normal_basis = model_view.basis.inverse().transposed();
-            normal_basis_ready = true;
-        }
         const bool has_tangents = vertex_count > 0 && tangent_values.size() == vertex_count * 4;
         const bool skinning_requested = bone_indices.size() > 0 || bone_weights.size() > 0;
         const bool skinning_arrays_valid = bone_indices.size() == vertex_count * 4 &&
@@ -4358,6 +4354,10 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
             if (unshaded_value.get_type() == Variant::BOOL) material_unshaded = (bool)unshaded_value;
         }
         surface_albedo *= instance_color;
+        if (has_normals && !material_unshaded && !normal_basis_ready) {
+            normal_basis = model_view.basis.inverse().transposed();
+            normal_basis_ready = true;
+        }
         if (alpha_scissor_threshold < 0.0f) alpha_scissor_threshold = 0.0f;
         if (alpha_scissor_threshold > 1.0f) alpha_scissor_threshold = 1.0f;
         material_specular = CLAMP(material_specular, 0.0f, 1.0f);
