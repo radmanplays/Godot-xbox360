@@ -4490,20 +4490,22 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
         emission_energy = MAX(0.0f, emission_energy);
         normal_scale = CLAMP(normal_scale, 0.0f, 1.0f);
         const bool normal_map_requested = normal_texture.is_valid();
+        /* Godot's unshaded SpatialMaterial ignores normal maps. Do not let an
+         * inactive normal texture force the otherwise supported Xenos frame
+         * onto the CPU fallback. */
+        const bool normal_map_active = normal_map_requested && !material_unshaded;
         const bool normal_map_attributes_valid = has_normals && has_tangents && has_uvs;
         const bool need_normal_attributes = has_normals && !material_unshaded;
-        const bool need_tangent_attributes = normal_map_requested &&
-                normal_map_attributes_valid && !material_unshaded;
-        if (gpu_backend && (normal_map_requested || use_alpha_scissor || surface_transparent)) {
+        const bool need_tangent_attributes = normal_map_active && normal_map_attributes_valid;
+        if (gpu_backend && (normal_map_active || use_alpha_scissor || surface_transparent)) {
             gpu_backend->mark_unsupported();
         }
-        if (normal_map_requested && !normal_map_attributes_valid && !unsupported_tangent_logged) {
+        if (normal_map_active && !normal_map_attributes_valid && !unsupported_tangent_logged) {
             unsupported_tangent_logged = true;
             xsdk_log_write("godot 3D: normal map skipped because the surface has no complete normal, tangent and UV vertex data");
         }
         PoolRealArray::Read tangent_read = tangent_values.read();
-        TextureCacheEntry *normal_texture_entry = normal_map_requested &&
-                normal_map_attributes_valid && !material_unshaded ?
+        TextureCacheEntry *normal_texture_entry = normal_map_active && normal_map_attributes_valid ?
                 get_texture_cache(normal_texture) : NULL;
         Xbox360TextureSamplingView<TextureCacheEntry> normal_texture_sampling;
         if (normal_texture_entry) {
