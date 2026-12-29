@@ -73,10 +73,9 @@ class XenosBackendTests(unittest.TestCase):
         header = (PORT / "xenos_gpu_backend.h").read_text(encoding="utf-8")
         source = (PORT / "xenos_gpu_backend.cpp").read_text(encoding="utf-8")
         self.assertIn("GPU_VERTEX_CAPACITY = 49152", header)
-        self.assertIn("GPU_VERTEX_CAPACITY * XENOS_VERTEX_STRIDE", source)
-        self.assertIn("GPU_VERTEX_CAPACITY = 49152", header)
         self.assertLess(49152, 65536)
         self.assertIn("XENOS_VERTEX_STRIDE = 8u * sizeof(float)", source)
+        self.assertIn("GPU_VERTEX_CAPACITY * XENOS_VERTEX_STRIDE", source)
 
     def test_basic3d_hardware_scene_is_gpu_eligible_and_y_switches(self):
         scene = (DEMO / "scenes/Basic3D.tscn").read_text(encoding="utf-8")
