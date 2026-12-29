@@ -47,6 +47,8 @@ Xbox360XenosGpuBackend::Xbox360XenosGpuBackend() {
     height = 0;
     clear_color = 0xFF000000u;
     initialized = false;
+    stats_frames = 0;
+    memset(&previous_stats, 0, sizeof(previous_stats));
     vertex_shader_loaded = false;
     pixel_shader_loaded = false;
 }
@@ -160,6 +162,26 @@ void Xbox360XenosGpuBackend::begin_frame() {
             }
         }
         if (frame_slot_ready) slot_fence.complete();
+    }
+    /* Sample the SDK's cumulative counters infrequently. xsdk_gpu_stats
+     * only closes/reopens the CPU command-write window; it does not wait for
+     * the GPU. Its deltas expose ring pressure, swap progress and XAM draws
+     * without adding a per-frame log or synchronization point. */
+    if (initialized && ++stats_frames >= 300u) {
+        XsdkGpuStats current_stats;
+        memset(&current_stats, 0, sizeof(current_stats));
+        xsdk_gpu_stats(&current_stats);
+        xsdk_log_write("XENOS PERF: frames=300 swaps=%u system_draws=%u waits=%u waited_us=%llu kicks=%u dwords=%llu swap_fence=%u landed=%u",
+                (unsigned)(current_stats.swaps - previous_stats.swaps),
+                (unsigned)(current_stats.system_draws - previous_stats.system_draws),
+                (unsigned)(current_stats.waits - previous_stats.waits),
+                (unsigned long long)(current_stats.waited_us - previous_stats.waited_us),
+                (unsigned)(current_stats.kicks - previous_stats.kicks),
+                (unsigned long long)(current_stats.dwords - previous_stats.dwords),
+                (unsigned)current_stats.swap_fence,
+                (unsigned)current_stats.swap_fence_landed);
+        previous_stats = current_stats;
+        stats_frames = 0;
     }
     /* Three vertex buffers match the three display buffers. The GPU can keep
      * up to two resolves queued while the CPU prepares later frames; wait only
