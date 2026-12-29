@@ -39,6 +39,19 @@ int main() {
     assert(!guard.is_pending());
     assert(guard.fence() == 0);
     assert(!guard.begin(0));
+
+    /* An unresolved submission without a fence must retain native resources
+     * until device close; draining the other slot fences is not sufficient. */
+    Xbox360XenosResourceLifetimeGuard lifetime;
+    assert(lifetime.can_release_resources(true));
+    assert(!lifetime.can_release_resources(false));
+    lifetime.mark_untracked_submission();
+    assert(lifetime.has_untracked_submission());
+    assert(!lifetime.can_release_resources(true));
+    assert(!lifetime.can_release_resources(false));
+    lifetime.reset_after_device_close();
+    assert(!lifetime.has_untracked_submission());
+    assert(lifetime.can_release_resources(true));
     /* Three independently fenced slots permit two frames to remain queued.
      * A slot is not reusable until its own fence has completed. */
     Xbox360XenosFenceGuard slots[XBOX360_XENOS_FRAME_SLOT_COUNT];
