@@ -18,9 +18,10 @@ func _process(delta: float) -> void:
     sample_frames += 1
     worst_frame_ms = max(worst_frame_ms, delta * 1000.0)
     if sample_elapsed >= 1.0:
-        var average_frame_ms := sample_elapsed * 1000.0 / max(1, sample_frames)
-        print("XBOX360 PERF: fps=%d avg_frame_ms=%.2f worst_frame_ms=%.2f" % [
-            sample_frames, average_frame_ms, worst_frame_ms
+        var average_fps := float(sample_frames) / sample_elapsed
+        var average_frame_ms := sample_elapsed * 1000.0 / float(sample_frames)
+        print("XBOX360 PERF: fps=%.2f avg_frame_ms=%.2f worst_frame_ms=%.2f" % [
+            average_fps, average_frame_ms, worst_frame_ms
         ])
         sample_elapsed = 0.0
         sample_frames = 0
