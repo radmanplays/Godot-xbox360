@@ -5114,8 +5114,10 @@ void RasterizerSceneXbox360::render_scene(const Transform &p_cam_transform,
     /* A shadow/reflection atlas can exist on every viewport even when no
      * visible instance uses it. Only an actual caster or active probe forces
      * the software fallback. */
-    bool gpu_scene_supported = !transparent_target && !gpu_shadow_requested &&
-            p_reflection_probe_cull_count <= 0 && !p_reflection_probe.is_valid() &&
+    bool gpu_scene_supported = !transparent_target &&
+            xbox360_xenos_sample_count_supported((uint32_t)renderer.get_sample_count()) &&
+            !gpu_shadow_requested && p_reflection_probe_cull_count <= 0 &&
+            !p_reflection_probe.is_valid() &&
             p_reflection_probe_pass == 0;
     uint32_t gpu_background = gpu_backend ? gpu_backend->get_clear_color() : 0xFF000000u;
     if (environment) {
