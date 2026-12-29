@@ -294,6 +294,16 @@ class XenosBackendTests(unittest.TestCase):
         self.assertIn("scene_xbox360.flush_deferred()", present)
         self.assertIn("memcpy(framebuffer, target->pixels", present)
 
+        acquire_failure = present[present.index("if (!NT_SUCCESS(status))"):
+                                  present.index("const double begin_wait_ms")]
+        self.assertIn("apply_deferred_cpu_clear()", acquire_failure)
+        self.assertIn("scene_xbox360.flush_deferred()", acquire_failure)
+        self.assertIn("gpu_screen_blit_deferred = false;", acquire_failure)
+
+        gpu_success = present[present.index("if (gpu_backend.present(address))"):
+                              present.index("xsdk_present_end();")]
+        self.assertIn("scene_xbox360.discard_deferred();", gpu_success)
+
     def test_immediate_and_multimesh_can_share_xenos_triangle_stream(self):
         source = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
         instance_gate = source[source.index("Immediate geometry and MultiMesh instances"):
