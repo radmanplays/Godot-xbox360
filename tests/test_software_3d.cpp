@@ -49,8 +49,53 @@ static void check_span_coverage() {
     }
 }
 
+static void check_flat_opaque_fast_path() {
+    const int width = 96;
+    const int height = 64;
+    uint32_t fast_pixels[width * height];
+    uint32_t reference_pixels[width * height];
+    float fast_depth[width * height];
+    float reference_depth[width * height];
+    Xbox360Software3D fast;
+    Xbox360Software3D reference;
+    fast.configure(fast_pixels, fast_depth, width, height);
+    reference.configure(reference_pixels, reference_depth, width, height);
+
+    unsigned seed = 0xC001D00Du;
+    for (int frame = 0; frame < 5; ++frame) {
+        for (int i = 0; i < width * height; ++i) {
+            fast_pixels[i] = reference_pixels[i] = 0xFF182028u;
+        }
+        fast.clear_depth();
+        reference.clear_depth();
+        for (int triangle = 0; triangle < 180; ++triangle) {
+            float p[6];
+            for (int i = 0; i < 6; ++i) {
+                seed = seed * 1664525u + 1013904223u;
+                p[i] = (float)((seed >> 8) % 1280u) / 10.0f - 16.0f;
+            }
+            seed = seed * 1664525u + 1013904223u;
+            const float depth = 0.5f + (float)((seed >> 8) % 700u) / 100.0f;
+            const uint32_t color = 0xFF000000u | ((seed >> 8) & 0x00FFFFFFu);
+            const Xbox360Software3DVertex a(p[0], p[1], depth, color);
+            const Xbox360Software3DVertex b(p[2], p[3], depth + 0.125f, color);
+            const Xbox360Software3DVertex c(p[4], p[5], depth + 0.25f, color);
+            const bool perspective = (triangle & 1) != 0;
+            const bool fast_wrote = fast.draw_triangle(a, b, c, perspective);
+            /* alpha_scissor=0 forces the general fragment path without rejecting
+             * any opaque fragment, providing a pixel/depth reference. */
+            const bool reference_wrote = reference.draw_triangle(a, b, c, perspective,
+                    NULL, 0, 0, true, false, false, 0.0f);
+            assert(fast_wrote == reference_wrote);
+        }
+        assert(memcmp(fast_pixels, reference_pixels, sizeof(fast_pixels)) == 0);
+        assert(memcmp(fast_depth, reference_depth, sizeof(fast_depth)) == 0);
+    }
+}
+
 int main() {
     check_span_coverage();
+    check_flat_opaque_fast_path();
     assert(!xbox360_software_3d_should_cull(1.0, XBOX360_SOFTWARE_3D_CULL_BACK));
     assert(xbox360_software_3d_should_cull(-1.0, XBOX360_SOFTWARE_3D_CULL_BACK));
     assert(xbox360_software_3d_should_cull(1.0, XBOX360_SOFTWARE_3D_CULL_FRONT));
