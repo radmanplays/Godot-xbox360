@@ -3687,8 +3687,7 @@ RasterizerSceneXbox360::RasterizerSceneXbox360(RasterizerStorageXbox360 *p_stora
     width = 0;
     height = 0;
     cache_frame = 0;
-    cpu_depth_clear_pending = false;
-    deferred_depth_clear_pending = false;
+    depth_clear_provided = false;
     unsupported_material_shader_logged = false;
     unsupported_material_chain_logged = false;
     unsupported_shadows_logged = false;
@@ -4749,11 +4748,6 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
                             }
                         }
                         if (!deferred) {
-                            if (cpu_depth_clear_pending) {
-                                renderer.clear_depth();
-                                cpu_depth_clear_pending = false;
-                                deferred_depth_clear_pending = false;
-                            }
                             renderer.draw_triangle(screen[0], screen[1], screen[2], perspective_correct,
                                     texture_pixels, texture_width, texture_height,
                                     texture_repeat, texture_filter, texture_mirrored_repeat,
@@ -4797,14 +4791,6 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
 
 bool RasterizerSceneXbox360::flush_deferred() {
     if (deferred_triangles.empty()) return false;
-    if (deferred_depth_clear_pending) {
-        /* deferred_renderer and renderer share the same framebuffer/depth
-         * pointers; this clear satisfies both the deferred replay and the
-         * ordinary CPU fallback path. */
-        deferred_renderer.clear_depth();
-        deferred_depth_clear_pending = false;
-        cpu_depth_clear_pending = false;
-    }
     for (uint32_t i = 0; i < deferred_triangles.size(); ++i) {
         const DeferredTriangle &triangle = deferred_triangles[i];
         deferred_renderer.draw_triangle(triangle.vertices[0], triangle.vertices[1],
@@ -4884,13 +4870,10 @@ void RasterizerSceneXbox360::render_scene(const Transform &p_cam_transform,
     /* Reseed the sample planes from the base surfaces: an earlier clear or a
      * 2D overlay may have changed them since the last resolve. */
     renderer.sync_samples();
-    /* A fully eligible Xenos frame does not consume the CPU depth buffer.
-     * Defer its clear; if the frame later falls back, clear the reference
-     * renderer before its first CPU draw (and clear the deferred copy too). */
-    cpu_depth_clear_pending = gpu_backend && gpu_backend->will_present() &&
-            !renderer.multisampling();
-    deferred_depth_clear_pending = cpu_depth_clear_pending;
-    if (!cpu_depth_clear_pending) renderer.clear_depth();
+    /* clear_render_target already cleared this scene's depth plane. Avoid
+     * writing the full 720p depth buffer a second time before rendering. */
+    if (!depth_clear_provided) renderer.clear_depth();
+    depth_clear_provided = false;
     ++cache_frame;
     transparent_triangles.clear();
     Color ambient(0.22f, 0.22f, 0.22f, 1.0f);
@@ -5134,11 +5117,6 @@ void RasterizerSceneXbox360::render_scene(const Transform &p_cam_transform,
         if (!transparent_order_exact && !transparent_order_conflict_logged) {
             transparent_order_conflict_logged = true;
             print_verbose("Xbox 360: transparent triangles form a depth cycle; draw order is approximate");
-        }
-        if (cpu_depth_clear_pending) {
-            renderer.clear_depth();
-            cpu_depth_clear_pending = false;
-            deferred_depth_clear_pending = false;
         }
         for (int order_index = 0; order_index < transparent_count; ++order_index) {
             const int triangle_index = transparent_order[order_index];
@@ -5767,6 +5745,11 @@ void RasterizerXbox360::initialize() {
 void RasterizerXbox360::begin_frame(double p_frame_step) {
     gpu_backend.begin_frame();
     scene_xbox360.discard_deferred();
+    deferred_cpu_clear_pending = false;
+    deferred_cpu_clear_pixels = 0;
+    deferred_cpu_clear_depth = 0;
+    deferred_cpu_clear_pixel_count = 0;
+    gpu_screen_blit_deferred = false;
     gpu_screen_target = RID();
     (void)p_frame_step;
     /* Every frame starts on the display target; each active Godot Viewport
@@ -5786,19 +5769,40 @@ void RasterizerXbox360::begin_frame(double p_frame_step) {
 
 void RasterizerXbox360::flush_current_render_target() {
     if (current_render_target.is_valid()) {
+        /* Accepted Xenos frames resolve directly to the presentation buffer. */
+        if (current_render_target == gpu_screen_target && gpu_backend.will_present()) return;
         storage_xbox360.render_target_update_texture(current_render_target);
     }
 }
 
-/* The CPU must produce this frame after all: draw what it skipped and refresh
- * the ViewportTexture copy taken before the draw. */
+void RasterizerXbox360::apply_deferred_cpu_clear() {
+    if (!deferred_cpu_clear_pending || !deferred_cpu_clear_pixels ||
+            !deferred_cpu_clear_depth || deferred_cpu_clear_pixel_count == 0) return;
+    for (uint32_t i = 0; i < deferred_cpu_clear_pixel_count; ++i) {
+        deferred_cpu_clear_pixels[i] = deferred_cpu_clear_color;
+        deferred_cpu_clear_depth[i] = FLT_MAX;
+    }
+    deferred_cpu_clear_pending = false;
+    deferred_cpu_clear_pixels = 0;
+    deferred_cpu_clear_depth = 0;
+    deferred_cpu_clear_pixel_count = 0;
+}
+
+/* Once an operation rejects the GPU frame, reconstruct the CPU colour/depth
+ * starting point before replaying the saved opaque triangles. */
 void RasterizerXbox360::on_gpu_frame_rejected(void *p_self) {
     RasterizerXbox360 *self = static_cast<RasterizerXbox360 *>(p_self);
-    if (self->scene_xbox360.flush_deferred())
+    const bool clear_was_deferred = self->deferred_cpu_clear_pending;
+    self->apply_deferred_cpu_clear();
+    const bool replayed = self->scene_xbox360.flush_deferred();
+    self->gpu_screen_blit_deferred = false;
+    if ((replayed || clear_was_deferred) && self->gpu_screen_target.is_valid()) {
         self->storage_xbox360.render_target_update_texture(self->gpu_screen_target);
+    }
 }
 
 void RasterizerXbox360::configure_current_render_target() {
+    scene_xbox360.reset_depth_clear_provided();
     current_framebuffer = framebuffer;
     current_depthbuffer = depthbuffer;
     current_width = width;
