@@ -81,6 +81,44 @@ presentation. The CPU timer uses the pinned xSDK monotonic time base, not its
 1 ms-quantized realtime clock.
 
 
+## Recent 2D CPU-path optimizations
+
+The software canvas now clips coloured and textured triangle scanlines to their
+covered horizontal span before entering the pixel loop. The original top-left
+edge test remains the final coverage rule. Constant white texture modulation
+skips redundant channel interpolation and multiplies, and flat-colour triangles
+write their colour directly. The host pixel-digest and randomized differential
+coverage fixtures check that the resulting pixels stay unchanged.
+
+Circle fills now compute one horizontal span per scanline, using one square root
+per row and exact squared-distance checks only at the two span boundaries.
+Randomized host comparisons cover clipped and off-screen circles, fractional
+centres/radii, and opaque/translucent writes.
+
+Common opaque MIX writes and some rectangle fills use direct replacement or
+contiguous row writes. The full-screen rectangle microbenchmark showed no
+repeatable benefit on the host runner, so that path is retained for code-path
+simplicity but is not counted as a measured performance win.
+
+## Xenos runtime performance counters
+
+The Xenos backend now emits one `XENOS PERF` summary every 300 backend frames.
+It reports SDK command dwords/kicks, ring waits and time spent waiting,
+presentation swaps, XAM system draws, and the most recent swap-fence state.
+The pinned xSDK implementation confirms that `xsdk_gpu_stats` only closes and
+reopens the CPU command-write window to snapshot counters; it does not wait for
+GPU completion. This is diagnostic instrumentation, not a performance result.
+It is intended to show whether the GPU command ring is stalling, whether
+presentation is progressing, and whether XAM is drawing into eDRAM between
+frames.
+
+A 20-frame GitHub Actions host run on 2026-12-29 measured 13.99 ms/frame for the
+textured 720p software 3D fixture, 20.44 ms/frame for the 720p textured/blended
+2D canvas fixture, and 3.99 vs 5.30 ms/frame for the optimized/general flat
+opaque 3D triangle comparison (1.33x). These are host-only microbenchmarks,
+not full Godot frames or Xbox 360 FPS. Runner conditions varied between runs;
+do not compare absolute timings across different CI invocations.
+
 ## Memory on the console
 
 The 360 has 512 MiB of shared memory for the CPU and the GPU.
