@@ -21,7 +21,7 @@ func _sync_index() -> void:
 
 func _input(event: InputEvent) -> void:
     if event is InputEventJoypadButton:
-        if event.device == 0 and event.button_index == GAMEPAD_BUTTON and event.pressed:
+        if event.button_index == GAMEPAD_BUTTON and event.pressed:
             _switch_scene()
     elif event is InputEventKey:
         if event.scancode == SHORTCUT_KEY and event.pressed and not event.echo:
