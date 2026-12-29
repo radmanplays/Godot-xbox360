@@ -94,6 +94,22 @@ class XenosBackendTests(unittest.TestCase):
         self.assertIn("{ INPUT_GAMEPAD_Y, JOY_XBOX_Y }", os_source)
         self.assertIn("XBOX360 PERF:", script)
 
+    def test_software_3d_opaque_flat_fast_path_contract(self):
+        source = (PORT / "software_3d.h").read_text(encoding="utf-8")
+        self.assertIn("const bool flat_opaque =", source)
+        self.assertIn("const float fast_depth_step_x =", source)
+        self.assertIn("const float fast_depth_step_y =", source)
+        self.assertIn("if (flat_opaque) {", source)
+        self.assertIn("target_pixels[offset] = a.color;", source)
+        self.assertIn("fast_depth += fast_depth_step_x;", source)
+
+    def test_unshaded_3d_skips_normal_transform_and_lighting_cache(self):
+        source = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
+        self.assertIn("has_normals && !material_unshaded", source)
+        self.assertIn("material_unshaded && !emission_enabled", source)
+        self.assertNotIn("cached_view_normals", source)
+        self.assertIn("normal_map_attributes_valid && !material_unshaded", source)
+
     def test_renderer_records_viewport_blit_canvas_and_transparency_rejections(self):
         source = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
         self.assertIn("gpu_backend.reject_nested_viewport()", source)
