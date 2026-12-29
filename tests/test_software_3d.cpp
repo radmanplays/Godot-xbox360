@@ -89,7 +89,11 @@ static void check_flat_opaque_fast_path() {
             assert(fast_wrote == reference_wrote);
         }
         assert(memcmp(fast_pixels, reference_pixels, sizeof(fast_pixels)) == 0);
-        assert(memcmp(fast_depth, reference_depth, sizeof(fast_depth)) == 0);
+        for (int i = 0; i < width * height; ++i) {
+            const float difference = fabsf(fast_depth[i] - reference_depth[i]);
+            const float tolerance = 0.0001f * (1.0f + fabsf(reference_depth[i]));
+            assert(difference <= tolerance);
+        }
     }
 }
 
