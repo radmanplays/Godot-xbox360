@@ -77,6 +77,20 @@ int main() {
     assert(plan.seal_frame());
     assert(!plan.can_submit(6));
 
+    /* The Xenos backend's expanded 49,152-vertex slot can hold the full
+     * clear quad plus 16,382 opaque triangles without exceeding the 16-bit
+     * vertex-count ceiling used by the current auto-indexed draw path. */
+    plan.begin_frame(true, 49152);
+    assert(plan.record_clear());
+    assert(plan.begin_scene(true));
+    assert(plan.record_vertices(6));
+    assert(plan.can_append(49146));
+    assert(plan.record_vertices(49146));
+    assert(!plan.can_append(1));
+    assert(plan.vertex_count() == 49152);
+    assert(plan.seal_frame());
+    assert(plan.can_submit(6));
+
     /* Capacity exhaustion rejects the whole frame without wrapping counters. */
     plan.begin_frame(true, 9);
     assert(plan.record_clear());
