@@ -360,6 +360,8 @@ public:
         bool wrote_pixel = false;
         /* Flat-lit faces need no per-pixel colour interpolation. */
         const bool flat_color = a.color == b.color && b.color == c.color;
+        /* Opaque constant-colour triangles need no texture, interpolation or blend work. */
+        const bool flat_opaque = flat_color && !texture && (a.color >> 24) == 255u && alpha_scissor < 0.0f;
 
         /* Edge functions are evaluated once per row and then stepped by
          * addition for each pixel. The former path recomputed three full
@@ -419,49 +421,55 @@ public:
                         const size_t offset = ((size_t)y * (size_t)width + (size_t)x) *
                                 sample_stride + sample_index;
                         if (depth < target_depth[offset]) {
-                            uint32_t color = flat_color ? a.color : interpolate_color(a, b, c, wa, wb, wc,
-                                    perspective_correct, inverse_depth_a, inverse_depth_b,
-                                    inverse_depth_c, reciprocal_interpolated_inverse_depth);
-                            if (texture) {
-                                double u;
-                                double v;
-                                if (perspective_correct) {
-                                    u = (wa * a.u * inverse_depth_a + wb * b.u * inverse_depth_b +
-                                            wc * c.u * inverse_depth_c) * reciprocal_interpolated_inverse_depth;
-                                    v = (wa * a.v * inverse_depth_a + wb * b.v * inverse_depth_b +
-                                            wc * c.v * inverse_depth_c) * reciprocal_interpolated_inverse_depth;
-                                } else {
-                                    u = (double)wa * a.u + (double)wb * b.u + (double)wc * c.u;
-                                    v = (double)wa * a.v + (double)wb * b.v + (double)wc * c.v;
+                            if (flat_opaque) {
+                                target_pixels[offset] = a.color;
+                                target_depth[offset] = depth;
+                                wrote_pixel = true;
+                            } else {
+                                uint32_t color = flat_color ? a.color : interpolate_color(a, b, c, wa, wb, wc,
+                                        perspective_correct, inverse_depth_a, inverse_depth_b,
+                                        inverse_depth_c, reciprocal_interpolated_inverse_depth);
+                                if (texture) {
+                                    double u;
+                                    double v;
+                                    if (perspective_correct) {
+                                        u = (wa * a.u * inverse_depth_a + wb * b.u * inverse_depth_b +
+                                                wc * c.u * inverse_depth_c) * reciprocal_interpolated_inverse_depth;
+                                        v = (wa * a.v * inverse_depth_a + wb * b.v * inverse_depth_b +
+                                                wc * c.v * inverse_depth_c) * reciprocal_interpolated_inverse_depth;
+                                    } else {
+                                        u = (double)wa * a.u + (double)wb * b.u + (double)wc * c.u;
+                                        v = (double)wa * a.v + (double)wb * b.v + (double)wc * c.v;
+                                    }
+                                    const uint32_t sampled = sampling ?
+                                            xbox360_sample_texture_rgba8(*sampling, u, v, triangle_lod) :
+                                            sample_rgba8(texture, texture_width, texture_height,
+                                                    u, v, texture_repeat, texture_mirrored_repeat, texture_filter);
+                                    color = modulate(color, sampled);
                                 }
-                                const uint32_t sampled = sampling ?
-                                        xbox360_sample_texture_rgba8(*sampling, u, v, triangle_lod) :
-                                        sample_rgba8(texture, texture_width, texture_height,
-                                                u, v, texture_repeat, texture_mirrored_repeat, texture_filter);
-                                color = modulate(color, sampled);
-                            }
-                            const uint32_t alpha = color >> 24;
-                            const bool scissor_active = alpha_scissor >= 0.0f &&
-                                    alpha_scissor == alpha_scissor;
-                            const bool scissor_rejected = scissor_active &&
-                                    (float)alpha / 255.0f < alpha_scissor;
-                            /* A rejected scissor fragment must fall through to the
-                             * incremental edge/weight steps at the end of the loop.
-                             * Skipping them with `continue` desynchronized the whole
-                             * row, so every later fragment used stale coverage. */
-                            /* Alpha-scissor cutouts are opaque: write an opaque
-                             * colour and depth regardless of the passing alpha.
-                             * Other translucent fragments blend without writing
-                             * depth; the scene adapter sorts them back-to-front. */
-                            if (!scissor_rejected) {
-                                if (scissor_active) {
-                                    target_pixels[offset] = (color & 0x00FFFFFFu) | 0xFF000000u;
-                                    target_depth[offset] = depth;
-                                    wrote_pixel = true;
-                                } else if (alpha != 0u) {
-                                    target_pixels[offset] = blend(color, target_pixels[offset]);
-                                    if (alpha == 255u) target_depth[offset] = depth;
-                                    wrote_pixel = true;
+                                const uint32_t alpha = color >> 24;
+                                const bool scissor_active = alpha_scissor >= 0.0f &&
+                                        alpha_scissor == alpha_scissor;
+                                const bool scissor_rejected = scissor_active &&
+                                        (float)alpha / 255.0f < alpha_scissor;
+                                /* A rejected scissor fragment must fall through to the
+                                 * incremental edge/weight steps at the end of the loop.
+                                 * Skipping them with `continue` desynchronized the whole
+                                 * row, so every later fragment used stale coverage. */
+                                /* Alpha-scissor cutouts are opaque: write an opaque
+                                 * colour and depth regardless of the passing alpha.
+                                 * Other translucent fragments blend without writing
+                                 * depth; the scene adapter sorts them back-to-front. */
+                                if (!scissor_rejected) {
+                                    if (scissor_active) {
+                                        target_pixels[offset] = (color & 0x00FFFFFFu) | 0xFF000000u;
+                                        target_depth[offset] = depth;
+                                        wrote_pixel = true;
+                                    } else if (alpha != 0u) {
+                                        target_pixels[offset] = blend(color, target_pixels[offset]);
+                                        if (alpha == 255u) target_depth[offset] = depth;
+                                        wrote_pixel = true;
+                                    }
                                 }
                             }
                         }
