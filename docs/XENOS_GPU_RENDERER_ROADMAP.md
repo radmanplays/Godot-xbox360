@@ -60,6 +60,7 @@ Every candidate must include a break-even workload description and report CPU pr
 - [x] Keep Xenos device/shader/vertex-buffer initialization optional; failure leaves CPU rendering available.
 - [x] Bound the current GPU vertex list and reject unsupported frames before submission.
 - [x] Add a host-testable frame-plan helper that tracks GPU readiness, scene ordering, sticky rejection reasons, vertex capacity and triangle-list completeness.
+- [x] Add a bounded indexed stream with exact vertex deduplication, packed 20-byte position/colour records, three independently fenced upload slots, single-sample eligibility and device-close retention for submissions without a usable fence.
 - [x] Preflight the complete background clear and each triangle's three vertices before recording them.
 - [x] Require an explicit Godot clear before accepting the GPU scene; `clear_mode=NEVER`/keep-previous frames fall back rather than being overwritten by a synthetic full-screen clear.
 - [x] Run the frame-plan unit tests through the normal host CI suite.
@@ -73,16 +74,16 @@ Every candidate must include a break-even workload description and report CPU pr
 
 **Goal:** decide whether a complete presented frame is GPU-supported before omitting any CPU raster work.
 
-- [ ] Introduce a complete typed, bounded per-frame command list. A first fixed-capacity preflight ledger is now present in `xenos_frame_plan.h`: it records the final clear, scene begin, coalesced opaque-triangle ranges and named rejection events, and is sealed at presentation. It does not yet record viewport/target identity, material state, texture revisions or replayable payloads; host validation is pending for this change.
+- [ ] Introduce a complete typed, bounded per-frame command list. A first fixed-capacity preflight ledger is present in `xenos_frame_plan.h`: it records the final clear, scene begin, coalesced opaque-triangle ranges and named rejection events, and is sealed at presentation. PR #32 adds a limited deferred fallback for the current accepted subset: it delays CPU triangle rasterization and restores the deferred clear/replays saved triangles when a wired late rejection occurs. The ledger still lacks viewport/target identity, complete material/texture state and replayable payloads for all operations; the fallback is not yet demonstrated across all Godot callback combinations.
 - [ ] Extend the ledger with stable viewport/target identifiers, material/texture revision snapshots and draw-order metadata; never retain transient pointers into Godot-owned arrays.
 - [ ] Collect the full frame, including scene, CanvasItems, screen blits and viewport composition, before deciding the execution path.
 - [ ] Reject a frame if any draw or state transition is unsupported; keep a reason mask and once-per-feature diagnostics.
-- [ ] Provide complete CPU fallback. Either replay the recorded CPU reference operations after a GPU rejection or retain the existing CPU pass until the full preflight has finished.
+- [ ] Provide complete CPU fallback for every present-affecting operation. The current narrow path restores the deferred clear and saved opaque triangles on its wired rejection callbacks, but it does not yet capture/replay every scene, CanvasItem, viewport and presentation operation; add end-to-end VisualServer fixtures before broadening CPU-raster skips.
 - [ ] Make command-list overflow, malformed primitives and missing resources reject deterministically without partial submission.
 - [ ] Add tests for late unsupported CanvasItems, transparent objects after opaque meshes, nested viewports, repeated clears, overflow and zero-draw frames.
 - [ ] Add a host model proving that no frame is presented by GPU unless every present-affecting operation was accepted.
 
-**Exit criteria:** for tested scenes, GPU submission and CPU fallback produce deterministic, complete frames; only then may the CPU triangle rasterizer be skipped on accepted frames.
+**Exit criteria:** for tested scenes, GPU submission and CPU fallback produce deterministic, complete frames. The current direct-Xenos skip remains experimental and opt-in; do not broaden it or change the default path until callback-order and late-rejection coverage is complete and physical-console parity/lifetime checks pass.
 
 ## Milestone 2 — native mesh buffers and indexed geometry
 
