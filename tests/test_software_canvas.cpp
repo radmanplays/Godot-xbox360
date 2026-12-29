@@ -59,9 +59,11 @@ static uint32_t pixel_at(const uint32_t *pixels, int width, int x, int y) {
 static uint32_t reference_source_over(uint32_t source, uint32_t destination) {
     const uint32_t source_alpha = source >> 24;
     const uint32_t destination_alpha = destination >> 24;
-    /* MIX skips zero-alpha writes, preserving even an RGB-only transparent
-     * destination exactly as the production path does. */
-    if (source_alpha == 0u) return destination;
+    /* The canvas canonicalizes fully transparent source-over results to
+     * transparent black, while preserving nonzero destination alpha. */
+    if (source_alpha == 0u) {
+        return destination_alpha == 0u ? 0u : destination;
+    }
     const uint32_t inverse = 255u - source_alpha;
     const uint32_t out_alpha = source_alpha +
             (destination_alpha * inverse + 127u) / 255u;
