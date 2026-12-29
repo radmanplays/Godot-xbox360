@@ -4748,13 +4748,42 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
             clip_a[0].uv = has_uvs ? cached_local_uvs[ia] : Vector2();
             clip_a[1].uv = has_uvs ? cached_local_uvs[ib] : Vector2();
             clip_a[2].uv = has_uvs ? cached_local_uvs[ic] : Vector2();
-            int clipped_count = xbox360_clip_depth_plane(clip_a, 3, clip_b, near_distance, true);
-            if (clipped_count < 3) continue;
-            clipped_count = xbox360_clip_depth_plane(clip_b, clipped_count, clip_a, far_distance, false);
-            if (clipped_count < 3) continue;
+            const float depth0 = -view_a.z;
+            const float depth1 = -view_b.z;
+            const float depth2 = -view_c.z;
+            const bool finite_depths = depth0 == depth0 && depth1 == depth1 && depth2 == depth2 &&
+                    fabsf(depth0) <= FLT_MAX && fabsf(depth1) <= FLT_MAX &&
+                    fabsf(depth2) <= FLT_MAX;
+            bool need_near_clip = true;
+            bool need_far_clip = true;
+            if (finite_depths) {
+                if ((depth0 < near_distance && depth1 < near_distance && depth2 < near_distance) ||
+                        (depth0 > far_distance && depth1 > far_distance && depth2 > far_distance)) {
+                    continue;
+                }
+                need_near_clip = depth0 < near_distance || depth1 < near_distance || depth2 < near_distance;
+                need_far_clip = depth0 > far_distance || depth1 > far_distance || depth2 > far_distance;
+            }
+
+            Xbox360ClipVertex *clipped_vertices = clip_a;
+            int clipped_count = 3;
+            if (need_near_clip) {
+                clipped_count = xbox360_clip_depth_plane(clip_a, 3, clip_b, near_distance, true);
+                clipped_vertices = clip_b;
+                if (clipped_count < 3) continue;
+            }
+            if (need_far_clip) {
+                Xbox360ClipVertex *output_vertices = clipped_vertices == clip_a ? clip_b : clip_a;
+                clipped_count = xbox360_clip_depth_plane(clipped_vertices, clipped_count,
+                        output_vertices, far_distance, false);
+                clipped_vertices = output_vertices;
+                if (clipped_count < 3) continue;
+            }
 
             for (int fan = 1; fan + 1 < clipped_count; ++fan) {
-                const Xbox360ClipVertex *cv[3] = { &clip_a[0], &clip_a[fan], &clip_a[fan + 1] };
+                const Xbox360ClipVertex *cv[3] = {
+                    &clipped_vertices[0], &clipped_vertices[fan], &clipped_vertices[fan + 1]
+                };
                 Xbox360Software3DVertex screen[3];
                 bool valid = true;
                 for (int v = 0; v < 3; ++v) {
