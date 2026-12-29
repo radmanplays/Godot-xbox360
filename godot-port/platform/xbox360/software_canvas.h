@@ -174,6 +174,22 @@ class Xbox360SoftwareCanvas {
         return value == value && value <= FLT_MAX && value >= -FLT_MAX;
     }
 
+    /* Restrict a scanline to the interval where this edge can be non-negative.
+     * Keep one column of slack so edge_accept remains the coverage authority. */
+    static void clip_span(double value, double step, int &first, int &last) {
+        if (step == 0.0) {
+            if (value < 0.0) last = first - 1;
+            return;
+        }
+        const double crossing = -value / step;
+        if (step > 0.0) {
+            if (crossing - 1.0 > (double)first)
+                first = crossing - 1.0 > (double)last ? last + 1 : (int)(crossing - 1.0);
+        } else if (crossing + 1.0 < (double)last) {
+            last = crossing + 1.0 < (double)first ? first - 1 : (int)(crossing + 1.0);
+        }
+    }
+
     static double edge(const Xbox360Point &a, const Xbox360Point &b, double x, double y) {
         return ((double)b.x - a.x) * (y - a.y) - ((double)b.y - a.y) * (x - a.x);
     }
@@ -734,10 +750,15 @@ public:
         double row_e1 = edge(b, c, (double)min_x + 0.5, (double)min_y + 0.5);
         double row_e2 = edge(c, a, (double)min_x + 0.5, (double)min_y + 0.5);
         for (int y = min_y; y <= max_y; ++y) {
-            double e0 = row_e0;
-            double e1 = row_e1;
-            double e2 = row_e2;
-            for (int x = min_x; x <= max_x; ++x,
+            int first = 0;
+            int last = max_x - min_x;
+            clip_span(row_e0, edge0_x_step, first, last);
+            clip_span(row_e1, edge1_x_step, first, last);
+            clip_span(row_e2, edge2_x_step, first, last);
+            double e0 = row_e0 + edge0_x_step * first;
+            double e1 = row_e1 + edge1_x_step * first;
+            double e2 = row_e2 + edge2_x_step * first;
+            for (int x = min_x + first; x <= min_x + last; ++x,
                     e0 += edge0_x_step, e1 += edge1_x_step, e2 += edge2_x_step) {
                 if (!edge_accept(e0, a, b) || !edge_accept(e1, b, c) || !edge_accept(e2, c, a)) continue;
                 const float weight_a = (float)(e1 * inverse_area);
@@ -824,11 +845,18 @@ public:
         double row_e0 = edge(a, b, (double)min_x + 0.5, (double)min_y + 0.5);
         double row_e1 = edge(b, c, (double)min_x + 0.5, (double)min_y + 0.5);
         double row_e2 = edge(c, a, (double)min_x + 0.5, (double)min_y + 0.5);
+        const bool flat_modulate = modulate_a == modulate_b && modulate_b == modulate_c;
+        const bool white_modulate = flat_modulate && modulate_a == 0xFFFFFFFFu;
         for (int y = min_y; y <= max_y; ++y) {
-            double e0 = row_e0;
-            double e1 = row_e1;
-            double e2 = row_e2;
-            for (int x = min_x; x <= max_x; ++x,
+            int first = 0;
+            int last = max_x - min_x;
+            clip_span(row_e0, edge0_x_step, first, last);
+            clip_span(row_e1, edge1_x_step, first, last);
+            clip_span(row_e2, edge2_x_step, first, last);
+            double e0 = row_e0 + edge0_x_step * first;
+            double e1 = row_e1 + edge1_x_step * first;
+            double e2 = row_e2 + edge2_x_step * first;
+            for (int x = min_x + first; x <= min_x + last; ++x,
                     e0 += edge0_x_step, e1 += edge1_x_step, e2 += edge2_x_step) {
                 if (!edge_accept(e0, a, b) || !edge_accept(e1, b, c) || !edge_accept(e2, c, a)) continue;
                 const float weight_a = (float)(e1 * inverse_area);
@@ -896,17 +924,25 @@ public:
                         }
                     }
                 }
-                const uint32_t modulate = interpolate_argb(modulate_a, modulate_b,
-                        modulate_c, weight_a, weight_b, weight_c);
-                const uint32_t ma = (modulate >> 24) & 255;
-                const uint32_t mr = (modulate >> 16) & 255;
-                const uint32_t mg = (modulate >> 8) & 255;
-                const uint32_t mb = modulate & 255;
-                const uint32_t r = ((uint32_t)sampled[0] * mr + 127) / 255;
-                const uint32_t g = ((uint32_t)sampled[1] * mg + 127) / 255;
-                const uint32_t bl = ((uint32_t)sampled[2] * mb + 127) / 255;
-                const uint32_t al = ((uint32_t)sampled[3] * ma + 127) / 255;
-                put_pixel(x, y, (al << 24) | (r << 16) | (g << 8) | bl);
+                if (white_modulate) {
+                    const uint32_t argb = ((uint32_t)sampled[3] << 24) |
+                            ((uint32_t)sampled[0] << 16) |
+                            ((uint32_t)sampled[1] << 8) | sampled[2];
+                    put_pixel(x, y, argb);
+                } else {
+                    const uint32_t modulate = flat_modulate ? modulate_a :
+                            interpolate_argb(modulate_a, modulate_b, modulate_c,
+                                    weight_a, weight_b, weight_c);
+                    const uint32_t ma = (modulate >> 24) & 255u;
+                    const uint32_t mr = (modulate >> 16) & 255u;
+                    const uint32_t mg = (modulate >> 8) & 255u;
+                    const uint32_t mb = modulate & 255u;
+                    const uint32_t r = ((uint32_t)sampled[0] * mr + 127u) / 255u;
+                    const uint32_t g = ((uint32_t)sampled[1] * mg + 127u) / 255u;
+                    const uint32_t bl = ((uint32_t)sampled[2] * mb + 127u) / 255u;
+                    const uint32_t al = ((uint32_t)sampled[3] * ma + 127u) / 255u;
+                    put_pixel(x, y, (al << 24) | (r << 16) | (g << 8) | bl);
+                }
             }
             row_e0 += edge0_y_step;
             row_e1 += edge1_y_step;
