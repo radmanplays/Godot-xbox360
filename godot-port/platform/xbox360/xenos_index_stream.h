@@ -63,6 +63,9 @@ public:
         }
         vertex_capacity = p_vertex_capacity;
         hash_capacity = p_hash_capacity;
+        /* malloc does not zero memory: initialize generation tags before the
+         * first lookup, then later frame resets can use the O(1) epoch bump. */
+        memset(hash_slots, 0, (size_t)hash_capacity * sizeof(uint32_t));
         generation = 0;
         reset();
         return true;
