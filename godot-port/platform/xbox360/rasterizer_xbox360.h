@@ -645,6 +645,8 @@ class RasterizerSceneXbox360 : public RasterizerSceneDummy {
     };
     LocalVector<DeferredTriangle> deferred_triangles;
     Xbox360Software3D deferred_renderer;
+    bool cpu_depth_clear_pending;
+    bool deferred_depth_clear_pending;
 
     struct TransparentTriangle {
         Xbox360Software3DVertex vertices[3];
@@ -705,7 +707,6 @@ private:
     uint32_t unsupported_scene_instances_logged;
     bool transparent_order_conflict_logged;
     bool transparent_target;
-    bool depth_clear_provided;
     bool sky_ambient_cache_valid;
     RID sky_ambient_cache_panorama;
     uint32_t sky_ambient_cache_revision;
@@ -765,8 +766,6 @@ public:
         if (p_transparent && gpu_backend) gpu_backend->mark_unsupported();
     }
     void set_frame_delta(float p_delta) { frame_delta = p_delta; }
-    void mark_depth_clear_provided() { depth_clear_provided = true; }
-    void reset_depth_clear_provided() { depth_clear_provided = false; }
 
     virtual RID environment_create();
     virtual RID light_instance_create(RID p_light);
@@ -876,12 +875,6 @@ class RasterizerXbox360 : public RasterizerDummy {
     Xbox360XenosGpuBackend gpu_backend;
     bool gpu_opt_in = false;
     RID gpu_screen_target;
-    bool deferred_cpu_clear_pending = false;
-    uint32_t deferred_cpu_clear_color = 0xFF000000u;
-    uint32_t *deferred_cpu_clear_pixels = 0;
-    float *deferred_cpu_clear_depth = 0;
-    uint32_t deferred_cpu_clear_pixel_count = 0;
-    bool gpu_screen_blit_deferred = false;
     uint32_t *framebuffer;
     uint32_t *upload_buffer;
     float *depthbuffer;
@@ -899,7 +892,6 @@ class RasterizerXbox360 : public RasterizerDummy {
 
     static Rasterizer *_create_current();
     void present_frame();
-    void apply_deferred_cpu_clear();
     void flush_current_render_target();
     void configure_current_render_target();
     static void on_gpu_frame_rejected(void *p_self);
