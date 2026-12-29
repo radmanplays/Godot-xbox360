@@ -50,7 +50,10 @@ public:
 
     bool initialize(uint32_t p_vertex_capacity, uint32_t p_hash_capacity) {
         finalize();
-        if (p_vertex_capacity == 0 || p_hash_capacity < p_vertex_capacity * 2u ||
+        /* Indices are stored as 16-bit values and the hash entry reserves
+         * zero as empty, so index + 1 must fit in the low 16 bits. */
+        if (p_vertex_capacity == 0 || p_vertex_capacity > 0xFFFFu ||
+                p_hash_capacity < p_vertex_capacity * 2u ||
                 (p_hash_capacity & (p_hash_capacity - 1u)) != 0u) {
             return false;
         }
