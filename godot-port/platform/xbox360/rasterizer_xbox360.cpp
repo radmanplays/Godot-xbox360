@@ -5897,21 +5897,47 @@ void RasterizerXbox360::clear_render_target(const Color &p_color) {
             gpu_backend.reject_nested_viewport();
         else gpu_backend.set_clear_color(color);
     }
+
     const size_t count = (size_t)current_width * (size_t)current_height;
+    const bool gpu_clear_can_be_deferred = gpu_opt_in && gpu_backend.is_initialized() &&
+            gpu_backend.is_frame_supported() && !gpu_backend.will_present() &&
+            current_render_target.is_valid() && current_render_target == gpu_screen_target &&
+            active_target && !transparent_target && active_target->msaa_samples <= 1 &&
+            current_framebuffer == active_target->pixels &&
+            current_depthbuffer == active_target->depth &&
+            current_width == width && current_height == height &&
+            count == (size_t)width * (size_t)height && count <= UINT32_MAX;
+    if (gpu_clear_can_be_deferred) {
+        /* The accepted Xenos frame clears colour/depth in eDRAM. The CPU
+         * surfaces are only needed if a later operation rejects that frame. */
+        deferred_cpu_clear_pending = true;
+        deferred_cpu_clear_color = color;
+        deferred_cpu_clear_pixels = current_framebuffer;
+        deferred_cpu_clear_depth = current_depthbuffer;
+        deferred_cpu_clear_pixel_count = (uint32_t)count;
+        scene_xbox360.mark_depth_clear_provided();
+        return;
+    }
+
     for (size_t i = 0; i < count; ++i) current_framebuffer[i] = color;
-    if (current_render_target.is_valid()) {
-        RasterizerStorageXbox360::RenderTargetData *target =
-                storage_xbox360.render_target_get_data(current_render_target);
-        if (target) {
-            for (size_t i = 0; i < count; ++i) target->depth[i] = FLT_MAX;
-        }
-    } else if (current_depthbuffer) {
+    if (current_depthbuffer) {
         for (size_t i = 0; i < count; ++i) current_depthbuffer[i] = FLT_MAX;
     }
+    scene_xbox360.mark_depth_clear_provided();
 }
 
 void RasterizerXbox360::blit_render_target_to_screen(RID p_render_target,
         const Rect2 &p_screen_rect, int p_screen) {
+    const bool full_screen_gpu_blit = gpu_opt_in && gpu_backend.will_present() &&
+            p_render_target == gpu_screen_target &&
+            p_screen_rect == Rect2(0, 0, width, height);
+    if (full_screen_gpu_blit) {
+        /* The GPU resolve already writes this exact image into the front
+         * buffer. Avoid publishing a CPU ViewportTexture and blending every
+         * pixel back over the display framebuffer. */
+        gpu_screen_blit_deferred = true;
+        return;
+    }
     if (!gpu_opt_in || p_render_target != gpu_screen_target ||
             p_screen_rect != Rect2(0, 0, width, height)) gpu_backend.reject_screen_blit();
     (void)p_screen;
@@ -5920,6 +5946,19 @@ void RasterizerXbox360::blit_render_target_to_screen(RID p_render_target,
             storage_xbox360.render_target_get_data(p_render_target);
     if (!target || !target->pixels || target->width <= 0 || target->height <= 0) return;
     storage_xbox360.render_target_update_texture(p_render_target);
+
+    /* Opaque, full-size, non-flipped targets are a direct copy rather than a
+     * per-pixel source-over operation. Retain the general path for all other
+     * rectangles, alpha modes and viewport transforms. */
+    if (!(target->flags & (1u << RasterizerStorage::RENDER_TARGET_TRANSPARENT)) &&
+            !(target->flags & (1u << RasterizerStorage::RENDER_TARGET_VFLIP)) &&
+            target->width == (int)width && target->height == (int)height &&
+            p_screen_rect == Rect2(0, 0, width, height)) {
+        const size_t pixel_count = (size_t)width * (size_t)height;
+        if (target->pixels != framebuffer)
+            memcpy(framebuffer, target->pixels, pixel_count * sizeof(uint32_t));
+        return;
+    }
 
     const float left = p_screen_rect.position.x;
     const float top = p_screen_rect.position.y;
@@ -6044,8 +6083,32 @@ void RasterizerXbox360::present_frame() {
         return;
     }
     if (gpu_backend.present(address)) {
+        /* The frame was resolved to the real presentation buffer. CPU copies
+         * from the fallback-only surfaces are no longer needed. */
+        deferred_cpu_clear_pending = false;
+        deferred_cpu_clear_pixels = 0;
+        deferred_cpu_clear_depth = 0;
+        deferred_cpu_clear_pixel_count = 0;
+        gpu_screen_blit_deferred = false;
         xsdk_present_end();
         return;
+    }
+
+    /* A late submit failure may occur after we skipped the CPU clear and
+     * full-screen blit. Reconstruct the framebuffer before the software
+     * presenter reads it. Earlier rejections have already replayed the same
+     * deferred triangles, so flush_deferred() is safe and idempotent. */
+    apply_deferred_cpu_clear();
+    (void)scene_xbox360.flush_deferred();
+    if (gpu_screen_blit_deferred) {
+        RasterizerStorageXbox360::RenderTargetData *target =
+                storage_xbox360.render_target_get_data(gpu_screen_target);
+        if (target && target->pixels && target->width == (int)width &&
+                target->height == (int)height) {
+            storage_xbox360.render_target_update_texture(gpu_screen_target);
+            memcpy(framebuffer, target->pixels, (size_t)width * (size_t)height * sizeof(uint32_t));
+        }
+        gpu_screen_blit_deferred = false;
     }
     volatile uint32_t *front_buffer = xsdk_present_pixels(address);
     if (!front_buffer) {
