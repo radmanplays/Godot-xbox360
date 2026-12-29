@@ -51,6 +51,10 @@ Xbox360XenosGpuBackend::Xbox360XenosGpuBackend() {
     last_system_draws = 0;
     last_resolve_clear_color = 0xFF000000u;
     frame_background_vertices = 0;
+    background_quads_drawn = 0;
+    background_quads_reused = 0;
+    previous_background_quads_drawn = 0;
+    previous_background_quads_reused = 0;
     previous_frame_resolved = false;
     reuse_edram_clear_candidate = false;
     vertex_shader_loaded = false;
@@ -179,16 +183,20 @@ void Xbox360XenosGpuBackend::begin_frame() {
                 current_stats.system_draws == last_system_draws;
         last_system_draws = current_stats.system_draws;
         if (++stats_frames >= 300u) {
-            xsdk_log_write("XENOS PERF: frames=300 swaps=%u system_draws=%u waits=%u waited_us=%llu kicks=%u dwords=%llu swap_fence=%u landed=%u",
+            xsdk_log_write("XENOS PERF: frames=300 swaps=%u system_draws=%u waits=%u waited_us=%llu kicks=%u dwords=%llu bg_drawn=%u bg_reused=%u swap_fence=%u landed=%u",
                     (unsigned)(current_stats.swaps - previous_stats.swaps),
                     (unsigned)(current_stats.system_draws - previous_stats.system_draws),
                     (unsigned)(current_stats.waits - previous_stats.waits),
                     (unsigned long long)(current_stats.waited_us - previous_stats.waited_us),
                     (unsigned)(current_stats.kicks - previous_stats.kicks),
                     (unsigned long long)(current_stats.dwords - previous_stats.dwords),
+                    (unsigned)(background_quads_drawn - previous_background_quads_drawn),
+                    (unsigned)(background_quads_reused - previous_background_quads_reused),
                     (unsigned)current_stats.swap_fence,
                     (unsigned)current_stats.swap_fence_landed);
             previous_stats = current_stats;
+            previous_background_quads_drawn = background_quads_drawn;
+            previous_background_quads_reused = background_quads_reused;
             stats_frames = 0;
         }
     }
@@ -395,6 +403,11 @@ bool Xbox360XenosGpuBackend::present(uint32_t p_front_buffer_address) {
     }
 
     xsdk_gpu_resolve(p_front_buffer_address, width, height, clear_color);
+    if (frame_background_vertices == 0u) {
+        ++background_quads_reused;
+    } else {
+        ++background_quads_drawn;
+    }
     last_resolve_clear_color = clear_color;
     previous_frame_resolved = true;
     const uint32_t submitted_fence = xsdk_gpu_fence();
@@ -450,6 +463,12 @@ void Xbox360XenosGpuBackend::finalize() {
     frame_background_vertices = 0;
     previous_frame_resolved = false;
     reuse_edram_clear_candidate = false;
+    background_quads_drawn = 0;
+    background_quads_reused = 0;
+    previous_background_quads_drawn = 0;
+    previous_background_quads_reused = 0;
+    stats_frames = 0;
+    memset(&previous_stats, 0, sizeof(previous_stats));
     frame_plan.begin_frame(false, 0);
     width = 0;
     height = 0;
