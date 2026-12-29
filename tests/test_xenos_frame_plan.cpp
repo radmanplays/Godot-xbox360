@@ -20,6 +20,12 @@ int main() {
     assert(!xbox360_xenos_can_reuse_resolved_clear(true,
             0xFF202020u, 0xFF202020u, 0xFF404040u));
 
+    /* The direct Xenos path only supports single-sample scene targets. */
+    assert(xbox360_xenos_sample_count_supported(1));
+    assert(!xbox360_xenos_sample_count_supported(0));
+    assert(!xbox360_xenos_sample_count_supported(2));
+    assert(!xbox360_xenos_sample_count_supported(4));
+
     /* The listener fires while the frame can still fall back, not after seal. */
     {
         Xbox360XenosFramePlan listened;
