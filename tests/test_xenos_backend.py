@@ -117,6 +117,14 @@ class XenosBackendTests(unittest.TestCase):
         self.assertIn("if (cpu_depth_clear_pending) deferred_renderer.clear_depth();", source)
         self.assertIn("cpu_depth_clear_pending = false;", source)
 
+    def test_immediate_and_multimesh_can_share_xenos_triangle_stream(self):
+        source = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
+        instance_gate = source[source.index("Immediate geometry and MultiMesh instances"):
+                               source.index("if (instance->base_type == VS::INSTANCE_MESH)")]
+        self.assertIn("instance->base_type != VS::INSTANCE_IMMEDIATE", instance_gate)
+        self.assertIn("instance->base_type != VS::INSTANCE_MULTIMESH", instance_gate)
+        self.assertIn("render_mesh_instance(instance, mesh, instance->transform * local_transform", source)
+
     def test_renderer_records_viewport_blit_canvas_and_transparency_rejections(self):
         source = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
         self.assertIn("gpu_backend.reject_nested_viewport()", source)
