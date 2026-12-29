@@ -52,6 +52,67 @@ static void reference_fill_triangle(uint32_t *pixels, int width, int height,
     }
 }
 
+static void reference_fill_circle(Xbox360SoftwareCanvas &canvas,
+        uint32_t *pixels, int width, int height,
+        float center_x, float center_y, float radius, uint32_t color) {
+    if (!(radius > 0.0f)) return;
+    const double r = radius;
+    const double left_f = (double)center_x - r;
+    const double right_f = (double)center_x + r;
+    const double top_f = (double)center_y - r;
+    const double bottom_f = (double)center_y + r;
+    if (right_f < 0.0 || left_f >= width || bottom_f < 0.0 || top_f >= height) return;
+    const int left = (int)ceil(left_f < 0.0 ? 0.0 : left_f);
+    const int right = (int)floor(right_f >= width ? (double)width - 1.0 : right_f);
+    const int top = (int)ceil(top_f < 0.0 ? 0.0 : top_f);
+    const int bottom = (int)floor(bottom_f >= height ? (double)height - 1.0 : bottom_f);
+    const double radius_squared = r * r;
+    for (int y = top; y <= bottom; ++y) {
+        for (int x = left; x <= right; ++x) {
+            const double dx = (double)x - (double)center_x;
+            const double dy = (double)y - (double)center_y;
+            if (dx * dx + dy * dy <= radius_squared) canvas.put_pixel(x, y, color);
+        }
+    }
+    (void)pixels;
+}
+
+static void check_circle_scanline_equivalence() {
+    const int width = 64;
+    const int height = 48;
+    uint32_t actual[width * height];
+    uint32_t expected[width * height];
+    Xbox360SoftwareCanvas fast;
+    Xbox360SoftwareCanvas reference;
+    fast.configure(actual, width, height);
+    reference.configure(expected, width, height);
+    fast.set_clip(3, 2, width - 4, height - 3);
+    reference.set_clip(3, 2, width - 4, height - 3);
+    fast.set_transparent_target(false);
+    reference.set_transparent_target(false);
+    const uint32_t colors[] = { 0xFF4080C0u, 0x804080C0u };
+    unsigned seed = 0x1B873593u;
+    for (int n = 0; n < 160; ++n) {
+        seed = seed * 1664525u + 1013904223u;
+        const float center_x = (float)((int)((seed >> 8) % 960u) - 160) / 10.0f;
+        seed = seed * 1664525u + 1013904223u;
+        const float center_y = (float)((int)((seed >> 8) % 720u) - 120) / 10.0f;
+        seed = seed * 1664525u + 1013904223u;
+        const float radius = (float)((seed >> 8) % 380u) / 10.0f;
+        const uint32_t color = colors[n & 1];
+        for (int i = 0; i < width * height; ++i)
+            actual[i] = expected[i] = 0xFF17212Bu;
+        fast.set_blend_mode(XBOX360_CANVAS_BLEND_MIX);
+        reference.set_blend_mode(XBOX360_CANVAS_BLEND_MIX);
+        fast.fill_circle(center_x, center_y, radius, color);
+        reference_fill_circle(reference, expected, width, height,
+                center_x, center_y, radius, color);
+        assert(memcmp(actual, expected, sizeof(actual)) == 0);
+    }
+    fast.reset_clip();
+    reference.reset_clip();
+}
+
 static uint32_t pixel_at(const uint32_t *pixels, int width, int x, int y) {
     return pixels[(size_t)y * (size_t)width + (size_t)x];
 }
@@ -160,6 +221,7 @@ static void check_opaque_and_rectangle_fast_paths() {
 
 int main() {
     check_opaque_and_rectangle_fast_paths();
+    check_circle_scanline_equivalence();
     /* Differential coverage test: incremental edge stepping must preserve the
      * previous double-precision edge-function/top-left rasterization exactly. */
     {
