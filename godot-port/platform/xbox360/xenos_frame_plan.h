@@ -21,6 +21,17 @@ enum Xbox360XenosFrameRejectReason {
     XBOX360_XENOS_REJECT_COMMAND_CAPACITY = 1u << 11
 };
 
+/* A resolve with both clears enabled leaves colour and depth ready for
+ * the next frame. Reuse is safe only when XAM did not draw since that resolve
+ * and both the scene and next resolve request the same clear colour. */
+static inline bool xbox360_xenos_can_reuse_resolved_clear(bool p_resolve_clear_valid,
+        uint32_t p_previous_resolve_clear, uint32_t p_scene_background,
+        uint32_t p_next_resolve_clear) {
+    return p_resolve_clear_valid &&
+            p_scene_background == p_previous_resolve_clear &&
+            p_next_resolve_clear == p_previous_resolve_clear;
+}
+
 /* Typed high-level operations observed while Godot renders a frame. The GPU
  * backend still emits one packed opaque triangle-list draw; this ledger is a
  * bounded preflight trace, not a replayable general-purpose command buffer. */
