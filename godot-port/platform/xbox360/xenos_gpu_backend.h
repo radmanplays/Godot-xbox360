@@ -42,6 +42,8 @@ private:
     uint32_t height;
     uint32_t clear_color;
     bool initialized;
+    uint32_t stats_frames;
+    XsdkGpuStats previous_stats;
     bool vertex_shader_loaded;
     bool pixel_shader_loaded;
     Xbox360XenosFramePlan frame_plan;
