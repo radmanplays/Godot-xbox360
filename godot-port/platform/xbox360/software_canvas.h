@@ -156,6 +156,20 @@ class Xbox360SoftwareCanvas {
         return value < low ? low : (value > high ? high : value);
     }
 
+    /* Fill a contiguous ARGB span without routing every pixel through the
+     * per-pixel blend dispatcher. Repeated-byte colours use libc's tuned fill. */
+    static void fill_words(uint32_t *destination, size_t count, uint32_t color) {
+        if (!destination || count == 0) return;
+        const uint8_t byte = (uint8_t)color;
+        if (((color >> 8) & 255u) == byte &&
+                ((color >> 16) & 255u) == byte &&
+                ((color >> 24) & 255u) == byte) {
+            memset(destination, byte, count * sizeof(uint32_t));
+            return;
+        }
+        for (size_t i = 0; i < count; ++i) destination[i] = color;
+    }
+
     static bool finite_float(float value) {
         return value == value && value <= FLT_MAX && value >= -FLT_MAX;
     }
@@ -369,7 +383,7 @@ public:
     void clear(uint32_t argb) {
         if (!pixels || width <= 0 || height <= 0) return;
         const size_t count = (size_t)width * (size_t)height;
-        for (size_t i = 0; i < count; ++i) pixels[i] = argb;
+        fill_words(pixels, count, argb);
     }
 
     void put_pixel(int x, int y, uint32_t source) {
@@ -419,6 +433,25 @@ public:
         const uint32_t dest_r = (dest >> 16) & 255;
         const uint32_t dest_g = (dest >> 8) & 255;
         const uint32_t dest_b = dest & 255;
+        if (active_blend == XBOX360_CANVAS_BLEND_MIX) {
+            /* The common opaque-texture case is an exact replacement. On an
+             * opaque target, source-over reduces to three 8-bit multiplies
+             * and one divide by 255 instead of three 24-bit divisions. */
+            if (source_alpha == 255u) {
+                dest = source;
+                return;
+            }
+            if (destination_alpha == 255u) {
+                const uint32_t r = (source_r * source_alpha +
+                        dest_r * inverse + 127u) / 255u;
+                const uint32_t g = (source_g * source_alpha +
+                        dest_g * inverse + 127u) / 255u;
+                const uint32_t b = (source_b * source_alpha +
+                        dest_b * inverse + 127u) / 255u;
+                dest = 0xFF000000u | (r << 16) | (g << 8) | b;
+                return;
+            }
+        }
         uint32_t r = dest_r, g = dest_g, b = dest_b, out_alpha = destination_alpha;
 
         switch (active_blend) {
@@ -531,7 +564,21 @@ public:
         top = clamp_i64(top, clip_top, clip_bottom);
         right = clamp_i64(right, clip_left, clip_right);
         bottom = clamp_i64(bottom, clip_top, clip_bottom);
+        if (left >= right || top >= bottom) return;
+        const uint32_t alpha = color >> 24;
+        const bool replace_blend = blend_mode == XBOX360_CANVAS_BLEND_DISABLED &&
+                (transparent_target || alpha == 255u);
+        const bool opaque_mix = blend_mode == XBOX360_CANVAS_BLEND_MIX && alpha == 255u;
+        if (!active_light && (replace_blend || opaque_mix)) {
+            const size_t span = (size_t)(right - left);
+            for (int64_t py = top; py < bottom; ++py) {
+                uint32_t *row = pixels + (size_t)py * (size_t)width + (size_t)left;
+                fill_words(row, span, color);
+            }
+            return;
+        }
         for (int64_t py = top; py < bottom; ++py) {
+            uint32_t *row = pixels + (size_t)py * (size_t)width;
             for (int64_t px = left; px < right; ++px) put_pixel((int)px, (int)py, color);
         }
     }
