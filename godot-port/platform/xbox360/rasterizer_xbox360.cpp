@@ -29,6 +29,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
+#include <time.h>
 
 namespace {
 static const uint32_t SCREEN_WIDTH = 1280;
@@ -54,6 +55,58 @@ static void set_global_gpu_ready(bool ready) {
     global_gpu_ready_mutex.lock();
     global_gpu_ready = ready;
     global_gpu_ready_mutex.unlock();
+}
+
+/* The pinned xsdk CLOCK_MONOTONIC uses the PowerPC time base (about 49.875
+ * MHz); unlike CLOCK_REALTIME it does not step in 1 ms increments. */
+static double xbox360_monotonic_ms() {
+    struct timespec now;
+    if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) return 0.0;
+    return (double)now.tv_sec * 1000.0 + (double)now.tv_nsec * 0.000001;
+}
+
+/* Once per second, report the presenter-side cost separately from Godot's
+ * whole-frame delta. xsdk's missed/late counters identify vblank starvation;
+ * they are cumulative, so log per-window deltas as well as the wait high-water. */
+static void xbox360_log_present_sample(double call_ms, double begin_wait_ms,
+        double convert_ms, double upload_ms, bool gpu_presented) {
+    static uint32_t frames = 0;
+    static uint32_t gpu_frames = 0;
+    static uint32_t cpu_frames = 0;
+    static double total_call_ms = 0.0;
+    static double worst_call_ms = 0.0;
+    static double total_wait_ms = 0.0;
+    static double total_convert_ms = 0.0;
+    static double total_upload_ms = 0.0;
+    static XsdkPresentStats previous_stats = {};
+    ++frames;
+    if (gpu_presented) ++gpu_frames;
+    else ++cpu_frames;
+    total_call_ms += call_ms;
+    if (call_ms > worst_call_ms) worst_call_ms = call_ms;
+    total_wait_ms += begin_wait_ms;
+    total_convert_ms += convert_ms;
+    total_upload_ms += upload_ms;
+    if (frames < 60) return;
+
+    XsdkPresentStats stats = {};
+    xsdk_present_stats(&stats);
+    xsdk_log_write("XBOX360 PRESENT: gpu=%u cpu=%u avg_call_ms=%.2f worst_call_ms=%.2f "
+            "avg_begin_wait_ms=%.2f avg_convert_ms=%.2f avg_upload_ms=%.2f "
+            "missed=%u late=%u flips=%u system_frames=%u longest_wait_us=%u",
+            (unsigned)gpu_frames, (unsigned)cpu_frames,
+            total_call_ms / (double)frames, worst_call_ms,
+            total_wait_ms / (double)frames,
+            total_convert_ms / (double)frames, total_upload_ms / (double)frames,
+            (unsigned)(stats.missed - previous_stats.missed),
+            (unsigned)(stats.late - previous_stats.late),
+            (unsigned)(stats.flips - previous_stats.flips),
+            (unsigned)(stats.system_frames - previous_stats.system_frames),
+            (unsigned)stats.longest_wait_us);
+    previous_stats = stats;
+    frames = gpu_frames = cpu_frames = 0;
+    total_call_ms = worst_call_ms = total_wait_ms = 0.0;
+    total_convert_ms = total_upload_ms = 0.0;
 }
 
 static bool read_global_gpu_clock(uint64_t &r_ticks) {
