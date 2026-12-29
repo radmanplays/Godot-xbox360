@@ -110,6 +110,16 @@ class XenosBackendTests(unittest.TestCase):
             source,
         )
 
+    def test_experimental_xenos_path_is_opt_in_outside_the_demo(self):
+        source = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
+        project = (ROOT / "godot-demo/project.godot").read_text(encoding="utf-8")
+        self.assertIn(
+            'GLOBAL_DEF("rendering/xbox360/experimental_xenos_gpu", false)',
+            source,
+        )
+        self.assertIn("if (gpu_opt_in && !gpu_backend.initialize(width, height))", source)
+        self.assertIn("xbox360/experimental_xenos_gpu=true", project)
+
     def test_basic3d_hardware_scene_is_gpu_eligible_and_y_switches(self):
         scene = (DEMO / "scenes/Basic3D.tscn").read_text(encoding="utf-8")
         script = (DEMO / "scripts/Basic3D.gd").read_text(encoding="utf-8")
