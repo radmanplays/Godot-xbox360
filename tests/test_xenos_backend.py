@@ -80,6 +80,7 @@ class XenosBackendTests(unittest.TestCase):
         for canvas_node in ('type="CanvasLayer"', 'type="Label"', 'type="Button"'):
             self.assertNotIn(canvas_node, scene)
         self.assertIn("SceneSwitchController.tscn", scene)
+        self.assertIn("ambient_light_sky_contribution = 0.0", scene)
         self.assertNotIn("$Hud", script)
         self.assertIn('type="Node"', switch_scene)
         self.assertIn("InputEventJoypadButton", switch_script)
