@@ -61,8 +61,10 @@ class Vulkan4xenonAdapterTests(unittest.TestCase):
         self.assertIn("vkWaitForFences", idle)
         self.assertIn("return RESULT_SUBMISSION_FAILED;", idle)
         self.assertIn("vkDeviceWaitIdle(state->device)", idle)
-        self.assertLess(idle.index("vkWaitForFences"), idle.index("return RESULT_SUBMISSION_FAILED;"))
-        self.assertLess(idle.index("return RESULT_SUBMISSION_FAILED;"), idle.index("vkDeviceWaitIdle"))
+        pending = idle[idle.index("if (state->submission_pending)"):
+                       idle.index("(void)timeout_ms;")]
+        self.assertIn("vkWaitForFences", pending)
+        self.assertNotIn("vkDeviceWaitIdle(state->device)", pending)
 
     def test_adapter_preflight_covers_operations_and_submission_failure_paths(self):
         source = (PORT / "vulkan4xenon_gpu_device.cpp").read_text(encoding="utf-8")
