@@ -1597,6 +1597,172 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::create_render_resources()
             &texture_pipeline_info, NULL, &state->texture_pipeline);
     if (result != VK_SUCCESS) return from_vk(result);
     }
+
+    if ((capabilities.feature_mask & FEATURE_AFFINE_TRANSFORMS) != 0) {
+        enum { AFFINE_UNIFORM_BYTES = 256 };
+
+        VkBufferCreateInfo uniform_buffer_info;
+        memset(&uniform_buffer_info, 0, sizeof(uniform_buffer_info));
+        uniform_buffer_info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+        uniform_buffer_info.size = AFFINE_UNIFORM_BYTES;
+        uniform_buffer_info.usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT;
+        uniform_buffer_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+        result = vkCreateBuffer(state->device, &uniform_buffer_info, NULL,
+                &state->transform_uniform_buffer);
+        if (result != VK_SUCCESS) return from_vk(result);
+
+        VkMemoryRequirements uniform_requirements;
+        memset(&uniform_requirements, 0, sizeof(uniform_requirements));
+        vkGetBufferMemoryRequirements(state->device, state->transform_uniform_buffer,
+                &uniform_requirements);
+        VkPhysicalDeviceMemoryProperties uniform_memory_properties;
+        memset(&uniform_memory_properties, 0, sizeof(uniform_memory_properties));
+        vkGetPhysicalDeviceMemoryProperties(state->physical_device,
+                &uniform_memory_properties);
+        const uint32_t uniform_memory_type = find_memory_type(uniform_memory_properties,
+                uniform_requirements.memoryTypeBits,
+                VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+        if (uniform_memory_type == UINT32_MAX) return RESULT_UNSUPPORTED;
+        if (state->base_reserved_bytes > config.memory_budget_bytes ||
+                uniform_requirements.size > config.memory_budget_bytes - state->base_reserved_bytes)
+            return RESULT_OUT_OF_MEMORY;
+
+        VkMemoryAllocateInfo uniform_allocation;
+        memset(&uniform_allocation, 0, sizeof(uniform_allocation));
+        uniform_allocation.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+        uniform_allocation.allocationSize = uniform_requirements.size;
+        uniform_allocation.memoryTypeIndex = uniform_memory_type;
+        result = vkAllocateMemory(state->device, &uniform_allocation, NULL,
+                &state->transform_uniform_memory);
+        if (result != VK_SUCCESS) return from_vk(result);
+        result = vkBindBufferMemory(state->device, state->transform_uniform_buffer,
+                state->transform_uniform_memory, 0);
+        if (result != VK_SUCCESS) return from_vk(result);
+        result = vkMapMemory(state->device, state->transform_uniform_memory, 0,
+                uniform_requirements.size, 0, &state->mapped_transform_uniforms);
+        if (result != VK_SUCCESS) return from_vk(result);
+        memset(state->mapped_transform_uniforms, 0, AFFINE_UNIFORM_BYTES);
+
+        state->base_reserved_bytes += uniform_requirements.size;
+        if (state->resource_registry.set_budget(
+                (uint64_t)config.memory_budget_bytes - state->base_reserved_bytes) !=
+                Xbox360GpuResourceRegistry::RESULT_OK) return RESULT_OUT_OF_MEMORY;
+
+        VkDescriptorSetLayoutBinding transform_binding;
+        memset(&transform_binding, 0, sizeof(transform_binding));
+        transform_binding.binding = 0;
+        transform_binding.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+        transform_binding.descriptorCount = 1;
+        transform_binding.stageFlags = VK_SHADER_STAGE_VERTEX_BIT;
+        VkDescriptorSetLayoutCreateInfo transform_set_layout_info;
+        memset(&transform_set_layout_info, 0, sizeof(transform_set_layout_info));
+        transform_set_layout_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+        transform_set_layout_info.bindingCount = 1;
+        transform_set_layout_info.pBindings = &transform_binding;
+        result = vkCreateDescriptorSetLayout(state->device, &transform_set_layout_info,
+                NULL, &state->transform_descriptor_set_layout);
+        if (result != VK_SUCCESS) return from_vk(result);
+
+        VkPipelineLayoutCreateInfo transform_layout_info;
+        memset(&transform_layout_info, 0, sizeof(transform_layout_info));
+        transform_layout_info.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+        transform_layout_info.setLayoutCount = 1;
+        transform_layout_info.pSetLayouts = &state->transform_descriptor_set_layout;
+        result = vkCreatePipelineLayout(state->device, &transform_layout_info,
+                NULL, &state->transform_pipeline_layout);
+        if (result != VK_SUCCESS) return from_vk(result);
+
+        VkDescriptorPoolSize transform_pool_size;
+        memset(&transform_pool_size, 0, sizeof(transform_pool_size));
+        transform_pool_size.type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+        transform_pool_size.descriptorCount = 1;
+        VkDescriptorPoolCreateInfo transform_pool_info;
+        memset(&transform_pool_info, 0, sizeof(transform_pool_info));
+        transform_pool_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+        transform_pool_info.maxSets = 1;
+        transform_pool_info.poolSizeCount = 1;
+        transform_pool_info.pPoolSizes = &transform_pool_size;
+        result = vkCreateDescriptorPool(state->device, &transform_pool_info, NULL,
+                &state->transform_descriptor_pool);
+        if (result != VK_SUCCESS) return from_vk(result);
+
+        VkDescriptorSetAllocateInfo transform_set_info;
+        memset(&transform_set_info, 0, sizeof(transform_set_info));
+        transform_set_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+        transform_set_info.descriptorPool = state->transform_descriptor_pool;
+        transform_set_info.descriptorSetCount = 1;
+        transform_set_info.pSetLayouts = &state->transform_descriptor_set_layout;
+        result = vkAllocateDescriptorSets(state->device, &transform_set_info,
+                &state->transform_descriptor_set);
+        if (result != VK_SUCCESS) return from_vk(result);
+
+        VkDescriptorBufferInfo transform_buffer_descriptor;
+        memset(&transform_buffer_descriptor, 0, sizeof(transform_buffer_descriptor));
+        transform_buffer_descriptor.buffer = state->transform_uniform_buffer;
+        transform_buffer_descriptor.offset = 0;
+        transform_buffer_descriptor.range = AFFINE_UNIFORM_BYTES;
+        VkWriteDescriptorSet transform_write;
+        memset(&transform_write, 0, sizeof(transform_write));
+        transform_write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        transform_write.dstSet = state->transform_descriptor_set;
+        transform_write.dstBinding = 0;
+        transform_write.descriptorCount = 1;
+        transform_write.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+        transform_write.pBufferInfo = &transform_buffer_descriptor;
+        vkUpdateDescriptorSets(state->device, 1, &transform_write, 0, NULL);
+
+        VkShaderModuleCreateInfo transform_shader_info;
+        memset(&transform_shader_info, 0, sizeof(transform_shader_info));
+        transform_shader_info.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
+        transform_shader_info.codeSize = XBOX360_V4X_MATRIX_INDEX_VERT_SPIRV_BYTES;
+        transform_shader_info.pCode = xbox360_v4x_matrix_index_vert_spirv;
+        result = vkCreateShaderModule(state->device, &transform_shader_info,
+                NULL, &state->transform_vertex_shader);
+        if (result != VK_SUCCESS) return from_vk(result);
+
+        VkPipelineShaderStageCreateInfo transform_stages[2];
+        memset(transform_stages, 0, sizeof(transform_stages));
+        transform_stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+        transform_stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
+        transform_stages[0].module = state->transform_vertex_shader;
+        transform_stages[0].pName = "main";
+        transform_stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+        transform_stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
+        transform_stages[1].module = state->fragment_shader;
+        transform_stages[1].pName = "main";
+
+        VkVertexInputBindingDescription transform_vertex_binding;
+        transform_vertex_binding.binding = 0;
+        transform_vertex_binding.stride = sizeof(TransformVertex);
+        transform_vertex_binding.inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
+        VkVertexInputAttributeDescription transform_attributes[2];
+        memset(transform_attributes, 0, sizeof(transform_attributes));
+        transform_attributes[0].location = 0;
+        transform_attributes[0].binding = 0;
+        transform_attributes[0].format = VK_FORMAT_R32G32B32A32_SFLOAT;
+        transform_attributes[0].offset = (uint32_t)offsetof(TransformVertex, position);
+        transform_attributes[1].location = 2;
+        transform_attributes[1].binding = 0;
+        transform_attributes[1].format = VK_FORMAT_R32_SFLOAT;
+        transform_attributes[1].offset = (uint32_t)offsetof(TransformVertex, matrix_index);
+        VkPipelineVertexInputStateCreateInfo transform_vertex_input;
+        memset(&transform_vertex_input, 0, sizeof(transform_vertex_input));
+        transform_vertex_input.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
+        transform_vertex_input.vertexBindingDescriptionCount = 1;
+        transform_vertex_input.pVertexBindingDescriptions = &transform_vertex_binding;
+        transform_vertex_input.vertexAttributeDescriptionCount = 2;
+        transform_vertex_input.pVertexAttributeDescriptions = transform_attributes;
+
+        VkGraphicsPipelineCreateInfo transform_pipeline_info = pipeline_info;
+        transform_pipeline_info.pStages = transform_stages;
+        transform_pipeline_info.pVertexInputState = &transform_vertex_input;
+        transform_pipeline_info.layout = state->transform_pipeline_layout;
+        result = vkCreateGraphicsPipelines(state->device, VK_NULL_HANDLE, 1,
+                &transform_pipeline_info, NULL, &state->transform_pipeline);
+        if (result != VK_SUCCESS) return from_vk(result);
+        state->transform_pipeline_ready = true;
+    }
+
     return RESULT_OK;
 }
 
