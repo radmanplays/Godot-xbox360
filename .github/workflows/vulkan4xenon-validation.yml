@@ -8,7 +8,9 @@ on:
       - "docs/XENOS_GPU_RENDERER_ROADMAP.md"
       - "godot-port/platform/xbox360/**"
       - "tests/xbox360_vulkan4xenon_smoke.cpp"
+      - "tests/test_vulkan4xenon_adapter.py"
       - "scripts/build_vulkan4xenon_smoke.sh"
+      - "scripts/run_host_tests.sh"
       - ".github/workflows/vulkan4xenon-validation.yml"
   workflow_dispatch:
 
