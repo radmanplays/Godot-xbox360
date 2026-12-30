@@ -160,6 +160,11 @@ class Vulkan4xenonAdapterTests(unittest.TestCase):
                                        upload.index("VkCommandBufferBeginInfo")]
         self.assertIn("destroy_native_texture(device, command_pool, out_resource)",
                       command_alloc_failure)
+        staging_memory_failure = upload[upload.index("if (upload_memory_type == UINT32_MAX)"):
+                                           upload.index("VkMemoryAllocateInfo staging_allocation")]
+        self.assertIn("destroy_native_texture(device, command_pool, out_resource)",
+                      staging_memory_failure)
+        self.assertNotIn("vkDestroyBuffer", staging_memory_failure)
         successful_upload_cleanup = upload[upload.index("destroy_native_texture_upload(device, command_pool, out_resource)"):
                                            upload.index("if (result != VK_SUCCESS)", upload.index("destroy_native_texture_upload(device, command_pool, out_resource)"))]
         self.assertIn("destroy_native_texture_upload", successful_upload_cleanup)
