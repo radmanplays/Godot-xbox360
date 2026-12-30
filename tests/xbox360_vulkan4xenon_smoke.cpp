@@ -62,6 +62,16 @@ static bool run_cycle() {
     if (result == Xbox360GpuDevice::RESULT_OK)
         result = device.create_vertex_buffer(triangle, 3, &vertex_buffer);
 
+    /* Exercise the persistent non-indexed draw path before adding indices. */
+    if (result == Xbox360GpuDevice::RESULT_OK)
+        result = device.begin_frame();
+    if (result == Xbox360GpuDevice::RESULT_OK)
+        result = device.clear(0xFF202040u);
+    if (result == Xbox360GpuDevice::RESULT_OK)
+        result = device.draw_opaque_vertex_buffer(vertex_buffer, 3);
+    if (result == Xbox360GpuDevice::RESULT_OK)
+        result = device.submit_and_present();
+
     const uint32_t triangle_indices[3] = { 0, 1, 2 };
     Xbox360GpuDevice::ResourceReference index_buffer;
     if (result == Xbox360GpuDevice::RESULT_OK)
