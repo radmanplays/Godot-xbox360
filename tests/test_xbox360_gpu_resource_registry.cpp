@@ -5,6 +5,11 @@
 
 typedef Xbox360GpuResourceRegistry Registry;
 
+static uint32_t collect_all(Registry &registry, uint64_t completed_fence) {
+    Registry::RetiredVersion retired[Registry::MAX_VERSIONS];
+    return registry.collect(completed_fence, retired, Registry::MAX_VERSIONS);
+}
+
 static void test_revision_and_fence_retirement() {
     Registry registry(1024);
     Registry::Handle handle;
@@ -23,11 +28,12 @@ static void test_revision_and_fence_retirement() {
     assert(registry.used() == 384);
 
     Registry::Info old_info;
+    Registry::RetiredVersion retired[Registry::MAX_VERSIONS];
     assert(registry.inspect(revision_one, &old_info) == Registry::RESULT_OK);
     assert(old_info.retired);
     assert(old_info.recording_references == 1);
     assert(registry.pin(revision_one) == Registry::RESULT_STALE_REFERENCE);
-    assert(registry.collect(UINT64_MAX) == 0);
+    assert(collect_all(registry, UINT64_MAX) == 0);
 
     // Completing a later fence cannot retire the old revision before its pin
     // is converted into a submitted use and that fence completes.
@@ -35,9 +41,15 @@ static void test_revision_and_fence_retirement() {
     assert(registry.inspect(revision_one, &old_info) == Registry::RESULT_OK);
     assert(old_info.last_use_fence == 12);
     assert(old_info.recording_references == 0);
-    assert(registry.collect(11) == 0);
+    assert(collect_all(registry, 11) == 0);
     assert(registry.used() == 384);
-    assert(registry.collect(12) == 1);
+    assert(registry.collect(12, retired, Registry::MAX_VERSIONS) == 1);
+    assert(retired[0].handle.slot == handle.slot);
+    assert(retired[0].handle.generation == handle.generation);
+    assert(retired[0].kind == Registry::RESOURCE_VERTEX_BUFFER);
+    assert(retired[0].revision == 1);
+    assert(retired[0].bytes == 128);
+    assert(retired[0].last_use_fence == 12);
     assert(registry.used() == 256);
     assert(registry.inspect(revision_one, &old_info) == Registry::RESULT_STALE_REFERENCE);
 
@@ -52,9 +64,9 @@ static void test_revision_and_fence_retirement() {
     assert(registry.resource_count() == 0);
     Registry::Reference invalid;
     assert(registry.resolve(handle, &invalid) == Registry::RESULT_INVALID_HANDLE);
-    assert(registry.collect(19) == 0);
+    assert(collect_all(registry, 19) == 0);
     assert(registry.used() == 256);
-    assert(registry.collect(20) == 1);
+    assert(collect_all(registry, 20) == 1);
     assert(registry.used() == 0);
 }
 
@@ -70,12 +82,12 @@ static void test_recording_cancel_and_generation_safety() {
     assert(registry.pin(reference) == Registry::RESULT_OK);
     assert(registry.pin(reference) == Registry::RESULT_OK);
     assert(registry.destroy(first) == Registry::RESULT_OK);
-    assert(registry.collect(UINT64_MAX) == 0);
+    assert(collect_all(registry, UINT64_MAX) == 0);
 
     assert(registry.mark_submitted(reference, 8) == Registry::RESULT_OK);
     assert(registry.cancel_recording(reference) == Registry::RESULT_OK);
-    assert(registry.collect(7) == 0);
-    assert(registry.collect(8) == 1);
+    assert(collect_all(registry, 7) == 0);
+    assert(collect_all(registry, 8) == 1);
     assert(registry.used() == 0);
 
     Registry::Handle second;
@@ -110,7 +122,7 @@ static void test_budget_and_invalid_inputs() {
     assert(registry.pin(original) == Registry::RESULT_OK);
     assert(registry.cancel_recording(original) == Registry::RESULT_OK);
     assert(registry.destroy(handle) == Registry::RESULT_OK);
-    assert(registry.collect(0) == 1);
+    assert(collect_all(registry, 0) == 1);
     assert(registry.used() == 0);
     assert(registry.set_budget(200) == Registry::RESULT_OK);
     assert(registry.budget() == 200);
