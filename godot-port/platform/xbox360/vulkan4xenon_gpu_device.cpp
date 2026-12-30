@@ -3054,5 +3054,10 @@ void Xbox360Vulkan4xenonGpuDevice::shutdown() {
 }
 
 uint32_t Xbox360Vulkan4xenonGpuDevice::recorded_vertex_count() const {
-    return state ? state->vertex_count : 0;
+    if (!state) return 0;
+    if (state->frame_uses_affine) return state->affine_vertex_count;
+    if (state->frame_uses_texture) return state->textured_vertex_count;
+    if (state->frame_uses_persistent_vertex_buffer) return state->persistent_vertex_count;
+    if (state->frame_uses_index_buffer) return state->persistent_index_count;
+    return state->vertex_count;
 }
