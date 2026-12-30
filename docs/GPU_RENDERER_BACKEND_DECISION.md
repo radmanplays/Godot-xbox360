@@ -2,7 +2,7 @@
 
 **Decision:** prototype a Vulkan4xenon-backed renderer behind an API-neutral Xbox 360 GPU interface. Keep the existing CPU renderer as the reference/fallback and retain the direct-Xenos path as a low-level bring-up reference. Do not extend the direct-Xenos renderer as the primary feature path until the Vulkan4xenon integration spike is evaluated.
 
-**Pinned evaluation source:** [xenosworks/vulkan4xenon](https://github.com/xenosworks/vulkan4xenon) at `077b5e2a6e1d2944922e1402c712b5e50bcc3740` (2026-12-05). This is an evaluation pin, not yet a runtime dependency of Godot.
+**Pinned evaluation source:** [xenosworks/vulkan4xenon](https://github.com/xenosworks/vulkan4xenon) at `077b5e2a6e1d2944922e1402c712b5e50bcc3740` (2026-12-05). This is an evaluation pin. The new standalone adapter smoke target links this revision in CI; the Godot runtime does not link it yet.
 
 ## Why this is the preferred experiment
 
@@ -56,8 +56,8 @@ Do not try to call Godot 3.5's GLES renderer through a pretend GL implementation
 - [x] Record the pinned Vulkan4xenon's documented device, command, format, shader, synchronization and presentation limits in [GPU_RENDERER_COMPATIBILITY.md](GPU_RENDERER_COMPATIBILITY.md).
 - [x] Separate low-level Vulkan capabilities from features that are not yet implemented in Godot's renderer; explicitly list first-slice candidates and exclusions.
 - [x] Map the first-slice candidates to the Xbox 360 rasterizer's frame, scene, canvas, storage and render-target callback boundaries in `GPU_RENDERER_COMPATIBILITY.md`.
-- [ ] Build representative GLSL/SPIR-V/xost shader fixtures and verify them with the pinned toolchain.
-- [ ] Add host-testable capability and resource-limit checks before writing the device adapter.
+- [x] Bundle a known-good opaque triangle GLSL/SPIR-V/xost fixture from this exact pin; host validation checks byte sizes and the SPIR-V FNV-1a keys in the bundle.
+- [x] Add host-testable vertex staging-budget validation and an adapter capability gate for display mode, FIFO, BGRA8 colour attachment, D24S8 depth, graphics queue and coherent GPU-visible memory.
 
 **Exit gate:** every operation in the initial renderer scope has a known Vulkan4xenon support path, a Godot callback mapping, a tested shader path and a CPU fallback behavior.
 
@@ -65,10 +65,11 @@ Do not try to call Godot 3.5's GLES renderer through a pretend GL implementation
 
 - [x] Add `xbox360_gpu_device.h`, an API-neutral lifecycle/frame interface with no Vulkan or xsdk types in its public contract.
 - [x] Add a host fake-device test for capability reporting, clear + triangle recording, capacity rejection, whole-frame non-submission and shutdown state.
-- [ ] Implement the Vulkan4xenon adapter against the pinned headers/library; own instance, device, queue, display surface, swapchain, command pool and fences.
-- [ ] Route clear + coloured triangle through the adapter using a pinned SPIR-V/xost shader bundle.
-- [ ] Build and link the adapter in the PowerPC workflow; run the smoke XEX on physical hardware and compare with CPU/direct-Xenos output.
-- [ ] Wire adapter selection behind an experimental setting without changing the default CPU fallback.
+- [x] Implement the first `Xbox360Vulkan4xenonGpuDevice` adapter slice against the pinned headers/library. It owns instance/device/queue, full-screen display surface, FIFO swapchain, colour/depth targets, command pool/buffer, semaphores, fence, mapped vertex buffer and graphics pipeline behind the API-neutral interface.
+- [x] Route frame clear + opaque coloured triangle-list submission through that adapter using the pinned SPIR-V/xost shader bundle.
+- [x] Build and link a standalone adapter smoke XEX in the pinned PowerPC workflow and publish it as a CI artifact.
+- [ ] Run the smoke XEX on physical hardware, verify visible output and repeated clean startup/shutdown, then compare with CPU/direct-Xenos output.
+- [ ] Integrate adapter selection into the Godot rasterizer behind a new experimental setting without changing the default CPU fallback. Do this only after the standalone ownership/presentation path passes the hardware gate; the current adapter is not yet a Godot game renderer.
 
 **Exit gate:** the same smoke scene renders correctly on physical hardware with clean repeated startup/shutdown and no fence/resource reuse errors. Host fake-device tests are contract tests only; they do not prove Vulkan4xenon device operation.
 
@@ -108,6 +109,8 @@ Do not try to call Godot 3.5's GLES renderer through a pretend GL implementation
 
 ## Current state and honesty boundary
 
-The in-engine direct-Xenos backend remains a narrow opaque/untextured 3D bring-up path. Godot prepares candidate geometry on the CPU, but accepted frames now defer CPU triangle rasterization and replay the saved triangles when a later operation rejects the frame. This removes that CPU raster work in the supported source path, but no end-to-end CPU-time reduction or speedup has been established on physical hardware. The current PowerPC build validates the Godot Xbox 360 runtime/templates, not Vulkan4xenon integration. The editor exporter workflow validates exporter compilation and its smoke fixture, not runtime console export correctness.
+The in-engine direct-Xenos backend remains a narrow opaque/untextured 3D bring-up path. Godot prepares candidate geometry on the CPU, but accepted frames defer CPU triangle rasterization and replay saved triangles after wired late rejection. No end-to-end speedup has been measured on a physical console.
 
-The compatibility matrix is now documented, but no Vulkan4xenon code is linked into Godot at this decision point. No Xbox 360 hardware is available in this environment, so visual correctness, boot behavior and performance must be confirmed by a physical-console test.
+A standalone `Xbox360Vulkan4xenonGpuDevice` now implements the API-neutral device contract for one full-screen opaque BGRA8/D24S8 triangle-list pass. It creates a Vulkan4xenon instance/device, display surface, FIFO swapchain, depth target, pipeline, host-visible vertex buffer, command resources and synchronization objects. The pinned triangle SPIR-V and xost containers are bundled and verified by host tests. CI builds a dedicated `xbox360_vulkan4xenon_smoke.xex` against the pinned static library. This is a device-adapter smoke target, **not yet the Godot renderer**: the Godot rasterizer does not select or call this adapter, and Showcase/Basic3D continue through their existing renderer paths. The PowerPC build proves compilation/linking only; the smoke XEX still needs a physical-console run.
+
+The next gate is to run the adapter XEX on real hardware, verify pixels and repeated device teardown, then integrate the adapter behind an experimental setting while retaining whole-frame CPU fallback. No console visual correctness or performance result is claimed.
