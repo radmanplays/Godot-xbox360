@@ -233,7 +233,7 @@ static Xbox360GpuDevice::Result allocate_native_texture_rgba8(
     const uint32_t image_memory_type = find_memory_type(memory_properties,
             image_requirements.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
     if (image_memory_type == UINT32_MAX) {
-        destroy_native_texture(device, out_resource);
+        destroy_native_texture(device, command_pool, out_resource);
         return Xbox360GpuDevice::RESULT_UNSUPPORTED;
     }
 
@@ -244,60 +244,55 @@ static Xbox360GpuDevice::Result allocate_native_texture_rgba8(
     image_allocation.memoryTypeIndex = image_memory_type;
     result = vkAllocateMemory(device, &image_allocation, NULL, &out_resource->memory);
     if (result != VK_SUCCESS) {
-        destroy_native_texture(device, out_resource);
+        destroy_native_texture(device, command_pool, out_resource);
         return from_vk(result);
     }
     result = vkBindImageMemory(device, out_resource->image, out_resource->memory, 0);
     if (result != VK_SUCCESS) {
-        destroy_native_texture(device, out_resource);
+        destroy_native_texture(device, command_pool, out_resource);
         return from_vk(result);
     }
 
     const VkDeviceSize staging_size = (VkDeviceSize)width * (VkDeviceSize)height * 4u;
-    VkBuffer staging_buffer = VK_NULL_HANDLE;
-    VkDeviceMemory staging_memory = VK_NULL_HANDLE;
-    void *staging_mapped = NULL;
     VkBufferCreateInfo staging_info;
     memset(&staging_info, 0, sizeof(staging_info));
     staging_info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
     staging_info.size = staging_size;
     staging_info.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
     staging_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
-    result = vkCreateBuffer(device, &staging_info, NULL, &staging_buffer);
+    result = vkCreateBuffer(device, &staging_info, NULL, &out_resource->upload_buffer);
     if (result != VK_SUCCESS) {
-        destroy_native_texture(device, out_resource);
+        destroy_native_texture(device, command_pool, out_resource);
         return from_vk(result);
     }
     VkMemoryRequirements staging_requirements;
     memset(&staging_requirements, 0, sizeof(staging_requirements));
-    vkGetBufferMemoryRequirements(device, staging_buffer, &staging_requirements);
-    const uint32_t staging_memory_type = find_memory_type(memory_properties,
+    vkGetBufferMemoryRequirements(device, out_resource->upload_buffer, &staging_requirements);
+    const uint32_t out_resource->upload_memory_type = find_memory_type(memory_properties,
             staging_requirements.memoryTypeBits,
             VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
-    if (staging_memory_type == UINT32_MAX) {
-        vkDestroyBuffer(device, staging_buffer, NULL);
-        destroy_native_texture(device, out_resource);
+    if (out_resource->upload_memory_type == UINT32_MAX) {
+        vkDestroyBuffer(device, out_resource->upload_buffer, NULL);
+        destroy_native_texture(device, command_pool, out_resource);
         return Xbox360GpuDevice::RESULT_UNSUPPORTED;
     }
     VkMemoryAllocateInfo staging_allocation;
     memset(&staging_allocation, 0, sizeof(staging_allocation));
     staging_allocation.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
     staging_allocation.allocationSize = staging_requirements.size;
-    staging_allocation.memoryTypeIndex = staging_memory_type;
-    result = vkAllocateMemory(device, &staging_allocation, NULL, &staging_memory);
+    staging_allocation.memoryTypeIndex = out_resource->upload_memory_type;
+    result = vkAllocateMemory(device, &staging_allocation, NULL, &out_resource->upload_memory);
     if (result == VK_SUCCESS)
-        result = vkBindBufferMemory(device, staging_buffer, staging_memory, 0);
+        result = vkBindBufferMemory(device, out_resource->upload_buffer, out_resource->upload_memory, 0);
     if (result == VK_SUCCESS)
-        result = vkMapMemory(device, staging_memory, 0, staging_requirements.size,
-                0, &staging_mapped);
+        result = vkMapMemory(device, out_resource->upload_memory, 0, staging_requirements.size,
+                0, &out_resource->upload_mapped);
     if (result != VK_SUCCESS) {
-        vkDestroyBuffer(device, staging_buffer, NULL);
-        if (staging_memory != VK_NULL_HANDLE) vkFreeMemory(device, staging_memory, NULL);
-        destroy_native_texture(device, out_resource);
+        destroy_native_texture(device, command_pool, out_resource);
         return from_vk(result);
     }
     for (uint32_t y = 0; y < height; ++y) {
-        memcpy((uint8_t *)staging_mapped + (size_t)y * (size_t)width * 4u,
+        memcpy((uint8_t *)out_resource->upload_mapped + (size_t)y * (size_t)width * 4u,
                 pixels + (size_t)y * row_stride, (size_t)width * 4u);
     }
 
@@ -307,13 +302,10 @@ static Xbox360GpuDevice::Result allocate_native_texture_rgba8(
     command_allocate.commandPool = command_pool;
     command_allocate.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
     command_allocate.commandBufferCount = 1;
-    VkCommandBuffer command_buffer = VK_NULL_HANDLE;
-    result = vkAllocateCommandBuffers(device, &command_allocate, &command_buffer);
+    result = vkAllocateCommandBuffers(device, &command_allocate,
+            &out_resource->upload_out_resource->upload_command_buffer);
     if (result != VK_SUCCESS) {
-        vkUnmapMemory(device, staging_memory);
-        vkDestroyBuffer(device, staging_buffer, NULL);
-        if (staging_memory != VK_NULL_HANDLE) vkFreeMemory(device, staging_memory, NULL);
-        destroy_native_texture(device, out_resource);
+        destroy_native_texture(device, command_pool, out_resource);
         return from_vk(result);
     }
 
@@ -321,7 +313,7 @@ static Xbox360GpuDevice::Result allocate_native_texture_rgba8(
     memset(&begin_info, 0, sizeof(begin_info));
     begin_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
     begin_info.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-    result = vkBeginCommandBuffer(command_buffer, &begin_info);
+    result = vkBeginCommandBuffer(out_resource->upload_command_buffer, &begin_info);
     if (result == VK_SUCCESS) {
         VkImageMemoryBarrier to_transfer;
         memset(&to_transfer, 0, sizeof(to_transfer));
@@ -336,7 +328,7 @@ static Xbox360GpuDevice::Result allocate_native_texture_rgba8(
         to_transfer.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
         to_transfer.subresourceRange.levelCount = 1;
         to_transfer.subresourceRange.layerCount = 1;
-        vkCmdPipelineBarrier(command_buffer, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+        vkCmdPipelineBarrier(out_resource->upload_command_buffer, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
                 VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, NULL, 0, NULL, 1, &to_transfer);
 
         VkBufferImageCopy copy_region;
@@ -346,7 +338,7 @@ static Xbox360GpuDevice::Result allocate_native_texture_rgba8(
         copy_region.imageExtent.width = width;
         copy_region.imageExtent.height = height;
         copy_region.imageExtent.depth = 1;
-        vkCmdCopyBufferToImage(command_buffer, staging_buffer, out_resource->image,
+        vkCmdCopyBufferToImage(out_resource->upload_command_buffer, out_resource->upload_buffer, out_resource->image,
                 VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy_region);
 
         VkImageMemoryBarrier to_shader;
@@ -362,16 +354,16 @@ static Xbox360GpuDevice::Result allocate_native_texture_rgba8(
         to_shader.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
         to_shader.subresourceRange.levelCount = 1;
         to_shader.subresourceRange.layerCount = 1;
-        vkCmdPipelineBarrier(command_buffer, VK_PIPELINE_STAGE_TRANSFER_BIT,
+        vkCmdPipelineBarrier(out_resource->upload_command_buffer, VK_PIPELINE_STAGE_TRANSFER_BIT,
                 VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, NULL, 0, NULL, 1, &to_shader);
-        result = vkEndCommandBuffer(command_buffer);
+        result = vkEndCommandBuffer(out_resource->upload_command_buffer);
     }
     if (result == VK_SUCCESS) {
         VkSubmitInfo submit_info;
         memset(&submit_info, 0, sizeof(submit_info));
         submit_info.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
         submit_info.commandBufferCount = 1;
-        submit_info.pCommandBuffers = &command_buffer;
+        submit_info.pCommandBuffers = &out_resource->upload_command_buffer;
         result = vkQueueSubmit(queue, 1, &submit_info, VK_NULL_HANDLE);
     }
     if (result == VK_SUCCESS) {
@@ -383,12 +375,9 @@ static Xbox360GpuDevice::Result allocate_native_texture_rgba8(
             return Xbox360GpuDevice::RESULT_DEVICE_LOST;
         }
     }
-    vkFreeCommandBuffers(device, command_pool, 1, &command_buffer);
-    vkUnmapMemory(device, staging_memory);
-    vkDestroyBuffer(device, staging_buffer, NULL);
-    vkFreeMemory(device, staging_memory, NULL);
+    destroy_native_texture_upload(device, command_pool, out_resource);
     if (result != VK_SUCCESS) {
-        destroy_native_texture(device, out_resource);
+        destroy_native_texture(device, command_pool, out_resource);
         return from_vk(result);
     }
 
@@ -403,7 +392,7 @@ static Xbox360GpuDevice::Result allocate_native_texture_rgba8(
     view_info.subresourceRange.layerCount = 1;
     result = vkCreateImageView(device, &view_info, NULL, &out_resource->view);
     if (result != VK_SUCCESS) {
-        destroy_native_texture(device, out_resource);
+        destroy_native_texture(device, command_pool, out_resource);
         return from_vk(result);
     }
 
@@ -419,7 +408,7 @@ static Xbox360GpuDevice::Result allocate_native_texture_rgba8(
     sampler_info.maxLod = 0.0f;
     result = vkCreateSampler(device, &sampler_info, NULL, &out_resource->sampler);
     if (result != VK_SUCCESS) {
-        destroy_native_texture(device, out_resource);
+        destroy_native_texture(device, command_pool, out_resource);
         return from_vk(result);
     }
 
@@ -435,7 +424,7 @@ static Xbox360GpuDevice::Result allocate_native_texture_rgba8(
     pool_info.pPoolSizes = &pool_size;
     result = vkCreateDescriptorPool(device, &pool_info, NULL, &out_resource->descriptor_pool);
     if (result != VK_SUCCESS) {
-        destroy_native_texture(device, out_resource);
+        destroy_native_texture(device, command_pool, out_resource);
         return from_vk(result);
     }
 
@@ -447,7 +436,7 @@ static Xbox360GpuDevice::Result allocate_native_texture_rgba8(
     set_info.pSetLayouts = &descriptor_layout;
     result = vkAllocateDescriptorSets(device, &set_info, &out_resource->descriptor_set);
     if (result != VK_SUCCESS) {
-        destroy_native_texture(device, out_resource);
+        destroy_native_texture(device, command_pool, out_resource);
         return from_vk(result);
     }
 
