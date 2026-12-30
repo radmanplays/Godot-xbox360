@@ -30,6 +30,14 @@ public:
     virtual Result begin_frame();
     virtual Result clear(uint32_t argb8);
     virtual Result draw_opaque_triangles(const Vertex *vertices, uint32_t vertex_count);
+    virtual Result create_vertex_buffer(const Vertex *vertices, uint32_t vertex_count,
+            ResourceReference *out_reference);
+    virtual Result update_vertex_buffer(const ResourceHandle &handle,
+            const Vertex *vertices, uint32_t vertex_count,
+            ResourceReference *out_reference);
+    virtual Result destroy_vertex_buffer(const ResourceHandle &handle);
+    virtual Result draw_opaque_vertex_buffer(const ResourceReference &reference,
+            uint32_t vertex_count);
     virtual Result submit_and_present();
     virtual void abort_frame();
     virtual Result wait_idle(uint32_t timeout_ms);
