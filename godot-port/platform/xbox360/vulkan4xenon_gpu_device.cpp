@@ -2535,8 +2535,10 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::draw_affine_opaque_triang
     memcpy(state->mapped_vertices, vertices,
             (size_t)vertex_count * sizeof(TransformVertex));
     memset(state->mapped_transform_uniforms, 0, 256);
-    /* UBO layout at the pinned matrix-index shader: 12 vec4 transform rows
-     * (192 bytes), followed by four vec4 colours (64 bytes). */
+    /* UBO layout at the pinned matrix-index shader: 12 vec4 rows
+     * (192 bytes, capacity for four 3x4 matrices), followed by four vec4
+     * colours (64 bytes). This first-slice API writes matrix 0's first three
+     * vec4 rows; matrix_index is validated as zero below. */
     memcpy(state->mapped_transform_uniforms, transform_rows, 12u * sizeof(float));
     memcpy((uint8_t *)state->mapped_transform_uniforms + 192u,
             color_rgba, 4u * sizeof(float));
