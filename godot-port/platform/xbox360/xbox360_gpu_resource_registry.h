@@ -282,12 +282,10 @@ public:
         if (resource->current_version >= MAX_VERSIONS ||
                 !versions[resource->current_version].occupied) return RESULT_INVALID_STATE;
         VersionSlot *old_version = &versions[resource->current_version];
-        if (old_version->bytes == new_bytes) {
-            out_reference->handle = handle;
-            out_reference->revision = resource->revision;
-            return RESULT_OK;
-        }
 
+        /* Every content update creates a new immutable revision, even when
+         * its byte size is unchanged. The old allocation remains accounted
+         * until its recording pins and last-use fence have retired. */
         const uint32_t new_version_index = find_free_version();
         if (new_version_index == INVALID_SLOT) return RESULT_REGISTRY_FULL;
         if (!fits_budget(new_bytes)) return RESULT_OUT_OF_MEMORY;
