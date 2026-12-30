@@ -11,6 +11,7 @@
 #include <vulkan/vulkan.h>
 
 #include "vulkan4xenon_smoke_shaders.h"
+#include "xbox360_gpu_resource_registry.h"
 #include "xsdk/log.h"
 
 namespace {
@@ -69,6 +70,116 @@ static uint32_t find_memory_type(const VkPhysicalDeviceMemoryProperties &propert
     return UINT32_MAX;
 }
 
+struct NativeVertexBufferResource {
+    bool occupied;
+    Xbox360GpuResourceRegistry::Reference reference;
+    VkBuffer buffer;
+    VkDeviceMemory memory;
+    void *mapped;
+    VkDeviceSize allocation_size;
+    uint32_t vertex_count;
+
+    NativeVertexBufferResource() : occupied(false), buffer(VK_NULL_HANDLE),
+            memory(VK_NULL_HANDLE), mapped(NULL), allocation_size(0), vertex_count(0) {}
+};
+
+static bool valid_vertex_payload(const Xbox360GpuDevice::Vertex *vertices, uint32_t count) {
+    if (!vertices || count == 0 || count % 3u != 0u) return false;
+    for (uint32_t i = 0; i < count; ++i) {
+        for (int component = 0; component < 4; ++component) {
+            if (!finite_float(vertices[i].position[component]) ||
+                    !finite_float(vertices[i].color[component])) return false;
+        }
+        if (vertices[i].position[3] <= 0.0f ||
+                vertices[i].color[0] < 0.0f || vertices[i].color[0] > 1.0f ||
+                vertices[i].color[1] < 0.0f || vertices[i].color[1] > 1.0f ||
+                vertices[i].color[2] < 0.0f || vertices[i].color[2] > 1.0f ||
+                vertices[i].color[3] < 0.999f || vertices[i].color[3] > 1.001f) return false;
+    }
+    return true;
+}
+
+static Xbox360GpuDevice::Result allocate_native_vertex_buffer(
+        VkPhysicalDevice physical_device, VkDevice device,
+        const Xbox360GpuDevice::Vertex *vertices, uint32_t vertex_count,
+        NativeVertexBufferResource *out_resource) {
+    if (!out_resource || !valid_vertex_payload(vertices, vertex_count))
+        return Xbox360GpuDevice::RESULT_INVALID_ARGUMENT;
+    *out_resource = NativeVertexBufferResource();
+
+    VkBufferCreateInfo buffer_info;
+    memset(&buffer_info, 0, sizeof(buffer_info));
+    buffer_info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+    buffer_info.size = (VkDeviceSize)vertex_count * sizeof(Xbox360GpuDevice::Vertex);
+    buffer_info.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
+    buffer_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    VkResult result = vkCreateBuffer(device, &buffer_info, NULL, &out_resource->buffer);
+    if (result != VK_SUCCESS) return from_vk(result);
+
+    VkMemoryRequirements requirements;
+    memset(&requirements, 0, sizeof(requirements));
+    vkGetBufferMemoryRequirements(device, out_resource->buffer, &requirements);
+    VkPhysicalDeviceMemoryProperties memory;
+    memset(&memory, 0, sizeof(memory));
+    vkGetPhysicalDeviceMemoryProperties(physical_device, &memory);
+    const VkMemoryPropertyFlags required =
+            VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT |
+            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+            VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+    const uint32_t memory_type = find_memory_type(memory, requirements.memoryTypeBits, required);
+    if (memory_type == UINT32_MAX) {
+        vkDestroyBuffer(device, out_resource->buffer, NULL);
+        *out_resource = NativeVertexBufferResource();
+        return Xbox360GpuDevice::RESULT_UNSUPPORTED;
+    }
+
+    VkMemoryAllocateInfo allocation;
+    memset(&allocation, 0, sizeof(allocation));
+    allocation.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+    allocation.allocationSize = requirements.size;
+    allocation.memoryTypeIndex = memory_type;
+    result = vkAllocateMemory(device, &allocation, NULL, &out_resource->memory);
+    if (result != VK_SUCCESS) {
+        vkDestroyBuffer(device, out_resource->buffer, NULL);
+        *out_resource = NativeVertexBufferResource();
+        return from_vk(result);
+    }
+    result = vkBindBufferMemory(device, out_resource->buffer, out_resource->memory, 0);
+    if (result != VK_SUCCESS) {
+        vkDestroyBuffer(device, out_resource->buffer, NULL);
+        vkFreeMemory(device, out_resource->memory, NULL);
+        *out_resource = NativeVertexBufferResource();
+        return from_vk(result);
+    }
+    result = vkMapMemory(device, out_resource->memory, 0, requirements.size,
+            0, &out_resource->mapped);
+    if (result != VK_SUCCESS) {
+        vkDestroyBuffer(device, out_resource->buffer, NULL);
+        vkFreeMemory(device, out_resource->memory, NULL);
+        *out_resource = NativeVertexBufferResource();
+        return from_vk(result);
+    }
+
+    memcpy(out_resource->mapped, vertices,
+            (size_t)vertex_count * sizeof(Xbox360GpuDevice::Vertex));
+    out_resource->allocation_size = requirements.size;
+    out_resource->vertex_count = vertex_count;
+    out_resource->occupied = true;
+    return Xbox360GpuDevice::RESULT_OK;
+}
+
+static void destroy_native_vertex_buffer(VkDevice device,
+        NativeVertexBufferResource *resource) {
+    if (!resource || !resource->occupied) return;
+    if (resource->mapped && resource->memory != VK_NULL_HANDLE)
+        vkUnmapMemory(device, resource->memory);
+    if (resource->buffer != VK_NULL_HANDLE)
+        vkDestroyBuffer(device, resource->buffer, NULL);
+    if (resource->memory != VK_NULL_HANDLE)
+        vkFreeMemory(device, resource->memory, NULL);
+    *resource = NativeVertexBufferResource();
+}
+
 } // namespace
 
 struct Xbox360Vulkan4xenonGpuDevice::State {
@@ -98,6 +209,7 @@ struct Xbox360Vulkan4xenonGpuDevice::State {
     void *mapped_vertices;
     uint32_t vertex_capacity;
     uint64_t estimated_swapchain_bytes;
+    uint64_t base_reserved_bytes;
 
     VkCommandPool command_pool;
     VkCommandBuffer command_buffer;
@@ -113,6 +225,12 @@ struct Xbox360Vulkan4xenonGpuDevice::State {
     bool clear_set;
     bool frame_rejected;
     bool submission_pending;
+    uint64_t submitted_fence_value;
+    uint64_t completed_fence_value;
+    bool frame_uses_persistent_vertex_buffer;
+    Xbox360GpuResourceRegistry::Reference frame_resource_reference;
+    Xbox360GpuResourceRegistry resource_registry;
+    NativeVertexBufferResource persistent_vertex_buffers[Xbox360GpuResourceRegistry::MAX_VERSIONS];
 
     State() :
             instance(VK_NULL_HANDLE), physical_device(VK_NULL_HANDLE),
@@ -123,11 +241,14 @@ struct Xbox360Vulkan4xenonGpuDevice::State {
             fragment_shader(VK_NULL_HANDLE), pipeline_layout(VK_NULL_HANDLE),
             pipeline(VK_NULL_HANDLE), vertex_buffer(VK_NULL_HANDLE),
             vertex_memory(VK_NULL_HANDLE), mapped_vertices(NULL), vertex_capacity(0), estimated_swapchain_bytes(0),
+            base_reserved_bytes(0),
             command_pool(VK_NULL_HANDLE), command_buffer(VK_NULL_HANDLE),
             image_acquired(VK_NULL_HANDLE), render_complete(VK_NULL_HANDLE),
             frame_fence(VK_NULL_HANDLE), image_index(0), vertex_count(0),
             clear_argb(0xFF000000u), initialized(false), frame_open(false),
-            clear_set(false), frame_rejected(false), submission_pending(false) {
+            clear_set(false), frame_rejected(false), submission_pending(false),
+            submitted_fence_value(0), completed_fence_value(0),
+            frame_uses_persistent_vertex_buffer(false), resource_registry(0) {
         memset(images, 0, sizeof(images));
         memset(color_views, 0, sizeof(color_views));
         memset(framebuffers, 0, sizeof(framebuffers));
@@ -355,7 +476,8 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::query_capabilities() {
 
     uint64_t heap_bytes = memory.memoryHeaps[0].size;
     if (heap_bytes > UINT32_MAX) heap_bytes = UINT32_MAX;
-    capabilities.feature_mask = FEATURE_OPAQUE_TRIANGLES | FEATURE_DEPTH_TEST;
+    capabilities.feature_mask = FEATURE_OPAQUE_TRIANGLES | FEATURE_DEPTH_TEST |
+            FEATURE_PERSISTENT_VERTEX_BUFFERS;
     capabilities.max_width = properties.limits.maxImageDimension2D;
     capabilities.max_height = properties.limits.maxImageDimension2D;
     capabilities.max_frame_vertices = VULKAN4XENON_FRAME_VERTEX_LIMIT;
@@ -567,6 +689,10 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::create_render_resources()
     const uint64_t actual_budget = state->estimated_swapchain_bytes +
             (uint64_t)depth_requirements.size + (uint64_t)buffer_requirements.size;
     if (actual_budget > config.memory_budget_bytes) return RESULT_OUT_OF_MEMORY;
+    state->base_reserved_bytes = actual_budget;
+    if (state->resource_registry.set_budget(
+            (uint64_t)config.memory_budget_bytes - actual_budget) !=
+            Xbox360GpuResourceRegistry::RESULT_OK) return RESULT_INVALID_STATE;
     const uint32_t buffer_memory_type = find_memory_type(
             memory, buffer_requirements.memoryTypeBits, gpu_memory_flags);
     if (buffer_memory_type == UINT32_MAX) return RESULT_UNSUPPORTED;
