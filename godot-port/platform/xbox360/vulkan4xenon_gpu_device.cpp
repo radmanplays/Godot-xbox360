@@ -1866,7 +1866,7 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::clear(uint32_t argb8) {
     if (!state || !state->frame_open || state->frame_rejected ||
             state->clear_set || state->vertex_count != 0 ||
             state->frame_uses_persistent_vertex_buffer || state->frame_uses_index_buffer ||
-            state->frame_uses_texture) {
+            state->frame_uses_texture || state->frame_uses_affine) {
         if (state) state->frame_rejected = true;
         return RESULT_INVALID_STATE;
     }
@@ -1892,9 +1892,10 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::draw_opaque_triangles(
         const Vertex *vertices, uint32_t vertex_count) {
     if (!state || !state->frame_open || !state->clear_set || state->frame_rejected ||
             state->frame_uses_persistent_vertex_buffer || state->frame_uses_index_buffer ||
-            state->frame_uses_texture) {
+            state->frame_uses_texture || state->frame_uses_affine) {
         if (state && (state->frame_uses_persistent_vertex_buffer ||
-                state->frame_uses_index_buffer || state->frame_uses_texture))
+                state->frame_uses_index_buffer || state->frame_uses_texture ||
+                state->frame_uses_affine))
             state->frame_rejected = true;
         return RESULT_INVALID_STATE;
     }
@@ -2222,10 +2223,9 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::draw_opaque_indexed_trian
         const ResourceReference &vertex_reference, const ResourceReference &index_reference,
         uint32_t index_count) {
     if (!state || !state->initialized || !state->frame_open || !state->clear_set ||
-            (capabilities.feature_mask & FEATURE_TEXTURED_TRIANGLES) == 0 ||
             state->frame_rejected || state->vertex_count != 0 ||
             state->frame_uses_persistent_vertex_buffer || state->frame_uses_index_buffer ||
-            state->frame_uses_texture) {
+            state->frame_uses_texture || state->frame_uses_affine) {
         if (state) state->frame_rejected = true;
         return RESULT_INVALID_STATE;
     }
@@ -2420,7 +2420,7 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::draw_opaque_textured_tria
             (capabilities.feature_mask & FEATURE_TEXTURED_TRIANGLES) == 0 ||
             state->frame_rejected || state->vertex_count != 0 ||
             state->frame_uses_persistent_vertex_buffer || state->frame_uses_index_buffer ||
-            state->frame_uses_texture) {
+            state->frame_uses_texture || state->frame_uses_affine) {
         if (state) state->frame_rejected = true;
         return RESULT_INVALID_STATE;
     }
