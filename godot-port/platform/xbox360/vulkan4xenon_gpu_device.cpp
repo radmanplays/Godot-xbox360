@@ -1243,6 +1243,15 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::create_vertex_buffer(
     *out_reference = ResourceReference();
     if (vertex_count > config.max_frame_vertices ||
             !valid_vertex_payload(vertices, vertex_count)) return RESULT_INVALID_ARGUMENT;
+    Xbox360GpuResourceRegistry::Reference current_reference;
+    Xbox360GpuResourceRegistry::Result validation =
+            state->resource_registry.resolve(to_registry_handle(handle), &current_reference);
+    if (validation != Xbox360GpuResourceRegistry::RESULT_OK) return from_registry(validation);
+    Xbox360GpuResourceRegistry::Info current_info;
+    validation = state->resource_registry.inspect(current_reference, &current_info);
+    if (validation != Xbox360GpuResourceRegistry::RESULT_OK) return from_registry(validation);
+    if (current_info.kind != Xbox360GpuResourceRegistry::RESOURCE_VERTEX_BUFFER)
+        return RESULT_INVALID_ARGUMENT;
 
     uint32_t native_index = Xbox360GpuResourceRegistry::MAX_VERSIONS;
     for (uint32_t i = 0; i < Xbox360GpuResourceRegistry::MAX_VERSIONS; ++i) {
@@ -1324,8 +1333,16 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::update_vertex_buffer(
 Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::destroy_vertex_buffer(
         const ResourceHandle &handle) {
     if (!state || !state->initialized || !handle.is_valid()) return RESULT_INVALID_ARGUMENT;
-    const Xbox360GpuResourceRegistry::Result result =
-            state->resource_registry.destroy(to_registry_handle(handle));
+    Xbox360GpuResourceRegistry::Reference current_reference;
+    Xbox360GpuResourceRegistry::Result result =
+            state->resource_registry.resolve(to_registry_handle(handle), &current_reference);
+    if (result != Xbox360GpuResourceRegistry::RESULT_OK) return from_registry(result);
+    Xbox360GpuResourceRegistry::Info current_info;
+    result = state->resource_registry.inspect(current_reference, &current_info);
+    if (result != Xbox360GpuResourceRegistry::RESULT_OK) return from_registry(result);
+    if (current_info.kind != Xbox360GpuResourceRegistry::RESOURCE_VERTEX_BUFFER)
+        return RESULT_INVALID_ARGUMENT;
+    result = state->resource_registry.destroy(to_registry_handle(handle));
     if (result != Xbox360GpuResourceRegistry::RESULT_OK) return from_registry(result);
     collect_retired_resources();
     return RESULT_OK;
@@ -1375,6 +1392,15 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::create_index_buffer(
     if (!state || !state->initialized || !out_reference) return RESULT_INVALID_STATE;
     *out_reference = ResourceReference();
     if (!valid_index_payload(indices, index_count, config.max_frame_vertices))
+        return RESULT_INVALID_ARGUMENT;
+    Xbox360GpuResourceRegistry::Reference current_reference;
+    Xbox360GpuResourceRegistry::Result validation =
+            state->resource_registry.resolve(to_registry_handle(handle), &current_reference);
+    if (validation != Xbox360GpuResourceRegistry::RESULT_OK) return from_registry(validation);
+    Xbox360GpuResourceRegistry::Info current_info;
+    validation = state->resource_registry.inspect(current_reference, &current_info);
+    if (validation != Xbox360GpuResourceRegistry::RESULT_OK) return from_registry(validation);
+    if (current_info.kind != Xbox360GpuResourceRegistry::RESOURCE_INDEX_BUFFER)
         return RESULT_INVALID_ARGUMENT;
 
     uint32_t native_index = Xbox360GpuResourceRegistry::MAX_VERSIONS;
@@ -1457,8 +1483,16 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::update_index_buffer(
 Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::destroy_index_buffer(
         const ResourceHandle &handle) {
     if (!state || !state->initialized || !handle.is_valid()) return RESULT_INVALID_ARGUMENT;
-    const Xbox360GpuResourceRegistry::Result result =
-            state->resource_registry.destroy(to_registry_handle(handle));
+    Xbox360GpuResourceRegistry::Reference current_reference;
+    Xbox360GpuResourceRegistry::Result result =
+            state->resource_registry.resolve(to_registry_handle(handle), &current_reference);
+    if (result != Xbox360GpuResourceRegistry::RESULT_OK) return from_registry(result);
+    Xbox360GpuResourceRegistry::Info current_info;
+    result = state->resource_registry.inspect(current_reference, &current_info);
+    if (result != Xbox360GpuResourceRegistry::RESULT_OK) return from_registry(result);
+    if (current_info.kind != Xbox360GpuResourceRegistry::RESOURCE_INDEX_BUFFER)
+        return RESULT_INVALID_ARGUMENT;
+    result = state->resource_registry.destroy(to_registry_handle(handle));
     if (result != Xbox360GpuResourceRegistry::RESULT_OK) return from_registry(result);
     collect_retired_resources();
     return RESULT_OK;
