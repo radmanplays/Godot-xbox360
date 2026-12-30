@@ -27,7 +27,7 @@ static Preflight::Operation unsupported_op(Preflight::OperationType type) {
 static void test_complete_frame_acceptance() {
     Preflight::Config config;
     config.max_operations = 8;
-    config.max_vertices = 12;
+    config.max_vertices = 18;
     config.max_upload_bytes = 384;
     Preflight preflight(config);
 
@@ -48,14 +48,18 @@ static void test_complete_frame_acceptance() {
     persistent.type = Preflight::OP_PERSISTENT_VERTEX_BUFFER;
     persistent.vertex_count = 3;
     assert(preflight.record(persistent) == Preflight::RESULT_OK);
+    Preflight::Operation indexed;
+    indexed.type = Preflight::OP_PERSISTENT_INDEXED_TRIANGLES;
+    indexed.vertex_count = 3;
+    assert(preflight.record(indexed) == Preflight::RESULT_OK);
     assert(preflight.record(triangle_op(3, 96)) == Preflight::RESULT_OK);
     assert(preflight.finish_preflight() == Preflight::RESULT_OK);
     assert(preflight.get_state() == Preflight::STATE_ACCEPTED);
     assert(preflight.requires_cpu_fallback());
 
     const Preflight::Stats &stats = preflight.get_stats();
-    assert(stats.operation_count == 4);
-    assert(stats.vertex_count == 12);
+    assert(stats.operation_count == 5);
+    assert(stats.vertex_count == 15);
     assert(stats.upload_bytes == 288);
     assert(preflight.mark_submitted() == Preflight::RESULT_OK);
     assert(preflight.get_state() == Preflight::STATE_SUBMITTED);
