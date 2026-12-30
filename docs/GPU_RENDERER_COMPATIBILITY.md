@@ -121,6 +121,13 @@ The Vulkan-backed renderer must preserve that property:
 4. Only skip CPU raster work after the full-frame acceptance and fallback tests pass.
 5. Reject malformed commands, missing resources, shader/pipeline failures and budget overflow deterministically.
 
+### 6.1 Host-testable frame preflight groundwork
+
+`xbox360_gpu_frame_preflight.h` implements a small state machine for the initial clear/opaque-triangle subset. It tracks operation count, vertex count and upload-byte limits; accepts only clear and opaque triangle-list operations; remembers the first unsupported or malformed operation; and refuses frame submission until preflight has completed successfully. A late CanvasItem, target change, blit, transparent draw, viewport composite or post-process operation rejects the whole frame. CPU fallback remains required until the caller marks a successful GPU submission.
+
+The host fixture covers late unsupported operations, malformed commands, command/vertex/upload overflow, abort/restart and post-preflight submission failure. This module records operation metadata and accounting only: it does not preserve draw payloads or CPU replay commands, and it is not wired into the Godot rasterizer. Engine-wide operation capture and the Step 4 exit gate remain open.
+
+
 ## 7. Required test gates
 
 ### Host tests
