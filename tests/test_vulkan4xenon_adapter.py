@@ -103,6 +103,47 @@ class Vulkan4xenonAdapterTests(unittest.TestCase):
             self.assertIn("resource_registry.inspect", body, method)
             self.assertIn("current_info.kind != Xbox360GpuResourceRegistry::" + kind, body, method)
 
+    def test_rgba8_texture_upload_sampling_and_fence_lifetime(self):
+        source = (PORT / "vulkan4xenon_gpu_device.cpp").read_text(encoding="utf-8")
+        public = (PORT / "xbox360_gpu_device.h").read_text(encoding="utf-8")
+        smoke = (ROOT / "tests/xbox360_vulkan4xenon_smoke.cpp").read_text(encoding="utf-8")
+        for token in (
+            "FEATURE_RGBA8_TEXTURES",
+            "FEATURE_TEXTURED_TRIANGLES",
+            "create_texture_rgba8",
+            "update_texture_rgba8",
+            "destroy_texture",
+            "draw_opaque_textured_triangles",
+            "struct TextureVertex",
+        ):
+            self.assertIn(token, public)
+        for token in (
+            "VK_FORMAT_R8G8B8A8_UNORM",
+            "VK_IMAGE_USAGE_SAMPLED_BIT",
+            "VK_IMAGE_USAGE_TRANSFER_DST_BIT",
+            "vkCmdCopyBufferToImage",
+            "VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL",
+            "VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL",
+            "VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER",
+            "vkCreateDescriptorSetLayout",
+            "vkCreateSampler",
+            "vkCmdBindDescriptorSets",
+            "state->texture_pipeline",
+            "resource_registry.pin(to_registry_reference(texture_reference))",
+            "state->frame_texture_reference, resource_fence_value",
+            "destroy_native_texture",
+        ):
+            self.assertIn(token, source)
+        self.assertIn("device.create_texture_rgba8(2, 2", smoke)
+        self.assertIn("device.draw_opaque_textured_triangles(textured_triangle, 3, texture)", smoke)
+        self.assertIn("device.update_texture_rgba8(texture.handle", smoke)
+        self.assertIn("device.destroy_texture(updated_texture.handle)", smoke)
+        draw_pos = smoke.index("device.draw_opaque_textured_triangles(textured_triangle, 3, texture)")
+        update_pos = smoke.index("device.update_texture_rgba8(texture.handle", draw_pos)
+        submit_pos = smoke.index("device.submit_and_present()", update_pos)
+        self.assertLess(draw_pos, update_pos)
+        self.assertLess(update_pos, submit_pos)
+
     def test_persistent_indexed_meshes_pin_both_buffers_and_draw_indexed(self):
         source = (PORT / "vulkan4xenon_gpu_device.cpp").read_text(encoding="utf-8")
         public = (PORT / "xbox360_gpu_device.h").read_text(encoding="utf-8")
@@ -177,8 +218,12 @@ class Vulkan4xenonAdapterTests(unittest.TestCase):
         source = (PORT / "vulkan4xenon_smoke_shaders.c").read_text(encoding="utf-8")
         self.assertIn("XBOX360_V4X_TRIANGLE_VERT_SPIRV_BYTES = 840", header)
         self.assertIn("XBOX360_V4X_TRIANGLE_FRAG_SPIRV_BYTES = 372", header)
+        self.assertIn("XBOX360_V4X_TEXTURE_VERT_SPIRV_BYTES = 888", header)
+        self.assertIn("XBOX360_V4X_TEXTURE_FRAG_SPIRV_BYTES = 556", header)
         self.assertIn("0x1497DA5509A7A8C3ull", source)
         self.assertIn("0x58184EA43D98582Cull", source)
+        self.assertIn("0x44C70BCFE37A5B64ull", source)
+        self.assertIn("0xF6F8C61514FAA97Cull", source)
         self.assertIn("V4X_RESOURCE_INSTANCE", source)
         self.assertIn("const V4xShaderBundle v4x_shader_bundle", source)
         for name in (
@@ -187,6 +232,10 @@ class Vulkan4xenonAdapterTests(unittest.TestCase):
             "xbox360_v4x_triangle_vert_instanced_container",
             "xbox360_v4x_triangle_frag_spirv",
             "xbox360_v4x_triangle_frag_container",
+            "xbox360_v4x_texture_vert_spirv",
+            "xbox360_v4x_texture_vert_container",
+            "xbox360_v4x_texture_frag_spirv",
+            "xbox360_v4x_texture_frag_container",
         ):
             self.assertIn(name + "[] = {", source)
 
@@ -209,8 +258,12 @@ class Vulkan4xenonAdapterTests(unittest.TestCase):
 
         self.assertEqual(len(spirv_words("xbox360_v4x_triangle_vert_spirv")) * 4, 840)
         self.assertEqual(len(spirv_words("xbox360_v4x_triangle_frag_spirv")) * 4, 372)
+        self.assertEqual(len(spirv_words("xbox360_v4x_texture_vert_spirv")) * 4, 888)
+        self.assertEqual(len(spirv_words("xbox360_v4x_texture_frag_spirv")) * 4, 556)
         self.assertEqual(fnv1a64(spirv_words("xbox360_v4x_triangle_vert_spirv")), 0x1497DA5509A7A8C3)
         self.assertEqual(fnv1a64(spirv_words("xbox360_v4x_triangle_frag_spirv")), 0x58184EA43D98582C)
+        self.assertEqual(fnv1a64(spirv_words("xbox360_v4x_texture_vert_spirv")), 0x44C70BCFE37A5B64)
+        self.assertEqual(fnv1a64(spirv_words("xbox360_v4x_texture_frag_spirv")), 0xF6F8C61514FAA97C)
 
     def test_console_smoke_build_is_part_of_pinned_vulkan_workflow(self):
         script = (ROOT / "scripts/build_vulkan4xenon_smoke.sh").read_text(encoding="utf-8")
