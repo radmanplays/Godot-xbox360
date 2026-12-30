@@ -89,23 +89,28 @@ static void test_command_vertex_and_upload_limits() {
     Preflight preflight(config);
 
     assert(preflight.begin_frame() == Preflight::RESULT_OK);
-    assert(preflight.record(triangle_op(6, 192)) == Preflight::RESULT_OK);
     assert(preflight.record(clear_op()) == Preflight::RESULT_OK);
-    assert(preflight.record(clear_op()) == Preflight::RESULT_OUT_OF_MEMORY);
+    assert(preflight.record(triangle_op(6, 192)) == Preflight::RESULT_OK);
+    assert(preflight.record(triangle_op(3, 96)) == Preflight::RESULT_OUT_OF_MEMORY);
     assert(preflight.get_reject_reason() == Preflight::REJECT_COMMAND_LIMIT);
     assert(preflight.requires_cpu_fallback());
 
-    assert(preflight.begin_frame() == Preflight::RESULT_OK);
-    assert(preflight.record(triangle_op(6, 192)) == Preflight::RESULT_OK);
-    assert(preflight.record(triangle_op(3, 96)) == Preflight::RESULT_OUT_OF_MEMORY);
-    assert(preflight.get_reject_reason() == Preflight::REJECT_VERTEX_LIMIT);
-    assert(preflight.finish_preflight() == Preflight::RESULT_FRAME_REJECTED);
+    config.max_operations = 3;
+    Preflight vertex_limited(config);
+    assert(vertex_limited.begin_frame() == Preflight::RESULT_OK);
+    assert(vertex_limited.record(clear_op()) == Preflight::RESULT_OK);
+    assert(vertex_limited.record(triangle_op(6, 192)) == Preflight::RESULT_OK);
+    assert(vertex_limited.record(triangle_op(3, 96)) == Preflight::RESULT_OUT_OF_MEMORY);
+    assert(vertex_limited.get_reject_reason() == Preflight::REJECT_VERTEX_LIMIT);
+    assert(vertex_limited.finish_preflight() == Preflight::RESULT_FRAME_REJECTED);
 
+    config.max_operations = 4;
     config.max_vertices = 12;
     Preflight upload_limited(config);
     assert(upload_limited.begin_frame() == Preflight::RESULT_OK);
+    assert(upload_limited.record(clear_op()) == Preflight::RESULT_OK);
     assert(upload_limited.record(triangle_op(6, 192)) == Preflight::RESULT_OK);
-    assert(upload_limited.record(triangle_op(3, 1)) == Preflight::RESULT_OUT_OF_MEMORY);
+    assert(upload_limited.record(triangle_op(3, 96)) == Preflight::RESULT_OUT_OF_MEMORY);
     assert(upload_limited.get_reject_reason() == Preflight::REJECT_UPLOAD_BUDGET);
 }
 
@@ -162,6 +167,11 @@ static void test_invalid_configuration_and_states() {
     assert(valid.record(clear_op()) == Preflight::RESULT_INVALID_STATE);
     assert(valid.mark_submitted() == Preflight::RESULT_INVALID_STATE);
     assert(valid.begin_frame() == Preflight::RESULT_OK);
+    assert(valid.finish_preflight() == Preflight::RESULT_INVALID_STATE);
+    assert(valid.get_reject_reason() == Preflight::REJECT_MALFORMED_OPERATION);
+    assert(valid.abort_frame() == Preflight::RESULT_OK);
+    assert(valid.begin_frame() == Preflight::RESULT_OK);
+    assert(valid.record(clear_op()) == Preflight::RESULT_OK);
     assert(valid.finish_preflight() == Preflight::RESULT_OK);
     assert(valid.begin_frame() == Preflight::RESULT_INVALID_STATE);
     assert(valid.abort_frame() == Preflight::RESULT_OK);
