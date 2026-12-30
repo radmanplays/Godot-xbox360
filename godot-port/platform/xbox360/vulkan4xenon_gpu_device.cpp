@@ -1,0 +1,989 @@
+#include "vulkan4xenon_gpu_device.h"
+
+#include <float.h>
+#include <new>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <vulkan4xenon.h>
+#include <vulkan/vulkan.h>
+
+#include "vulkan4xenon_smoke_shaders.h"
+#include "xsdk/log.h"
+
+namespace {
+
+enum {
+    VULKAN4XENON_IMAGE_COUNT = 3,
+    VULKAN4XENON_MAX_IMAGES = 4,
+    VULKAN4XENON_FRAME_VERTEX_LIMIT = 32768,
+    VULKAN4XENON_REQUIRED_FEATURES =
+            Xbox360GpuDevice::FEATURE_OPAQUE_TRIANGLES |
+            Xbox360GpuDevice::FEATURE_DEPTH_TEST
+};
+
+static const char *const INSTANCE_EXTENSIONS[] = {
+    VK_KHR_SURFACE_EXTENSION_NAME,
+    VK_KHR_DISPLAY_EXTENSION_NAME
+};
+
+static const char *const DEVICE_EXTENSIONS[] = {
+    VK_KHR_SWAPCHAIN_EXTENSION_NAME
+};
+
+static bool finite_float(float value) {
+    return value == value && value <= FLT_MAX && value >= -FLT_MAX;
+}
+
+static Xbox360GpuDevice::Result from_vk(VkResult result) {
+    switch (result) {
+        case VK_SUCCESS:
+        case VK_SUBOPTIMAL_KHR:
+            return Xbox360GpuDevice::RESULT_OK;
+        case VK_ERROR_OUT_OF_HOST_MEMORY:
+        case VK_ERROR_OUT_OF_DEVICE_MEMORY:
+            return Xbox360GpuDevice::RESULT_OUT_OF_MEMORY;
+        case VK_ERROR_DEVICE_LOST:
+            return Xbox360GpuDevice::RESULT_DEVICE_LOST;
+        case VK_ERROR_FEATURE_NOT_PRESENT:
+        case VK_ERROR_FORMAT_NOT_SUPPORTED:
+        case VK_ERROR_EXTENSION_NOT_PRESENT:
+        case VK_ERROR_INCOMPATIBLE_DRIVER:
+        case VK_ERROR_SURFACE_LOST_KHR:
+        case VK_ERROR_OUT_OF_DATE_KHR:
+            return Xbox360GpuDevice::RESULT_UNSUPPORTED;
+        case VK_ERROR_INITIALIZATION_FAILED:
+            return Xbox360GpuDevice::RESULT_DEVICE_LOST;
+        default:
+            return Xbox360GpuDevice::RESULT_SUBMISSION_FAILED;
+    }
+}
+
+static uint32_t find_memory_type(const VkPhysicalDeviceMemoryProperties &properties,
+        uint32_t type_bits, VkMemoryPropertyFlags required) {
+    for (uint32_t i = 0; i < properties.memoryTypeCount; ++i) {
+        if ((type_bits & (1u << i)) != 0u &&
+                (properties.memoryTypes[i].propertyFlags & required) == required) {
+            return i;
+        }
+    }
+    return UINT32_MAX;
+}
+
+} // namespace
+
+struct Xbox360Vulkan4xenonGpuDevice::State {
+    VkInstance instance;
+    VkPhysicalDevice physical_device;
+    VkDevice device;
+    VkQueue queue;
+    VkSurfaceKHR surface;
+    VkSwapchainKHR swapchain;
+    uint32_t image_count;
+    VkImage images[VULKAN4XENON_MAX_IMAGES];
+    VkImageView color_views[VULKAN4XENON_MAX_IMAGES];
+    VkFramebuffer framebuffers[VULKAN4XENON_MAX_IMAGES];
+
+    VkImage depth_image;
+    VkDeviceMemory depth_memory;
+    VkImageView depth_view;
+
+    VkRenderPass render_pass;
+    VkShaderModule vertex_shader;
+    VkShaderModule fragment_shader;
+    VkPipelineLayout pipeline_layout;
+    VkPipeline pipeline;
+
+    VkBuffer vertex_buffer;
+    VkDeviceMemory vertex_memory;
+    void *mapped_vertices;
+    uint32_t vertex_capacity;
+
+    VkCommandPool command_pool;
+    VkCommandBuffer command_buffer;
+    VkSemaphore image_acquired;
+    VkSemaphore render_complete;
+    VkFence frame_fence;
+    uint32_t image_index;
+
+    uint32_t vertex_count;
+    uint32_t clear_argb;
+    bool initialized;
+    bool frame_open;
+    bool clear_set;
+    bool frame_rejected;
+    bool submission_pending;
+
+    State() :
+            instance(VK_NULL_HANDLE), physical_device(VK_NULL_HANDLE),
+            device(VK_NULL_HANDLE), queue(VK_NULL_HANDLE), surface(VK_NULL_HANDLE),
+            swapchain(VK_NULL_HANDLE), image_count(0), depth_image(VK_NULL_HANDLE),
+            depth_memory(VK_NULL_HANDLE), depth_view(VK_NULL_HANDLE),
+            render_pass(VK_NULL_HANDLE), vertex_shader(VK_NULL_HANDLE),
+            fragment_shader(VK_NULL_HANDLE), pipeline_layout(VK_NULL_HANDLE),
+            pipeline(VK_NULL_HANDLE), vertex_buffer(VK_NULL_HANDLE),
+            vertex_memory(VK_NULL_HANDLE), mapped_vertices(NULL), vertex_capacity(0),
+            command_pool(VK_NULL_HANDLE), command_buffer(VK_NULL_HANDLE),
+            image_acquired(VK_NULL_HANDLE), render_complete(VK_NULL_HANDLE),
+            frame_fence(VK_NULL_HANDLE), image_index(0), vertex_count(0),
+            clear_argb(0xFF000000u), initialized(false), frame_open(false),
+            clear_set(false), frame_rejected(false), submission_pending(false) {
+        memset(images, 0, sizeof(images));
+        memset(color_views, 0, sizeof(color_views));
+        memset(framebuffers, 0, sizeof(framebuffers));
+    }
+};
+
+Xbox360Vulkan4xenonGpuDevice::Xbox360Vulkan4xenonGpuDevice() :
+        state(NULL) {
+}
+
+Xbox360Vulkan4xenonGpuDevice::~Xbox360Vulkan4xenonGpuDevice() {
+    shutdown();
+}
+
+Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::create_instance_and_surface() {
+    VkApplicationInfo app;
+    memset(&app, 0, sizeof(app));
+    app.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
+    app.pApplicationName = "Godot Xbox 360 Vulkan4xenon smoke";
+    app.applicationVersion = 1;
+    app.pEngineName = "Godot 3.5 Xbox 360";
+    app.engineVersion = 1;
+    app.apiVersion = VK_API_VERSION_1_0;
+
+    VkInstanceCreateInfo instance_info;
+    memset(&instance_info, 0, sizeof(instance_info));
+    instance_info.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
+    instance_info.pApplicationInfo = &app;
+    instance_info.enabledExtensionCount =
+            (uint32_t)(sizeof(INSTANCE_EXTENSIONS) / sizeof(INSTANCE_EXTENSIONS[0]));
+    instance_info.ppEnabledExtensionNames = INSTANCE_EXTENSIONS;
+
+    VkResult result = vkCreateInstance(&instance_info, NULL, &state->instance);
+    if (result != VK_SUCCESS) return from_vk(result);
+
+    uint32_t physical_count = 0;
+    result = vkEnumeratePhysicalDevices(state->instance, &physical_count, NULL);
+    if (result != VK_SUCCESS || physical_count == 0) {
+        xsdk_log_write("vulkan4xenon adapter: no physical device (result=%d)", (int)result);
+        return result == VK_SUCCESS ? RESULT_UNSUPPORTED : from_vk(result);
+    }
+    VkPhysicalDevice physical_devices[4];
+    if (physical_count > 4) physical_count = 4;
+    result = vkEnumeratePhysicalDevices(state->instance, &physical_count, physical_devices);
+    if (result != VK_SUCCESS || physical_count == 0) return from_vk(result);
+    state->physical_device = physical_devices[0];
+
+    uint32_t display_count = 0;
+    result = vkGetPhysicalDeviceDisplayPropertiesKHR(state->physical_device, &display_count, NULL);
+    if (result != VK_SUCCESS || display_count == 0) {
+        xsdk_log_write("vulkan4xenon adapter: no VK_KHR_display output (result=%d)", (int)result);
+        return result == VK_SUCCESS ? RESULT_UNSUPPORTED : from_vk(result);
+    }
+    VkDisplayPropertiesKHR displays[8];
+    if (display_count > 8) display_count = 8;
+    result = vkGetPhysicalDeviceDisplayPropertiesKHR(
+            state->physical_device, &display_count, displays);
+    if (result != VK_SUCCESS || display_count == 0) return from_vk(result);
+
+    uint32_t selected_display = 0;
+    VkDisplayModePropertiesKHR selected_mode;
+    memset(&selected_mode, 0, sizeof(selected_mode));
+    bool found_mode = false;
+    for (uint32_t display_index = 0; display_index < display_count && !found_mode; ++display_index) {
+        uint32_t mode_count = 0;
+        result = vkGetDisplayModePropertiesKHR(
+                state->physical_device, displays[display_index].display, &mode_count, NULL);
+        if (result != VK_SUCCESS || mode_count == 0) continue;
+        VkDisplayModePropertiesKHR modes[16];
+        if (mode_count > 16) mode_count = 16;
+        result = vkGetDisplayModePropertiesKHR(
+                state->physical_device, displays[display_index].display, &mode_count, modes);
+        if (result != VK_SUCCESS) continue;
+        for (uint32_t mode_index = 0; mode_index < mode_count; ++mode_index) {
+            if (modes[mode_index].parameters.visibleRegion.width == config.width &&
+                    modes[mode_index].parameters.visibleRegion.height == config.height) {
+                selected_display = display_index;
+                selected_mode = modes[mode_index];
+                found_mode = true;
+                break;
+            }
+        }
+    }
+    if (!found_mode) {
+        xsdk_log_write("vulkan4xenon adapter: requested %ux%u display mode is unavailable",
+                (unsigned)config.width, (unsigned)config.height);
+        return RESULT_UNSUPPORTED;
+    }
+
+    VkDisplaySurfaceCreateInfoKHR surface_info;
+    memset(&surface_info, 0, sizeof(surface_info));
+    surface_info.sType = VK_STRUCTURE_TYPE_DISPLAY_SURFACE_CREATE_INFO_KHR;
+    surface_info.displayMode = selected_mode.displayMode;
+    surface_info.planeIndex = 0;
+    surface_info.transform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
+    surface_info.alphaMode = VK_DISPLAY_PLANE_ALPHA_OPAQUE_BIT_KHR;
+    surface_info.imageExtent = selected_mode.parameters.visibleRegion;
+    result = vkCreateDisplayPlaneSurfaceKHR(state->instance, &surface_info, NULL, &state->surface);
+    if (result != VK_SUCCESS) {
+        xsdk_log_write("vulkan4xenon adapter: display surface creation failed (%d)", (int)result);
+        return from_vk(result);
+    }
+    (void)selected_display;
+    return RESULT_OK;
+}
+
+Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::query_capabilities() {
+    VkPhysicalDeviceProperties properties;
+    memset(&properties, 0, sizeof(properties));
+    vkGetPhysicalDeviceProperties(state->physical_device, &properties);
+
+    VkPhysicalDeviceMemoryProperties memory;
+    memset(&memory, 0, sizeof(memory));
+    vkGetPhysicalDeviceMemoryProperties(state->physical_device, &memory);
+    if (memory.memoryHeapCount == 0 || memory.memoryTypeCount == 0) return RESULT_UNSUPPORTED;
+
+    VkPhysicalDeviceMemoryProperties required_memory;
+    memset(&required_memory, 0, sizeof(required_memory));
+    vkGetPhysicalDeviceMemoryProperties(state->physical_device, &required_memory);
+    const VkMemoryPropertyFlags gpu_upload_flags =
+            VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT |
+            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+            VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+    if (find_memory_type(required_memory, 0xFFFFFFFFu, gpu_upload_flags) == UINT32_MAX) {
+        xsdk_log_write("vulkan4xenon adapter: no coherent host-visible device-local memory type");
+        return RESULT_UNSUPPORTED;
+    }
+
+    VkFormatProperties color_format;
+    memset(&color_format, 0, sizeof(color_format));
+    vkGetPhysicalDeviceFormatProperties(
+            state->physical_device, VK_FORMAT_B8G8R8A8_UNORM, &color_format);
+    if ((color_format.optimalTilingFeatures & VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT) == 0) {
+        xsdk_log_write("vulkan4xenon adapter: BGRA8 colour attachments are unsupported");
+        return RESULT_UNSUPPORTED;
+    }
+    VkFormatProperties depth_format;
+    memset(&depth_format, 0, sizeof(depth_format));
+    vkGetPhysicalDeviceFormatProperties(
+            state->physical_device, VK_FORMAT_D24_UNORM_S8_UINT, &depth_format);
+    if ((depth_format.optimalTilingFeatures & VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT) == 0) {
+        xsdk_log_write("vulkan4xenon adapter: D24S8 depth attachments are unsupported");
+        return RESULT_UNSUPPORTED;
+    }
+
+    VkBool32 present_support = VK_FALSE;
+    VkResult result = vkGetPhysicalDeviceSurfaceSupportKHR(
+            state->physical_device, 0, state->surface, &present_support);
+    if (result != VK_SUCCESS || !present_support) return result == VK_SUCCESS ?
+            RESULT_UNSUPPORTED : from_vk(result);
+
+    VkSurfaceCapabilitiesKHR surface_caps;
+    memset(&surface_caps, 0, sizeof(surface_caps));
+    result = vkGetPhysicalDeviceSurfaceCapabilitiesKHR(
+            state->physical_device, state->surface, &surface_caps);
+    if (result != VK_SUCCESS) return from_vk(result);
+    if ((surface_caps.supportedUsageFlags & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) == 0 ||
+            surface_caps.minImageCount > VULKAN4XENON_IMAGE_COUNT ||
+            (surface_caps.maxImageCount != 0 && surface_caps.maxImageCount < VULKAN4XENON_IMAGE_COUNT) ||
+            surface_caps.maxImageArrayLayers < 1) {
+        xsdk_log_write("vulkan4xenon adapter: display surface does not support the required swapchain");
+        return RESULT_UNSUPPORTED;
+    }
+
+    uint32_t format_count = 0;
+    result = vkGetPhysicalDeviceSurfaceFormatsKHR(
+            state->physical_device, state->surface, &format_count, NULL);
+    if (result != VK_SUCCESS || format_count == 0) return result == VK_SUCCESS ?
+            RESULT_UNSUPPORTED : from_vk(result);
+    VkSurfaceFormatKHR formats[16];
+    if (format_count > 16) format_count = 16;
+    result = vkGetPhysicalDeviceSurfaceFormatsKHR(
+            state->physical_device, state->surface, &format_count, formats);
+    if (result != VK_SUCCESS) return from_vk(result);
+    bool bgra_supported = false;
+    for (uint32_t i = 0; i < format_count; ++i) {
+        if (formats[i].format == VK_FORMAT_B8G8R8A8_UNORM &&
+                formats[i].colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR) {
+            bgra_supported = true;
+            break;
+        }
+    }
+    if (!bgra_supported) return RESULT_UNSUPPORTED;
+
+    uint32_t present_mode_count = 0;
+    result = vkGetPhysicalDeviceSurfacePresentModesKHR(
+            state->physical_device, state->surface, &present_mode_count, NULL);
+    if (result != VK_SUCCESS || present_mode_count == 0) return result == VK_SUCCESS ?
+            RESULT_UNSUPPORTED : from_vk(result);
+    VkPresentModeKHR present_modes[8];
+    if (present_mode_count > 8) present_mode_count = 8;
+    result = vkGetPhysicalDeviceSurfacePresentModesKHR(
+            state->physical_device, state->surface, &present_mode_count, present_modes);
+    if (result != VK_SUCCESS) return from_vk(result);
+    bool fifo_supported = false;
+    for (uint32_t i = 0; i < present_mode_count; ++i)
+        if (present_modes[i] == VK_PRESENT_MODE_FIFO_KHR) fifo_supported = true;
+    if (!fifo_supported) return RESULT_UNSUPPORTED;
+
+    uint64_t heap_bytes = memory.memoryHeaps[0].size;
+    if (heap_bytes > UINT32_MAX) heap_bytes = UINT32_MAX;
+    capabilities.feature_mask = FEATURE_OPAQUE_TRIANGLES | FEATURE_DEPTH_TEST;
+    capabilities.max_width = properties.limits.maxImageDimension2D;
+    capabilities.max_height = properties.limits.maxImageDimension2D;
+    capabilities.max_frame_vertices = VULKAN4XENON_FRAME_VERTEX_LIMIT;
+    capabilities.max_color_attachments = properties.limits.maxColorAttachments;
+    if (capabilities.max_color_attachments > 1) capabilities.max_color_attachments = 1;
+    capabilities.max_memory_budget_bytes = (uint32_t)heap_bytes;
+    capabilities.presentation = true;
+    capabilities.fifo_present = true;
+    return RESULT_OK;
+}
+
+Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::create_device_and_swapchain() {
+    const float priority = 1.0f;
+    VkDeviceQueueCreateInfo queue_info;
+    memset(&queue_info, 0, sizeof(queue_info));
+    queue_info.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO;
+    queue_info.queueFamilyIndex = 0;
+    queue_info.queueCount = 1;
+    queue_info.pQueuePriorities = &priority;
+
+    VkDeviceCreateInfo device_info;
+    memset(&device_info, 0, sizeof(device_info));
+    device_info.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
+    device_info.queueCreateInfoCount = 1;
+    device_info.pQueueCreateInfos = &queue_info;
+    device_info.enabledExtensionCount =
+            (uint32_t)(sizeof(DEVICE_EXTENSIONS) / sizeof(DEVICE_EXTENSIONS[0]));
+    device_info.ppEnabledExtensionNames = DEVICE_EXTENSIONS;
+    VkResult result = vkCreateDevice(state->physical_device, &device_info, NULL, &state->device);
+    if (result != VK_SUCCESS) return from_vk(result);
+    vkGetDeviceQueue(state->device, 0, 0, &state->queue);
+    if (state->queue == VK_NULL_HANDLE) return RESULT_DEVICE_LOST;
+
+    VkSwapchainCreateInfoKHR swapchain_info;
+    memset(&swapchain_info, 0, sizeof(swapchain_info));
+    swapchain_info.sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR;
+    swapchain_info.surface = state->surface;
+    swapchain_info.minImageCount = VULKAN4XENON_IMAGE_COUNT;
+    swapchain_info.imageFormat = VK_FORMAT_B8G8R8A8_UNORM;
+    swapchain_info.imageColorSpace = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
+    swapchain_info.imageExtent.width = config.width;
+    swapchain_info.imageExtent.height = config.height;
+    swapchain_info.imageArrayLayers = 1;
+    swapchain_info.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+    swapchain_info.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    swapchain_info.preTransform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
+    swapchain_info.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+    swapchain_info.presentMode = VK_PRESENT_MODE_FIFO_KHR;
+    swapchain_info.clipped = VK_TRUE;
+    result = vkCreateSwapchainKHR(state->device, &swapchain_info, NULL, &state->swapchain);
+    if (result != VK_SUCCESS) return from_vk(result);
+
+    state->image_count = VULKAN4XENON_MAX_IMAGES;
+    result = vkGetSwapchainImagesKHR(
+            state->device, state->swapchain, &state->image_count, state->images);
+    if (result != VK_SUCCESS) return from_vk(result);
+    if (state->image_count < 2 || state->image_count > VULKAN4XENON_MAX_IMAGES)
+        return RESULT_UNSUPPORTED;
+
+    for (uint32_t i = 0; i < state->image_count; ++i) {
+        VkImageViewCreateInfo view;
+        memset(&view, 0, sizeof(view));
+        view.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+        view.image = state->images[i];
+        view.viewType = VK_IMAGE_VIEW_TYPE_2D;
+        view.format = VK_FORMAT_B8G8R8A8_UNORM;
+        view.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        view.subresourceRange.baseMipLevel = 0;
+        view.subresourceRange.levelCount = 1;
+        view.subresourceRange.baseArrayLayer = 0;
+        view.subresourceRange.layerCount = 1;
+        result = vkCreateImageView(state->device, &view, NULL, &state->color_views[i]);
+        if (result != VK_SUCCESS) return from_vk(result);
+    }
+    return RESULT_OK;
+}
+
+Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::create_render_resources() {
+    const VkMemoryPropertyFlags gpu_memory_flags =
+            VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT |
+            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+            VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+
+    VkImageCreateInfo depth_info;
+    memset(&depth_info, 0, sizeof(depth_info));
+    depth_info.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+    depth_info.imageType = VK_IMAGE_TYPE_2D;
+    depth_info.format = VK_FORMAT_D24_UNORM_S8_UINT;
+    depth_info.extent.width = config.width;
+    depth_info.extent.height = config.height;
+    depth_info.extent.depth = 1;
+    depth_info.mipLevels = 1;
+    depth_info.arrayLayers = 1;
+    depth_info.samples = VK_SAMPLE_COUNT_1_BIT;
+    depth_info.tiling = VK_IMAGE_TILING_OPTIMAL;
+    depth_info.usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
+    depth_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    depth_info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    VkResult result = vkCreateImage(state->device, &depth_info, NULL, &state->depth_image);
+    if (result != VK_SUCCESS) return from_vk(result);
+
+    VkMemoryRequirements depth_requirements;
+    memset(&depth_requirements, 0, sizeof(depth_requirements));
+    vkGetImageMemoryRequirements(state->device, state->depth_image, &depth_requirements);
+    VkPhysicalDeviceMemoryProperties memory;
+    memset(&memory, 0, sizeof(memory));
+    vkGetPhysicalDeviceMemoryProperties(state->physical_device, &memory);
+    const uint32_t depth_memory_type = find_memory_type(
+            memory, depth_requirements.memoryTypeBits, gpu_memory_flags);
+    if (depth_memory_type == UINT32_MAX) return RESULT_UNSUPPORTED;
+    VkMemoryAllocateInfo depth_allocate;
+    memset(&depth_allocate, 0, sizeof(depth_allocate));
+    depth_allocate.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+    depth_allocate.allocationSize = depth_requirements.size;
+    depth_allocate.memoryTypeIndex = depth_memory_type;
+    result = vkAllocateMemory(state->device, &depth_allocate, NULL, &state->depth_memory);
+    if (result != VK_SUCCESS) return from_vk(result);
+    result = vkBindImageMemory(state->device, state->depth_image, state->depth_memory, 0);
+    if (result != VK_SUCCESS) return from_vk(result);
+
+    VkImageViewCreateInfo depth_view;
+    memset(&depth_view, 0, sizeof(depth_view));
+    depth_view.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+    depth_view.image = state->depth_image;
+    depth_view.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    depth_view.format = VK_FORMAT_D24_UNORM_S8_UINT;
+    depth_view.subresourceRange.aspectMask =
+            VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT;
+    depth_view.subresourceRange.levelCount = 1;
+    depth_view.subresourceRange.layerCount = 1;
+    result = vkCreateImageView(state->device, &depth_view, NULL, &state->depth_view);
+    if (result != VK_SUCCESS) return from_vk(result);
+
+    VkAttachmentDescription attachments[2];
+    memset(attachments, 0, sizeof(attachments));
+    attachments[0].format = VK_FORMAT_B8G8R8A8_UNORM;
+    attachments[0].samples = VK_SAMPLE_COUNT_1_BIT;
+    attachments[0].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+    attachments[0].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+    attachments[0].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+    attachments[0].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    attachments[0].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    attachments[0].finalLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+    attachments[1].format = VK_FORMAT_D24_UNORM_S8_UINT;
+    attachments[1].samples = VK_SAMPLE_COUNT_1_BIT;
+    attachments[1].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+    attachments[1].storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    attachments[1].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+    attachments[1].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    attachments[1].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    attachments[1].finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+
+    VkAttachmentReference color_ref = { 0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL };
+    VkAttachmentReference depth_ref = { 1, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL };
+    VkSubpassDescription subpass;
+    memset(&subpass, 0, sizeof(subpass));
+    subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
+    subpass.colorAttachmentCount = 1;
+    subpass.pColorAttachments = &color_ref;
+    subpass.pDepthStencilAttachment = &depth_ref;
+
+    VkRenderPassCreateInfo render_pass_info;
+    memset(&render_pass_info, 0, sizeof(render_pass_info));
+    render_pass_info.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
+    render_pass_info.attachmentCount = 2;
+    render_pass_info.pAttachments = attachments;
+    render_pass_info.subpassCount = 1;
+    render_pass_info.pSubpasses = &subpass;
+    result = vkCreateRenderPass(state->device, &render_pass_info, NULL, &state->render_pass);
+    if (result != VK_SUCCESS) return from_vk(result);
+
+    for (uint32_t i = 0; i < state->image_count; ++i) {
+        VkImageView views[2] = { state->color_views[i], state->depth_view };
+        VkFramebufferCreateInfo framebuffer_info;
+        memset(&framebuffer_info, 0, sizeof(framebuffer_info));
+        framebuffer_info.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
+        framebuffer_info.renderPass = state->render_pass;
+        framebuffer_info.attachmentCount = 2;
+        framebuffer_info.pAttachments = views;
+        framebuffer_info.width = config.width;
+        framebuffer_info.height = config.height;
+        framebuffer_info.layers = 1;
+        result = vkCreateFramebuffer(
+                state->device, &framebuffer_info, NULL, &state->framebuffers[i]);
+        if (result != VK_SUCCESS) return from_vk(result);
+    }
+
+    VkBufferCreateInfo buffer_info;
+    memset(&buffer_info, 0, sizeof(buffer_info));
+    buffer_info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+    buffer_info.size = required_vertex_bytes(config.max_frame_vertices);
+    buffer_info.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
+    buffer_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    result = vkCreateBuffer(state->device, &buffer_info, NULL, &state->vertex_buffer);
+    if (result != VK_SUCCESS) return from_vk(result);
+    VkMemoryRequirements buffer_requirements;
+    memset(&buffer_requirements, 0, sizeof(buffer_requirements));
+    vkGetBufferMemoryRequirements(state->device, state->vertex_buffer, &buffer_requirements);
+    const uint32_t buffer_memory_type = find_memory_type(
+            memory, buffer_requirements.memoryTypeBits, gpu_memory_flags);
+    if (buffer_memory_type == UINT32_MAX) return RESULT_UNSUPPORTED;
+    VkMemoryAllocateInfo buffer_allocate;
+    memset(&buffer_allocate, 0, sizeof(buffer_allocate));
+    buffer_allocate.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+    buffer_allocate.allocationSize = buffer_requirements.size;
+    buffer_allocate.memoryTypeIndex = buffer_memory_type;
+    result = vkAllocateMemory(state->device, &buffer_allocate, NULL, &state->vertex_memory);
+    if (result != VK_SUCCESS) return from_vk(result);
+    result = vkBindBufferMemory(state->device, state->vertex_buffer, state->vertex_memory, 0);
+    if (result != VK_SUCCESS) return from_vk(result);
+    result = vkMapMemory(state->device, state->vertex_memory, 0, buffer_allocate.allocationSize,
+            0, &state->mapped_vertices);
+    if (result != VK_SUCCESS) return from_vk(result);
+    state->vertex_capacity = config.max_frame_vertices;
+
+    VkShaderModuleCreateInfo shader_info;
+    memset(&shader_info, 0, sizeof(shader_info));
+    shader_info.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
+    shader_info.codeSize = XBOX360_V4X_TRIANGLE_VERT_SPIRV_BYTES;
+    shader_info.pCode = xbox360_v4x_triangle_vert_spirv;
+    result = vkCreateShaderModule(state->device, &shader_info, NULL, &state->vertex_shader);
+    if (result != VK_SUCCESS) return from_vk(result);
+    shader_info.codeSize = XBOX360_V4X_TRIANGLE_FRAG_SPIRV_BYTES;
+    shader_info.pCode = xbox360_v4x_triangle_frag_spirv;
+    result = vkCreateShaderModule(state->device, &shader_info, NULL, &state->fragment_shader);
+    if (result != VK_SUCCESS) return from_vk(result);
+
+    VkPipelineLayoutCreateInfo layout_info;
+    memset(&layout_info, 0, sizeof(layout_info));
+    layout_info.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+    result = vkCreatePipelineLayout(state->device, &layout_info, NULL, &state->pipeline_layout);
+    if (result != VK_SUCCESS) return from_vk(result);
+
+    VkPipelineShaderStageCreateInfo stages[2];
+    memset(stages, 0, sizeof(stages));
+    stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
+    stages[0].module = state->vertex_shader;
+    stages[0].pName = "main";
+    stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
+    stages[1].module = state->fragment_shader;
+    stages[1].pName = "main";
+
+    VkVertexInputBindingDescription binding;
+    binding.binding = 0;
+    binding.stride = sizeof(Vertex);
+    binding.inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
+    VkVertexInputAttributeDescription attributes[2];
+    memset(attributes, 0, sizeof(attributes));
+    attributes[0].location = 0;
+    attributes[0].binding = 0;
+    attributes[0].format = VK_FORMAT_R32G32B32A32_SFLOAT;
+    attributes[0].offset = (uint32_t)offsetof(Vertex, position);
+    attributes[1].location = 1;
+    attributes[1].binding = 0;
+    attributes[1].format = VK_FORMAT_R32G32B32A32_SFLOAT;
+    attributes[1].offset = (uint32_t)offsetof(Vertex, color);
+
+    VkPipelineVertexInputStateCreateInfo vertex_input;
+    memset(&vertex_input, 0, sizeof(vertex_input));
+    vertex_input.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
+    vertex_input.vertexBindingDescriptionCount = 1;
+    vertex_input.pVertexBindingDescriptions = &binding;
+    vertex_input.vertexAttributeDescriptionCount = 2;
+    vertex_input.pVertexAttributeDescriptions = attributes;
+
+    VkPipelineInputAssemblyStateCreateInfo assembly;
+    memset(&assembly, 0, sizeof(assembly));
+    assembly.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
+    assembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+
+    VkViewport viewport;
+    viewport.x = 0.0f;
+    viewport.y = 0.0f;
+    viewport.width = (float)config.width;
+    viewport.height = (float)config.height;
+    viewport.minDepth = 0.0f;
+    viewport.maxDepth = 1.0f;
+    VkRect2D scissor;
+    scissor.offset.x = 0;
+    scissor.offset.y = 0;
+    scissor.extent.width = config.width;
+    scissor.extent.height = config.height;
+    VkPipelineViewportStateCreateInfo viewport_state;
+    memset(&viewport_state, 0, sizeof(viewport_state));
+    viewport_state.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
+    viewport_state.viewportCount = 1;
+    viewport_state.pViewports = &viewport;
+    viewport_state.scissorCount = 1;
+    viewport_state.pScissors = &scissor;
+
+    VkPipelineRasterizationStateCreateInfo raster;
+    memset(&raster, 0, sizeof(raster));
+    raster.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
+    raster.depthClampEnable = VK_FALSE;
+    raster.rasterizerDiscardEnable = VK_FALSE;
+    raster.polygonMode = VK_POLYGON_MODE_FILL;
+    raster.cullMode = VK_CULL_MODE_NONE;
+    raster.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
+    raster.lineWidth = 1.0f;
+
+    VkPipelineMultisampleStateCreateInfo multisample;
+    memset(&multisample, 0, sizeof(multisample));
+    multisample.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
+    multisample.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+
+    VkPipelineDepthStencilStateCreateInfo depth_state;
+    memset(&depth_state, 0, sizeof(depth_state));
+    depth_state.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
+    depth_state.depthTestEnable = VK_TRUE;
+    depth_state.depthWriteEnable = VK_TRUE;
+    depth_state.depthCompareOp = VK_COMPARE_OP_LESS;
+    depth_state.depthBoundsTestEnable = VK_FALSE;
+    depth_state.stencilTestEnable = VK_FALSE;
+    depth_state.minDepthBounds = 0.0f;
+    depth_state.maxDepthBounds = 1.0f;
+
+    VkPipelineColorBlendAttachmentState blend_attachment;
+    memset(&blend_attachment, 0, sizeof(blend_attachment));
+    blend_attachment.blendEnable = VK_FALSE;
+    blend_attachment.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
+            VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+    VkPipelineColorBlendStateCreateInfo blend;
+    memset(&blend, 0, sizeof(blend));
+    blend.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
+    blend.attachmentCount = 1;
+    blend.pAttachments = &blend_attachment;
+
+    VkGraphicsPipelineCreateInfo pipeline_info;
+    memset(&pipeline_info, 0, sizeof(pipeline_info));
+    pipeline_info.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
+    pipeline_info.stageCount = 2;
+    pipeline_info.pStages = stages;
+    pipeline_info.pVertexInputState = &vertex_input;
+    pipeline_info.pInputAssemblyState = &assembly;
+    pipeline_info.pViewportState = &viewport_state;
+    pipeline_info.pRasterizationState = &raster;
+    pipeline_info.pMultisampleState = &multisample;
+    pipeline_info.pDepthStencilState = &depth_state;
+    pipeline_info.pColorBlendState = &blend;
+    pipeline_info.layout = state->pipeline_layout;
+    pipeline_info.renderPass = state->render_pass;
+    pipeline_info.subpass = 0;
+    pipeline_info.basePipelineIndex = -1;
+    result = vkCreateGraphicsPipelines(
+            state->device, VK_NULL_HANDLE, 1, &pipeline_info, NULL, &state->pipeline);
+    if (result != VK_SUCCESS) return from_vk(result);
+    return RESULT_OK;
+}
+
+Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::create_command_resources() {
+    VkCommandPoolCreateInfo pool_info;
+    memset(&pool_info, 0, sizeof(pool_info));
+    pool_info.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
+    pool_info.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
+    pool_info.queueFamilyIndex = 0;
+    VkResult result = vkCreateCommandPool(state->device, &pool_info, NULL, &state->command_pool);
+    if (result != VK_SUCCESS) return from_vk(result);
+
+    VkCommandBufferAllocateInfo command_info;
+    memset(&command_info, 0, sizeof(command_info));
+    command_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
+    command_info.commandPool = state->command_pool;
+    command_info.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+    command_info.commandBufferCount = 1;
+    result = vkAllocateCommandBuffers(state->device, &command_info, &state->command_buffer);
+    if (result != VK_SUCCESS) return from_vk(result);
+
+    VkSemaphoreCreateInfo semaphore_info;
+    memset(&semaphore_info, 0, sizeof(semaphore_info));
+    semaphore_info.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
+    result = vkCreateSemaphore(state->device, &semaphore_info, NULL, &state->image_acquired);
+    if (result != VK_SUCCESS) return from_vk(result);
+    result = vkCreateSemaphore(state->device, &semaphore_info, NULL, &state->render_complete);
+    if (result != VK_SUCCESS) return from_vk(result);
+
+    VkFenceCreateInfo fence_info;
+    memset(&fence_info, 0, sizeof(fence_info));
+    fence_info.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
+    fence_info.flags = VK_FENCE_CREATE_SIGNALED_BIT;
+    result = vkCreateFence(state->device, &fence_info, NULL, &state->frame_fence);
+    if (result != VK_SUCCESS) return from_vk(result);
+    return RESULT_OK;
+}
+
+Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::initialize(const Config &p_config) {
+    if (state) return RESULT_INVALID_STATE;
+    config = p_config;
+    state = new (std::nothrow) State();
+    if (!state) return RESULT_OUT_OF_MEMORY;
+
+    Result result = create_instance_and_surface();
+    if (result == RESULT_OK) result = query_capabilities();
+    if (result == RESULT_OK)
+        result = validate_config(config, capabilities,
+                FEATURE_OPAQUE_TRIANGLES | FEATURE_DEPTH_TEST);
+    if (result == RESULT_OK) result = create_device_and_swapchain();
+    if (result == RESULT_OK) result = create_render_resources();
+    if (result == RESULT_OK) result = create_command_resources();
+    if (result != RESULT_OK) {
+        xsdk_log_write("vulkan4xenon adapter: initialization failed (%u)", (unsigned)result);
+        shutdown();
+        return result;
+    }
+    state->initialized = true;
+    state->vertex_capacity = config.max_frame_vertices;
+    xsdk_log_write("vulkan4xenon adapter: initialized %ux%u, %u swapchain images, %u vertices",
+            (unsigned)config.width, (unsigned)config.height,
+            (unsigned)state->image_count, (unsigned)state->vertex_capacity);
+    return RESULT_OK;
+}
+
+void Xbox360Vulkan4xenonGpuDevice::get_capabilities(Capabilities &out) const {
+    out = capabilities;
+}
+
+Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::begin_frame() {
+    if (!state || !state->initialized || state->frame_open) return RESULT_INVALID_STATE;
+    state->vertex_count = 0;
+    state->clear_set = false;
+    state->frame_rejected = false;
+    state->frame_open = true;
+    return RESULT_OK;
+}
+
+Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::clear(uint32_t argb8) {
+    if (!state || !state->frame_open || state->frame_rejected || state->vertex_count != 0)
+        return RESULT_INVALID_STATE;
+    state->clear_argb = argb8;
+    state->clear_set = true;
+    return RESULT_OK;
+}
+
+Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::draw_opaque_triangles(
+        const Vertex *vertices, uint32_t vertex_count) {
+    if (!state || !state->frame_open || !state->clear_set || state->frame_rejected)
+        return RESULT_INVALID_STATE;
+    if (!vertices || vertex_count == 0 || (vertex_count % 3u) != 0u) {
+        state->frame_rejected = true;
+        return RESULT_INVALID_ARGUMENT;
+    }
+    if (vertex_count > state->vertex_capacity - state->vertex_count) {
+        state->frame_rejected = true;
+        return RESULT_OUT_OF_MEMORY;
+    }
+    for (uint32_t i = 0; i < vertex_count; ++i) {
+        for (int component = 0; component < 4; ++component) {
+            if (!finite_float(vertices[i].position[component]) ||
+                    !finite_float(vertices[i].color[component])) {
+                state->frame_rejected = true;
+                return RESULT_INVALID_ARGUMENT;
+            }
+        }
+        if (vertices[i].position[3] <= 0.0f ||
+                vertices[i].color[3] < 0.999f || vertices[i].color[3] > 1.001f) {
+            state->frame_rejected = true;
+            return RESULT_UNSUPPORTED;
+        }
+    }
+    Vertex *destination = (Vertex *)state->mapped_vertices;
+    memcpy(destination + state->vertex_count, vertices, (size_t)vertex_count * sizeof(Vertex));
+    state->vertex_count += vertex_count;
+    return RESULT_OK;
+}
+
+Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::submit_and_present() {
+    if (!state || !state->initialized || !state->frame_open ||
+            !state->clear_set || state->frame_rejected) return RESULT_INVALID_STATE;
+
+    VkResult result = vkWaitForFences(
+            state->device, 1, &state->frame_fence, VK_TRUE, 10000000000ull);
+    if (result != VK_SUCCESS) {
+        state->frame_open = false;
+        return from_vk(result);
+    }
+
+    result = vkAcquireNextImageKHR(state->device, state->swapchain,
+            10000000000ull, state->image_acquired, VK_NULL_HANDLE, &state->image_index);
+    if (result != VK_SUCCESS && result != VK_SUBOPTIMAL_KHR) {
+        state->frame_open = false;
+        return from_vk(result);
+    }
+    result = vkResetFences(state->device, 1, &state->frame_fence);
+    if (result != VK_SUCCESS) {
+        state->frame_open = false;
+        return from_vk(result);
+    }
+    result = vkResetCommandBuffer(state->command_buffer, 0);
+    if (result != VK_SUCCESS) {
+        state->frame_open = false;
+        return from_vk(result);
+    }
+
+    VkCommandBufferBeginInfo begin_info;
+    memset(&begin_info, 0, sizeof(begin_info));
+    begin_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+    begin_info.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+    result = vkBeginCommandBuffer(state->command_buffer, &begin_info);
+    if (result != VK_SUCCESS) {
+        state->frame_open = false;
+        return from_vk(result);
+    }
+
+    VkClearValue clears[2];
+    memset(clears, 0, sizeof(clears));
+    clears[0].color.float32[0] = (float)((state->clear_argb >> 16) & 255u) / 255.0f;
+    clears[0].color.float32[1] = (float)((state->clear_argb >> 8) & 255u) / 255.0f;
+    clears[0].color.float32[2] = (float)(state->clear_argb & 255u) / 255.0f;
+    clears[0].color.float32[3] = (float)((state->clear_argb >> 24) & 255u) / 255.0f;
+    clears[1].depthStencil.depth = 1.0f;
+    clears[1].depthStencil.stencil = 0;
+
+    VkRenderPassBeginInfo pass;
+    memset(&pass, 0, sizeof(pass));
+    pass.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
+    pass.renderPass = state->render_pass;
+    pass.framebuffer = state->framebuffers[state->image_index];
+    pass.renderArea.offset.x = 0;
+    pass.renderArea.offset.y = 0;
+    pass.renderArea.extent.width = config.width;
+    pass.renderArea.extent.height = config.height;
+    pass.clearValueCount = 2;
+    pass.pClearValues = clears;
+    vkCmdBeginRenderPass(state->command_buffer, &pass, VK_SUBPASS_CONTENTS_INLINE);
+    if (state->vertex_count > 0) {
+        const VkDeviceSize offset = 0;
+        vkCmdBindPipeline(state->command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, state->pipeline);
+        vkCmdBindVertexBuffers(state->command_buffer, 0, 1, &state->vertex_buffer, &offset);
+        vkCmdDraw(state->command_buffer, state->vertex_count, 1, 0, 0);
+    }
+    vkCmdEndRenderPass(state->command_buffer);
+    result = vkEndCommandBuffer(state->command_buffer);
+    if (result != VK_SUCCESS) {
+        state->frame_open = false;
+        return from_vk(result);
+    }
+
+    const VkPipelineStageFlags wait_stage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+    VkSubmitInfo submit;
+    memset(&submit, 0, sizeof(submit));
+    submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+    submit.waitSemaphoreCount = 1;
+    submit.pWaitSemaphores = &state->image_acquired;
+    submit.pWaitDstStageMask = &wait_stage;
+    submit.commandBufferCount = 1;
+    submit.pCommandBuffers = &state->command_buffer;
+    submit.signalSemaphoreCount = 1;
+    submit.pSignalSemaphores = &state->render_complete;
+    result = vkQueueSubmit(state->queue, 1, &submit, state->frame_fence);
+    if (result != VK_SUCCESS) {
+        state->frame_open = false;
+        return from_vk(result);
+    }
+    state->submission_pending = true;
+
+    VkPresentInfoKHR present;
+    memset(&present, 0, sizeof(present));
+    present.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
+    present.waitSemaphoreCount = 1;
+    present.pWaitSemaphores = &state->render_complete;
+    present.swapchainCount = 1;
+    present.pSwapchains = &state->swapchain;
+    present.pImageIndices = &state->image_index;
+    result = vkQueuePresentKHR(state->queue, &present);
+    if (result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR) {
+        /* This first adapter slice uses one in-flight frame. Waiting here
+         * keeps the single acquire/render semaphore pair from being reused
+         * while presentation still owns it; a later ring-buffer milestone
+         * can relax this without changing the neutral interface. */
+        const VkResult idle_result = vkQueueWaitIdle(state->queue);
+        state->submission_pending = false;
+        state->frame_open = false;
+        if (idle_result != VK_SUCCESS) return from_vk(idle_result);
+        return RESULT_OK;
+    }
+    state->frame_open = false;
+    return from_vk(result);
+}
+
+void Xbox360Vulkan4xenonGpuDevice::abort_frame() {
+    if (!state) return;
+    state->vertex_count = 0;
+    state->clear_set = false;
+    state->frame_rejected = true;
+    state->frame_open = false;
+}
+
+Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::wait_idle(uint32_t timeout_ms) {
+    if (!state || !state->initialized) return RESULT_INVALID_STATE;
+    if (state->submission_pending && timeout_ms != 0) {
+        const uint64_t timeout_ns = (uint64_t)timeout_ms * 1000000ull;
+        const VkResult fence_result = vkWaitForFences(
+                state->device, 1, &state->frame_fence, VK_TRUE, timeout_ns);
+        if (fence_result != VK_SUCCESS) return from_vk(fence_result);
+    }
+    return from_vk(vkDeviceWaitIdle(state->device));
+}
+
+void Xbox360Vulkan4xenonGpuDevice::shutdown() {
+    if (!state) return;
+    if (state->device != VK_NULL_HANDLE) (void)vkDeviceWaitIdle(state->device);
+    if (state->device != VK_NULL_HANDLE) {
+        if (state->pipeline != VK_NULL_HANDLE)
+            vkDestroyPipeline(state->device, state->pipeline, NULL);
+        if (state->pipeline_layout != VK_NULL_HANDLE)
+            vkDestroyPipelineLayout(state->device, state->pipeline_layout, NULL);
+        if (state->vertex_shader != VK_NULL_HANDLE)
+            vkDestroyShaderModule(state->device, state->vertex_shader, NULL);
+        if (state->fragment_shader != VK_NULL_HANDLE)
+            vkDestroyShaderModule(state->device, state->fragment_shader, NULL);
+        for (uint32_t i = 0; i < state->image_count; ++i) {
+            if (state->framebuffers[i] != VK_NULL_HANDLE)
+                vkDestroyFramebuffer(state->device, state->framebuffers[i], NULL);
+            if (state->color_views[i] != VK_NULL_HANDLE)
+                vkDestroyImageView(state->device, state->color_views[i], NULL);
+        }
+        if (state->render_pass != VK_NULL_HANDLE)
+            vkDestroyRenderPass(state->device, state->render_pass, NULL);
+        if (state->depth_view != VK_NULL_HANDLE)
+            vkDestroyImageView(state->device, state->depth_view, NULL);
+        if (state->depth_image != VK_NULL_HANDLE)
+            vkDestroyImage(state->device, state->depth_image, NULL);
+        if (state->depth_memory != VK_NULL_HANDLE)
+            vkFreeMemory(state->device, state->depth_memory, NULL);
+        if (state->mapped_vertices && state->vertex_memory != VK_NULL_HANDLE)
+            vkUnmapMemory(state->device, state->vertex_memory);
+        if (state->vertex_buffer != VK_NULL_HANDLE)
+            vkDestroyBuffer(state->device, state->vertex_buffer, NULL);
+        if (state->vertex_memory != VK_NULL_HANDLE)
+            vkFreeMemory(state->device, state->vertex_memory, NULL);
+        if (state->frame_fence != VK_NULL_HANDLE)
+            vkDestroyFence(state->device, state->frame_fence, NULL);
+        if (state->image_acquired != VK_NULL_HANDLE)
+            vkDestroySemaphore(state->device, state->image_acquired, NULL);
+        if (state->render_complete != VK_NULL_HANDLE)
+            vkDestroySemaphore(state->device, state->render_complete, NULL);
+        if (state->command_pool != VK_NULL_HANDLE)
+            vkDestroyCommandPool(state->device, state->command_pool, NULL);
+        if (state->swapchain != VK_NULL_HANDLE)
+            vkDestroySwapchainKHR(state->device, state->swapchain, NULL);
+        vkDestroyDevice(state->device, NULL);
+        state->device = VK_NULL_HANDLE;
+    }
+    if (state->surface != VK_NULL_HANDLE && state->instance != VK_NULL_HANDLE)
+        vkDestroySurfaceKHR(state->instance, state->surface, NULL);
+    if (state->instance != VK_NULL_HANDLE)
+        vkDestroyInstance(state->instance, NULL);
+    delete state;
+    state = NULL;
+    capabilities = Capabilities();
+}
+
+uint32_t Xbox360Vulkan4xenonGpuDevice::recorded_vertex_count() const {
+    return state ? state->vertex_count : 0;
+}
