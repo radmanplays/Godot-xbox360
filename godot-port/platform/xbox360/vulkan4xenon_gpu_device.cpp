@@ -776,6 +776,8 @@ struct Xbox360Vulkan4xenonGpuDevice::State {
     NativeVertexBufferResource persistent_vertex_buffers[Xbox360GpuResourceRegistry::MAX_VERSIONS];
     NativeIndexBufferResource persistent_index_buffers[Xbox360GpuResourceRegistry::MAX_VERSIONS];
     NativeTextureResource persistent_textures[Xbox360GpuResourceRegistry::MAX_VERSIONS];
+    NativeTextureResource pending_texture_upload;
+    bool pending_texture_upload_active;
 
     State() :
             instance(VK_NULL_HANDLE), physical_device(VK_NULL_HANDLE),
@@ -807,7 +809,7 @@ struct Xbox360Vulkan4xenonGpuDevice::State {
             frame_uses_index_buffer(false), persistent_index_count(0),
             frame_uses_texture(false), textured_vertex_count(0),
             frame_uses_affine(false), affine_vertex_count(0),
-            resource_registry(0) {
+            resource_registry(0), pending_texture_upload_active(false) {
         memset(images, 0, sizeof(images));
         memset(color_views, 0, sizeof(color_views));
         memset(framebuffers, 0, sizeof(framebuffers));
@@ -2045,7 +2047,14 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::update_vertex_buffer(
     NativeVertexBufferResource native;
     Result result = allocate_native_vertex_buffer(state->physical_device, state->device,
             vertices, vertex_count, &native);
-    if (result != RESULT_OK) return result;
+    if (result != RESULT_OK) {
+        if (result == RESULT_DEVICE_LOST) {
+            state->pending_texture_upload = native;
+            state->pending_texture_upload_active = true;
+            state->initialized = false;
+        }
+        return result;
+    }
 
     Xbox360GpuResourceRegistry::Reference next_reference;
     const Xbox360GpuResourceRegistry::Result registry_result =
@@ -2324,7 +2333,11 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::create_texture_rgba8(
             state->queue, state->command_pool, state->texture_descriptor_set_layout,
             width, height, rgba_pixels, row_stride, linear_filter, &native);
     if (result != RESULT_OK) {
-        if (result == RESULT_DEVICE_LOST) state->initialized = false;
+        if (result == RESULT_DEVICE_LOST) {
+            state->pending_texture_upload = native;
+            state->pending_texture_upload_active = true;
+            state->initialized = false;
+        }
         return result;
     }
 
@@ -2967,6 +2980,11 @@ void Xbox360Vulkan4xenonGpuDevice::shutdown() {
         cancel_frame_resource_pin();
         cancel_frame_index_pin();
         cancel_frame_texture_pin();
+        if (state->pending_texture_upload_active) {
+            destroy_native_texture(state->device, state->command_pool,
+                    &state->pending_texture_upload);
+            state->pending_texture_upload_active = false;
+        }
         for (uint32_t i = 0; i < Xbox360GpuResourceRegistry::MAX_VERSIONS; ++i) {
             destroy_native_vertex_buffer(state->device, &state->persistent_vertex_buffers[i]);
             destroy_native_index_buffer(state->device, &state->persistent_index_buffers[i]);
