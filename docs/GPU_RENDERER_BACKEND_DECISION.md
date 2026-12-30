@@ -75,7 +75,8 @@ Do not try to call Godot 3.5's GLES renderer through a pretend GL implementation
 
 ### Step 3 — implement GPU resources and basic 3D
 
-- Add revisioned vertex/index buffers and defer updates/frees until the last referencing fence completes.
+- [x] Add an API-neutral, host-tested resource-version registry with generation-safe handles, byte-budget accounting, frame-recording pins, fence-tagged submissions and deferred-retirement identities.
+- [ ] Connect the registry to native Vulkan4xenon vertex/index buffers, texture allocations, upload/update paths and fence-aware native destruction.
 - Move model/view/projection transforms to vertex shaders for the supported mesh subset.
 - Add RGBA8/BC texture upload, filtering/wrap, basic materials, depth and blend state.
 - Keep unsupported resources on the CPU path.
@@ -111,6 +112,6 @@ Do not try to call Godot 3.5's GLES renderer through a pretend GL implementation
 
 The in-engine direct-Xenos backend remains a narrow opaque/untextured 3D bring-up path. Godot prepares candidate geometry on the CPU, but accepted frames defer CPU triangle rasterization and replay saved triangles after wired late rejection. No end-to-end speedup has been measured on a physical console.
 
-A standalone `Xbox360Vulkan4xenonGpuDevice` now implements the API-neutral device contract for one full-screen opaque BGRA8/D24S8 triangle-list pass. It creates a Vulkan4xenon instance/device, display surface, FIFO swapchain, depth target, pipeline, host-visible vertex buffer, command resources and synchronization objects. The pinned triangle SPIR-V and xost containers are bundled and verified by host tests. CI builds a dedicated `xbox360_vulkan4xenon_smoke.xex` against the pinned static library. This is a device-adapter smoke target, **not yet the Godot renderer**: the Godot rasterizer does not select or call this adapter, and Showcase/Basic3D continue through their existing renderer paths. The PowerPC build proves compilation/linking only; the smoke XEX still needs a physical-console run.
+A standalone `Xbox360Vulkan4xenonGpuDevice` now implements the API-neutral device contract for one full-screen opaque BGRA8/D24S8 triangle-list pass. It creates a Vulkan4xenon instance/device, display surface, FIFO swapchain, depth target, pipeline, host-visible vertex buffer, command resources and synchronization objects. The pinned triangle SPIR-V and xost containers are bundled and verified by host tests. CI builds a dedicated `xbox360_vulkan4xenon_smoke.xex` against the pinned static library. A separate API-neutral resource registry now models revisioned resource metadata, frame-recording pins, memory accounting and fence-deferred retirement; it is host-tested but is not yet connected to native Vulkan allocations or Godot RIDs. This is a device-adapter smoke target, **not yet the Godot renderer**: the Godot rasterizer does not select or call this adapter, and Showcase/Basic3D continue through their existing renderer paths. The PowerPC build proves compilation/linking only; the smoke XEX still needs a physical-console run.
 
 The next gate is to run the adapter XEX on real hardware, verify pixels and repeated device teardown, then integrate the adapter behind an experimental setting while retaining whole-frame CPU fallback. No console visual correctness or performance result is claimed.
