@@ -1073,11 +1073,36 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::query_capabilities() {
         if (present_modes[i] == VK_PRESENT_MODE_FIFO_KHR) fifo_supported = true;
     if (!fifo_supported) return RESULT_UNSUPPORTED;
 
+    bool sampled_rgba8_supported = false;
+    VkFormatProperties sampled_format;
+    memset(&sampled_format, 0, sizeof(sampled_format));
+    vkGetPhysicalDeviceFormatProperties(
+            state->physical_device, VK_FORMAT_R8G8B8A8_UNORM, &sampled_format);
+    const VkFormatFeatureFlags sampled_format_features =
+            VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT;
+    if ((sampled_format.optimalTilingFeatures & sampled_format_features) ==
+            sampled_format_features &&
+            properties.limits.maxPerStageDescriptorSamplers >= 1 &&
+            properties.limits.maxPerStageDescriptorSampledImages >= 1 &&
+            properties.limits.maxDescriptorSetSamplers >= 1 &&
+            properties.limits.maxDescriptorSetSampledImages >= 1) {
+        VkImageFormatProperties sampled_image_properties;
+        memset(&sampled_image_properties, 0, sizeof(sampled_image_properties));
+        const VkResult sampled_image_result = vkGetPhysicalDeviceImageFormatProperties(
+                state->physical_device, VK_FORMAT_R8G8B8A8_UNORM,
+                VK_IMAGE_TYPE_2D, VK_IMAGE_TILING_OPTIMAL,
+                VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+                0, &sampled_image_properties);
+        sampled_rgba8_supported = sampled_image_result == VK_SUCCESS;
+    }
+
     uint64_t heap_bytes = memory.memoryHeaps[0].size;
     if (heap_bytes > UINT32_MAX) heap_bytes = UINT32_MAX;
     capabilities.feature_mask = FEATURE_OPAQUE_TRIANGLES | FEATURE_DEPTH_TEST |
-            FEATURE_PERSISTENT_VERTEX_BUFFERS | FEATURE_INDEXED_TRIANGLES |
-            FEATURE_RGBA8_TEXTURES | FEATURE_TEXTURED_TRIANGLES;
+            FEATURE_PERSISTENT_VERTEX_BUFFERS | FEATURE_INDEXED_TRIANGLES;
+    if (sampled_rgba8_supported) {
+        capabilities.feature_mask |= FEATURE_RGBA8_TEXTURES | FEATURE_TEXTURED_TRIANGLES;
+    }
     capabilities.max_width = properties.limits.maxImageDimension2D;
     capabilities.max_height = properties.limits.maxImageDimension2D;
     capabilities.max_frame_vertices = VULKAN4XENON_FRAME_VERTEX_LIMIT;
@@ -1444,6 +1469,7 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::create_render_resources()
             state->device, VK_NULL_HANDLE, 1, &pipeline_info, NULL, &state->pipeline);
     if (result != VK_SUCCESS) return from_vk(result);
 
+    if ((capabilities.feature_mask & FEATURE_TEXTURED_TRIANGLES) != 0) {
     VkDescriptorSetLayoutBinding texture_binding_layout;
     memset(&texture_binding_layout, 0, sizeof(texture_binding_layout));
     texture_binding_layout.binding = 0;
@@ -1522,6 +1548,7 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::create_render_resources()
     result = vkCreateGraphicsPipelines(state->device, VK_NULL_HANDLE, 1,
             &texture_pipeline_info, NULL, &state->texture_pipeline);
     if (result != VK_SUCCESS) return from_vk(result);
+    }
     return RESULT_OK;
 }
 
