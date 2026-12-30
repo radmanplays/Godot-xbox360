@@ -716,6 +716,7 @@ struct Xbox360Vulkan4xenonGpuDevice::State {
     void *mapped_transform_uniforms;
     VkDescriptorPool transform_descriptor_pool;
     VkDescriptorSet transform_descriptor_set;
+    bool transform_pipeline_ready;
 
     VkBuffer vertex_buffer;
     VkDeviceMemory vertex_memory;
@@ -773,7 +774,8 @@ struct Xbox360Vulkan4xenonGpuDevice::State {
             transform_pipeline_layout(VK_NULL_HANDLE), transform_pipeline(VK_NULL_HANDLE),
             transform_uniform_buffer(VK_NULL_HANDLE), transform_uniform_memory(VK_NULL_HANDLE),
             mapped_transform_uniforms(NULL), transform_descriptor_pool(VK_NULL_HANDLE),
-            transform_descriptor_set(VK_NULL_HANDLE), vertex_buffer(VK_NULL_HANDLE),
+            transform_descriptor_set(VK_NULL_HANDLE), transform_pipeline_ready(false),
+            vertex_buffer(VK_NULL_HANDLE),
             vertex_memory(VK_NULL_HANDLE), mapped_vertices(NULL), vertex_capacity(0), estimated_swapchain_bytes(0),
             base_reserved_bytes(0),
             command_pool(VK_NULL_HANDLE), command_buffer(VK_NULL_HANDLE),
