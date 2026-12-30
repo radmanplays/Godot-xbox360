@@ -52,6 +52,16 @@ Pinned Godot/xsdk checkouts and toolchain caches feed the PowerPC workflow. Afte
 
 The CPU renderer remains the reference and correctness fallback. The experimental direct-Xenos path submits a narrow opaque, untextured 3D triangle subset using CPU-prepared vertices and indexed buffers; accepted frames defer CPU triangle rasterization and replay saved triangles when a wired late operation rejects the frame. The bounded ledger and replay path do not constitute complete scene-command capture, and no console speedup or pixel parity has been measured. The global Xenos setting defaults off; the Basic3D demo explicitly opts in for hardware bring-up. `docs/GPU_RENDERER_BACKEND_DECISION.md` makes Vulkan4xenon the primary adapter experiment; a standalone `Xbox360Vulkan4xenonGpuDevice` now builds a pinned clear+triangle smoke XEX, but it is not selected by or linked into the Godot rasterizer. Keep the direct-xsdk path as a reference and the CPU renderer as the live game fallback until the Vulkan4xenon smoke XEX passes on physical hardware and the API adapter is integrated behind the neutral interface.
 
+## Vulkan4xenon adapter prototype
+
+The Vulkan4xenon work currently lives beside the live Godot renderer, not inside it. `Xbox360GpuDevice` is the API-neutral lifecycle/frame boundary; `Xbox360Vulkan4xenonGpuDevice` privately owns the Vulkan4xenon instance, device, swapchain, render resources and submission objects for a standalone clear/opaque-triangle smoke title. The pinned shader fixtures are bundled with that test executable, and CI builds a separate `xbox360_vulkan4xenon_smoke.xex`.
+
+Two host-testable building blocks describe the future renderer contract without making the live rasterizer depend on Vulkan:
+- `Xbox360GpuResourceRegistry` tracks resource handles, revisions, memory accounting and fence-deferred retirement. It returns retired revision identities for the backend to destroy after the last-use fence.
+- `Xbox360GpuFramePreflight` models whole-frame acceptance for the first clear/opaque-triangle subset and rejects frames containing unsupported operations or capacity overflow.
+
+Neither component is wired into all `RasterizerXbox360` callbacks. The registry does not allocate native Vulkan resources or map Godot RIDs, and preflight does not retain draw payloads or CPU replay commands. The adapter is not compiled into the Godot platform target or selected at runtime. Physical-console smoke, ownership coexistence with the current xSDK presenter, and repeated clean teardown remain prerequisites before integration. See `GPU_RENDERER_BACKEND_DECISION.md` and `GPU_RENDERER_COMPATIBILITY.md`.
+
 ## Why a CPU renderer first?
 
 xsdk provides low-level Xenos GPU command submission, render targets, texture/shader helpers and display presentation. The in-engine triangle subset now proves the command path is wired into the Godot scene renderer at source level, but target execution remains unverified. Godot 3.5 expects a broad Rasterizer/VisualServer API. The software renderer keeps platform bring-up and unsupported scenes working while GPU coverage grows. CPU triangle rasterization is skipped on frames the Xenos path presents, and done late if a frame falls back; no console speedup has been measured. Future work must benchmark end-to-end and retain GPU mode only when it wins for the actual workload.
