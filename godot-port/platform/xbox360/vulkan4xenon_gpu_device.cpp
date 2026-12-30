@@ -143,6 +143,15 @@ static Xbox360GpuDevice::Result allocate_native_texture_rgba8(
             (uint64_t)row_stride * (uint64_t)height > 0xffffffffull) {
         return Xbox360GpuDevice::RESULT_INVALID_ARGUMENT;
     }
+    /* The initial texture pipeline disables blending. Accept opaque RGBA8
+     * only so an alpha-bearing texture cannot be misrepresented as blended. */
+    for (uint32_t y = 0; y < height; ++y) {
+        const uint8_t *row = pixels + (size_t)y * row_stride;
+        for (uint32_t x = 0; x < width; ++x) {
+            if (row[(size_t)x * 4u + 3u] != 255u)
+                return Xbox360GpuDevice::RESULT_UNSUPPORTED;
+        }
+    }
     *out_resource = NativeTextureResource();
 
     VkFormatProperties format_properties;
