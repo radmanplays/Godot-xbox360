@@ -705,7 +705,7 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::query_capabilities() {
     uint64_t heap_bytes = memory.memoryHeaps[0].size;
     if (heap_bytes > UINT32_MAX) heap_bytes = UINT32_MAX;
     capabilities.feature_mask = FEATURE_OPAQUE_TRIANGLES | FEATURE_DEPTH_TEST |
-            FEATURE_PERSISTENT_VERTEX_BUFFERS;
+            FEATURE_PERSISTENT_VERTEX_BUFFERS | FEATURE_INDEXED_TRIANGLES;
     capabilities.max_width = properties.limits.maxImageDimension2D;
     capabilities.max_height = properties.limits.maxImageDimension2D;
     capabilities.max_frame_vertices = VULKAN4XENON_FRAME_VERTEX_LIMIT;
@@ -1148,10 +1148,14 @@ void Xbox360Vulkan4xenonGpuDevice::get_capabilities(Capabilities &out) const {
 Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::begin_frame() {
     if (!state || !state->initialized || state->frame_open) return RESULT_INVALID_STATE;
     if (state->frame_uses_persistent_vertex_buffer) cancel_frame_resource_pin();
+    if (state->frame_uses_index_buffer) cancel_frame_index_pin();
     state->vertex_count = 0;
     state->persistent_vertex_count = 0;
     state->frame_uses_persistent_vertex_buffer = false;
     state->frame_resource_reference = Xbox360GpuResourceRegistry::Reference();
+    state->frame_uses_index_buffer = false;
+    state->persistent_index_count = 0;
+    state->frame_index_resource_reference = Xbox360GpuResourceRegistry::Reference();
     state->clear_set = false;
     state->frame_rejected = false;
     if (state->frame_preflight.begin_frame() != Xbox360GpuFramePreflight::RESULT_OK)
@@ -1163,7 +1167,7 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::begin_frame() {
 Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::clear(uint32_t argb8) {
     if (!state || !state->frame_open || state->frame_rejected ||
             state->clear_set || state->vertex_count != 0 ||
-            state->frame_uses_persistent_vertex_buffer) {
+            state->frame_uses_persistent_vertex_buffer || state->frame_uses_index_buffer) {
         if (state) state->frame_rejected = true;
         return RESULT_INVALID_STATE;
     }
