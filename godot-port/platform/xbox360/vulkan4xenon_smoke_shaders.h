@@ -5,9 +5,13 @@
 
 extern const uint32_t xbox360_v4x_triangle_vert_spirv[];
 extern const uint32_t xbox360_v4x_triangle_frag_spirv[];
+extern const uint32_t xbox360_v4x_texture_vert_spirv[];
+extern const uint32_t xbox360_v4x_texture_frag_spirv[];
 enum {
     XBOX360_V4X_TRIANGLE_VERT_SPIRV_BYTES = 840,
-    XBOX360_V4X_TRIANGLE_FRAG_SPIRV_BYTES = 372
+    XBOX360_V4X_TRIANGLE_FRAG_SPIRV_BYTES = 372,
+    XBOX360_V4X_TEXTURE_VERT_SPIRV_BYTES = 888,
+    XBOX360_V4X_TEXTURE_FRAG_SPIRV_BYTES = 556
 };
 
 #endif
