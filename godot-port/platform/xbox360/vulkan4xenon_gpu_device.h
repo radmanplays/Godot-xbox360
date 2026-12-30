@@ -21,8 +21,10 @@ class Xbox360Vulkan4xenonGpuDevice : public Xbox360GpuDevice {
     Result create_render_resources();
     Result create_command_resources();
     int find_native_vertex_buffer(const ResourceReference &reference) const;
+    int find_native_index_buffer(const ResourceReference &reference) const;
     void collect_retired_resources();
     void cancel_frame_resource_pin();
+    void cancel_frame_index_pin();
 
 public:
     Xbox360Vulkan4xenonGpuDevice();
@@ -41,6 +43,14 @@ public:
     virtual Result destroy_vertex_buffer(const ResourceHandle &handle);
     virtual Result draw_opaque_vertex_buffer(const ResourceReference &reference,
             uint32_t vertex_count);
+    virtual Result create_index_buffer(const uint32_t *indices, uint32_t index_count,
+            ResourceReference *out_reference);
+    virtual Result update_index_buffer(const ResourceHandle &handle,
+            const uint32_t *indices, uint32_t index_count,
+            ResourceReference *out_reference);
+    virtual Result destroy_index_buffer(const ResourceHandle &handle);
+    virtual Result draw_opaque_indexed_triangles(const ResourceReference &vertex_buffer,
+            const ResourceReference &index_buffer, uint32_t index_count);
     virtual Result submit_and_present();
     virtual void abort_frame();
     virtual Result wait_idle(uint32_t timeout_ms);
