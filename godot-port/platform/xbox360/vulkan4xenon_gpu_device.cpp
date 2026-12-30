@@ -2470,6 +2470,70 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::draw_opaque_textured_tria
     return RESULT_OK;
 }
 
+Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::draw_affine_opaque_triangles(
+        const TransformVertex *vertices, uint32_t vertex_count,
+        const float transform_rows[12], const float color_rgba[4]) {
+    if (!state || !state->initialized || !state->frame_open || !state->clear_set)
+        return RESULT_INVALID_STATE;
+    if ((capabilities.feature_mask & FEATURE_AFFINE_TRANSFORMS) == 0 ||
+            !state->transform_pipeline_ready || !state->mapped_transform_uniforms)
+        return RESULT_UNSUPPORTED;
+    if (state->frame_rejected || state->vertex_count != 0 ||
+            state->frame_uses_persistent_vertex_buffer || state->frame_uses_index_buffer ||
+            state->frame_uses_texture || state->frame_uses_affine) {
+        state->frame_rejected = true;
+        return RESULT_INVALID_STATE;
+    }
+    if (!vertices || !transform_rows || !color_rgba || vertex_count == 0 ||
+            vertex_count % 3u != 0u || vertex_count > state->vertex_capacity)
+        return RESULT_INVALID_ARGUMENT;
+
+    for (uint32_t i = 0; i < 12; ++i) {
+        if (!finite_float(transform_rows[i])) return RESULT_INVALID_ARGUMENT;
+    }
+    if (!finite_float(color_rgba[0]) || !finite_float(color_rgba[1]) ||
+            !finite_float(color_rgba[2]) || !finite_float(color_rgba[3]) ||
+            color_rgba[0] < 0.0f || color_rgba[0] > 1.0f ||
+            color_rgba[1] < 0.0f || color_rgba[1] > 1.0f ||
+            color_rgba[2] < 0.0f || color_rgba[2] > 1.0f ||
+            color_rgba[3] < 0.999f || color_rgba[3] > 1.001f)
+        return RESULT_UNSUPPORTED;
+
+    for (uint32_t i = 0; i < vertex_count; ++i) {
+        for (int component = 0; component < 4; ++component) {
+            if (!finite_float(vertices[i].position[component]))
+                return RESULT_INVALID_ARGUMENT;
+        }
+        if (!finite_float(vertices[i].matrix_index) ||
+                vertices[i].matrix_index != 0.0f ||
+                vertices[i].position[3] < 0.999f ||
+                vertices[i].position[3] > 1.001f)
+            return RESULT_UNSUPPORTED;
+    }
+
+    Xbox360GpuFramePreflight::Operation operation;
+    operation.type = Xbox360GpuFramePreflight::OP_AFFINE_TRIANGLES;
+    operation.vertex_count = vertex_count;
+    operation.upload_bytes = (uint64_t)vertex_count * sizeof(TransformVertex);
+    if (state->frame_preflight.record(operation) != Xbox360GpuFramePreflight::RESULT_OK) {
+        state->frame_rejected = true;
+        return RESULT_OUT_OF_MEMORY;
+    }
+
+    memcpy(state->mapped_vertices, vertices,
+            (size_t)vertex_count * sizeof(TransformVertex));
+    memset(state->mapped_transform_uniforms, 0, 256);
+    /* UBO layout at the pinned matrix-index shader: 12 vec4 transform rows
+     * (192 bytes), followed by four vec4 colours (64 bytes). */
+    memcpy(state->mapped_transform_uniforms, transform_rows, 12u * sizeof(float));
+    memcpy((uint8_t *)state->mapped_transform_uniforms + 192u,
+            color_rgba, 4u * sizeof(float));
+
+    state->frame_uses_affine = true;
+    state->affine_vertex_count = vertex_count;
+    return RESULT_OK;
+}
+
 Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::submit_and_present() {
     if (!state) return RESULT_INVALID_STATE;
     if (!state->initialized || !state->frame_open ||
