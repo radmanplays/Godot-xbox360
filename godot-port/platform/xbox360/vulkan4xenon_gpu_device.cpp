@@ -189,7 +189,7 @@ static Xbox360GpuDevice::Result allocate_native_texture_rgba8(
     vkGetPhysicalDeviceFormatProperties(physical_device, VK_FORMAT_R8G8B8A8_UNORM,
             &format_properties);
     const VkFormatFeatureFlags needed_features = VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT |
-            (linear_filter ? VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT : 0u);
+            (linear_filter ? VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT : (VkFormatFeatureFlags)0);
     if ((format_properties.optimalTilingFeatures & needed_features) != needed_features)
         return Xbox360GpuDevice::RESULT_UNSUPPORTED;
 
@@ -268,10 +268,10 @@ static Xbox360GpuDevice::Result allocate_native_texture_rgba8(
     VkMemoryRequirements staging_requirements;
     memset(&staging_requirements, 0, sizeof(staging_requirements));
     vkGetBufferMemoryRequirements(device, out_resource->upload_buffer, &staging_requirements);
-    const uint32_t out_resource->upload_memory_type = find_memory_type(memory_properties,
+    const uint32_t upload_memory_type = find_memory_type(memory_properties,
             staging_requirements.memoryTypeBits,
             VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
-    if (out_resource->upload_memory_type == UINT32_MAX) {
+    if (upload_memory_type == UINT32_MAX) {
         vkDestroyBuffer(device, out_resource->upload_buffer, NULL);
         destroy_native_texture(device, command_pool, out_resource);
         return Xbox360GpuDevice::RESULT_UNSUPPORTED;
@@ -280,7 +280,7 @@ static Xbox360GpuDevice::Result allocate_native_texture_rgba8(
     memset(&staging_allocation, 0, sizeof(staging_allocation));
     staging_allocation.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
     staging_allocation.allocationSize = staging_requirements.size;
-    staging_allocation.memoryTypeIndex = out_resource->upload_memory_type;
+    staging_allocation.memoryTypeIndex = upload_memory_type;
     result = vkAllocateMemory(device, &staging_allocation, NULL, &out_resource->upload_memory);
     if (result == VK_SUCCESS)
         result = vkBindBufferMemory(device, out_resource->upload_buffer, out_resource->upload_memory, 0);
@@ -303,7 +303,7 @@ static Xbox360GpuDevice::Result allocate_native_texture_rgba8(
     command_allocate.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
     command_allocate.commandBufferCount = 1;
     result = vkAllocateCommandBuffers(device, &command_allocate,
-            &out_resource->upload_out_resource->upload_command_buffer);
+            &out_resource->upload_command_buffer);
     if (result != VK_SUCCESS) {
         destroy_native_texture(device, command_pool, out_resource);
         return from_vk(result);
@@ -884,7 +884,7 @@ void Xbox360Vulkan4xenonGpuDevice::collect_retired_resources() {
         } else if (retired[i].kind == Xbox360GpuResourceRegistry::RESOURCE_TEXTURE) {
             const int native_index = find_native_texture(reference);
             if (native_index >= 0)
-                destroy_native_texture(state->device,
+                destroy_native_texture(state->device, state->command_pool,
                         &state->persistent_textures[(uint32_t)native_index]);
         }
     }
@@ -1976,16 +1976,6 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::create_vertex_buffer(
     *out_reference = ResourceReference();
     if (vertex_count > config.max_frame_vertices ||
             !valid_vertex_payload(vertices, vertex_count)) return RESULT_INVALID_ARGUMENT;
-    Xbox360GpuResourceRegistry::Reference current_reference;
-    Xbox360GpuResourceRegistry::Result validation =
-            state->resource_registry.resolve(to_registry_handle(handle), &current_reference);
-    if (validation != Xbox360GpuResourceRegistry::RESULT_OK) return from_registry(validation);
-    Xbox360GpuResourceRegistry::Info current_info;
-    validation = state->resource_registry.inspect(current_reference, &current_info);
-    if (validation != Xbox360GpuResourceRegistry::RESULT_OK) return from_registry(validation);
-    if (current_info.kind != Xbox360GpuResourceRegistry::RESOURCE_VERTEX_BUFFER)
-        return RESULT_INVALID_ARGUMENT;
-
     uint32_t native_index = Xbox360GpuResourceRegistry::MAX_VERSIONS;
     for (uint32_t i = 0; i < Xbox360GpuResourceRegistry::MAX_VERSIONS; ++i) {
         if (!state->persistent_vertex_buffers[i].occupied) {
@@ -2136,16 +2126,6 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::create_index_buffer(
     *out_reference = ResourceReference();
     if (!valid_index_payload(indices, index_count, config.max_frame_vertices))
         return RESULT_INVALID_ARGUMENT;
-    Xbox360GpuResourceRegistry::Reference current_reference;
-    Xbox360GpuResourceRegistry::Result validation =
-            state->resource_registry.resolve(to_registry_handle(handle), &current_reference);
-    if (validation != Xbox360GpuResourceRegistry::RESULT_OK) return from_registry(validation);
-    Xbox360GpuResourceRegistry::Info current_info;
-    validation = state->resource_registry.inspect(current_reference, &current_info);
-    if (validation != Xbox360GpuResourceRegistry::RESULT_OK) return from_registry(validation);
-    if (current_info.kind != Xbox360GpuResourceRegistry::RESOURCE_INDEX_BUFFER)
-        return RESULT_INVALID_ARGUMENT;
-
     uint32_t native_index = Xbox360GpuResourceRegistry::MAX_VERSIONS;
     for (uint32_t i = 0; i < Xbox360GpuResourceRegistry::MAX_VERSIONS; ++i) {
         if (!state->persistent_index_buffers[i].occupied) {
