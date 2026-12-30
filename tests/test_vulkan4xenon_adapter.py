@@ -140,22 +140,27 @@ class Vulkan4xenonAdapterTests(unittest.TestCase):
             "destroy_native_texture",
             "row[(size_t)x * 4u + 3u] != 255u",
             "return Xbox360GpuDevice::RESULT_DEVICE_LOST;",
+            "pending_texture_upload = native",
+            "pending_texture_upload_active = true",
         ):
             self.assertIn(token, source)
         upload = source[source.index("static Xbox360GpuDevice::Result allocate_native_texture_rgba8"):
                         source.index("struct Xbox360Vulkan4xenonGpuDevice::State")]
+        upload_cleanup = source[source.index("static void destroy_native_texture_upload"):
+                                source.index("static void destroy_native_texture(")]
+        self.assertLess(upload_cleanup.index("vkFreeCommandBuffers"),
+                        upload_cleanup.index("vkUnmapMemory"))
+        self.assertLess(upload_cleanup.index("vkUnmapMemory"),
+                        upload_cleanup.index("vkDestroyBuffer"))
+        self.assertLess(upload_cleanup.index("vkDestroyBuffer"),
+                        upload_cleanup.index("vkFreeMemory"))
         command_alloc_failure = upload[upload.index("vkAllocateCommandBuffers"):
                                        upload.index("VkCommandBufferBeginInfo")]
-        self.assertLess(command_alloc_failure.index("vkUnmapMemory(device, staging_memory)"),
-                        command_alloc_failure.index("vkDestroyBuffer(device, staging_buffer"))
-        self.assertLess(command_alloc_failure.index("vkDestroyBuffer(device, staging_buffer"),
-                        command_alloc_failure.index("vkFreeMemory(device, staging_memory"))
-        successful_upload_cleanup = upload[upload.index("vkFreeCommandBuffers(device, command_pool"):
-                                           upload.index("if (result != VK_SUCCESS)", upload.index("vkFreeCommandBuffers(device, command_pool"))]
-        self.assertLess(successful_upload_cleanup.index("vkUnmapMemory(device, staging_memory)"),
-                        successful_upload_cleanup.index("vkDestroyBuffer(device, staging_buffer"))
-        self.assertLess(successful_upload_cleanup.index("vkDestroyBuffer(device, staging_buffer"),
-                        successful_upload_cleanup.index("vkFreeMemory(device, staging_memory"))
+        self.assertIn("destroy_native_texture(device, command_pool, out_resource)",
+                      command_alloc_failure)
+        successful_upload_cleanup = upload[upload.index("destroy_native_texture_upload(device, command_pool, out_resource)"):
+                                           upload.index("if (result != VK_SUCCESS)", upload.index("destroy_native_texture_upload(device, command_pool, out_resource)"))]
+        self.assertIn("destroy_native_texture_upload", successful_upload_cleanup)
         queue_drain_failure = upload[upload.index("result = vkQueueWaitIdle(queue)"):
                                      upload.index("vkFreeCommandBuffers(device, command_pool")]
         self.assertIn("RESULT_DEVICE_LOST", queue_drain_failure)
