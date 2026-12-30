@@ -16,6 +16,7 @@ This matrix separates what the pinned Vulkan layer documents from what the Godot
 | Opaque unindexed triangles | Vertex buffers and non-indexed draw commands | Candidate | Same image comparison as indexed path |
 | Depth test/write | D24_UNORM_S8_UINT depth/stencil attachment | Candidate | Compare functions, clear values, depth range and ordering |
 | Vertex and fragment shaders | SPIR-V modules lowered by xost to Xenos shader containers | Restricted candidate | Build a representative shader bundle and reject unsupported shader constructs before drawing |
+| Affine vertex transforms | Pinned matrix-index vertex shader and one 3x4 row-major matrix selected at index 0 | Implemented in standalone adapter; affine/orthographic only | Verify row order, translation, handedness and pixel parity; perspective MVP/camera integration remains open |
 | Uniform buffers and push constants | Uniform buffers; maximum range 4032 bytes; push constants up to 128 bytes | Candidate within limits | Godot constant packing, alignment, dynamic offsets and stage limits |
 | RGBA8/BGRA8 textures | Sampled images; linear filtering; RGBA8/BGRA8 colour attachments and blending | Candidate | Upload layout, channel order, filtering, sRGB behavior and texture lifetime |
 | BC textures | BC1–BC5 UNORM sampling is listed; this is not full BC-family support | Restricted candidate | Map only exact supported Godot formats; reject all others |
@@ -83,6 +84,7 @@ The separate `Xbox360Vulkan4xenonGpuDevice` implementation now covers the first 
 | Frame target | Creates BGRA8 colour attachments and one D24S8 depth attachment | Multiple render targets, Viewports and eDRAM-aware pass transitions |
 | Pipeline | Bundled pinned triangle and sampled-texture SPIR-V/xost variants; opaque colour/depth and one combined-image-sampler pipeline | Godot shader translation, material variants, alpha blending and shader feature parity |
 | Geometry | Transient triangle lists plus persistent revisioned vertex/index buffers; indexed and non-indexed triangle draws | Godot RID mapping, GPU transforms, staging rings and native resource sharing |
+| Transform pipeline | 3x4 affine matrix rows in a 256-byte UBO; one transform and one opaque colour, matrix index 0 | Perspective projection, camera MVP, multiple transforms/material colours and Godot uniform packing |
 | Textures | RGBA8 sampled 2D images; staged upload, one mip, nearest/linear filtering, clamp-to-edge, opaque alpha only | BC formats, mip generation, repeat/mirror wrap, transparent sampling, texture arrays and texture RID mapping |
 | Submission | One graphics command buffer, acquire/render semaphores, a fence and FIFO presentation; one frame in flight, queue-idle serialized | Multi-frame resource ring and measured asynchronous overlap |
 
@@ -92,7 +94,7 @@ The RGBA8 texture path accepts only opaque-alpha pixels because the initial pipe
 
 The pinned GLSL/SPIR-V/xost fixture is copied from the upstream triangle test at the exact Vulkan4xenon pin. Host tests validate its SPIR-V sizes and FNV keys. The PowerPC workflow builds and packages `xbox360_vulkan4xenon_smoke.xex` against the pinned static library.
 
-**Important boundary:** this XEX is a standalone adapter smoke test. It now exercises transient opaque triangles, persistent vertex/index buffer revisions, indexed draws and RGBA8 sampled-texture revisions, including an update while the old texture revision is pinned by a recorded frame. The adapter is not yet included in the Godot platform `SCsub`, selected by a project setting, or called by the Godot rasterizer. The XEX build proves compile/link/package only. Visible output, actual texture sampling, device ownership coexistence, repeated startup/shutdown and hardware performance still require a physical Xbox 360 run.
+**Important boundary:** this XEX is a standalone adapter smoke test. It exercises transient opaque triangles, persistent vertex/index buffer revisions, indexed draws, RGBA8 sampled-texture revisions, and one 3x4 affine transform. The adapter is not yet included in the Godot platform `SCsub`, selected by a project setting, or called by the Godot rasterizer. The XEX build proves compile/link/package only. Visible output, texture sampling, affine transform correctness, device ownership coexistence, repeated startup/shutdown and hardware performance still require a physical Xbox 360 run.
 
 ## 5. Resource and lifetime rules
 
