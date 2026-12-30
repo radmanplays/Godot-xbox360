@@ -53,13 +53,18 @@ static void test_revision_and_fence_retirement() {
     assert(registry.used() == 256);
     assert(registry.inspect(revision_one, &old_info) == Registry::RESULT_STALE_REFERENCE);
 
-    Registry::Reference unchanged;
-    assert(registry.update(handle, 256, &unchanged) == Registry::RESULT_OK);
-    assert(unchanged.revision == revision_two.revision);
+    Registry::Reference revision_three;
+    /* Same-sized content changes still create a new immutable allocation;
+     * the prior revision is not overwritten in place. */
+    assert(registry.update(handle, 256, &revision_three) == Registry::RESULT_OK);
+    assert(revision_three.revision == revision_two.revision + 1u);
+    assert(registry.used() == 512);
+    assert(collect_all(registry, 12) == 1);
     assert(registry.used() == 256);
+    assert(registry.inspect(revision_two, &old_info) == Registry::RESULT_STALE_REFERENCE);
 
-    assert(registry.pin(revision_two) == Registry::RESULT_OK);
-    assert(registry.mark_submitted(revision_two, 20) == Registry::RESULT_OK);
+    assert(registry.pin(revision_three) == Registry::RESULT_OK);
+    assert(registry.mark_submitted(revision_three, 20) == Registry::RESULT_OK);
     assert(registry.destroy(handle) == Registry::RESULT_OK);
     assert(registry.resource_count() == 0);
     Registry::Reference invalid;
