@@ -56,15 +56,26 @@ public:
                 max_memory_budget_bytes(0), presentation(false), fifo_present(false) {}
     };
 
+    struct Vertex {
+        float position[4];
+        float color[4];
+    };
+
     /* Validate the first-slice frame contract without depending on a native
-     * graphics API. An adapter must call this after querying real device limits
-     * and before allocating resources or beginning a frame. */
+     * graphics API. Account for the CPU-visible vertex staging allocation
+     * before an adapter creates any Vulkan/xSDK objects. */
+    static uint64_t required_vertex_bytes(uint32_t vertex_count) {
+        return (uint64_t)vertex_count * (uint64_t)sizeof(Vertex);
+    }
+
     static Result validate_config(const Config &config, const Capabilities &capabilities,
             uint32_t required_features) {
         if (config.width == 0 || config.height == 0 ||
                 config.max_frame_vertices < 6 || config.memory_budget_bytes == 0) {
             return RESULT_INVALID_ARGUMENT;
         }
+        const uint64_t vertex_bytes = required_vertex_bytes(config.max_frame_vertices);
+        if (vertex_bytes > config.memory_budget_bytes) return RESULT_OUT_OF_MEMORY;
         if (capabilities.max_width == 0 || capabilities.max_height == 0 ||
                 capabilities.max_frame_vertices < 6 ||
                 capabilities.max_memory_budget_bytes == 0 ||
@@ -77,13 +88,9 @@ public:
                 config.memory_budget_bytes > capabilities.max_memory_budget_bytes) {
             return RESULT_UNSUPPORTED;
         }
+        if (vertex_bytes > capabilities.max_memory_budget_bytes) return RESULT_OUT_OF_MEMORY;
         return RESULT_OK;
     }
-
-    struct Vertex {
-        float position[4];
-        float color[4];
-    };
 
     virtual ~Xbox360GpuDevice() {}
 
