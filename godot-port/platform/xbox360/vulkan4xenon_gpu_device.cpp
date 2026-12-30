@@ -2596,15 +2596,21 @@ void Xbox360Vulkan4xenonGpuDevice::abort_frame() {
 
 Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::wait_idle(uint32_t timeout_ms) {
     if (!state || state->device == VK_NULL_HANDLE) return RESULT_INVALID_STATE;
-    if (state->submission_pending && timeout_ms != 0) {
+    /* Successful submit_and_present() already waits the queue idle. If that
+     * wait failed, the adapter is permanently disabled and the only safe
+     * recovery is shutdown; do not turn the caller's timeout into an
+     * unbounded device-wide wait. */
+    if (state->submission_pending) {
+        if (timeout_ms == 0) return RESULT_SUBMISSION_FAILED;
         const uint64_t timeout_ns = (uint64_t)timeout_ms * 1000000ull;
         const VkResult fence_result = vkWaitForFences(
                 state->device, 1, &state->frame_fence, VK_TRUE, timeout_ns);
         if (fence_result != VK_SUCCESS) return from_vk(fence_result);
+        return RESULT_SUBMISSION_FAILED;
     }
+    (void)timeout_ms;
     const VkResult idle_result = vkDeviceWaitIdle(state->device);
     if (idle_result == VK_SUCCESS) {
-        state->submission_pending = false;
         state->completed_fence_value = state->submitted_fence_value;
         collect_retired_resources();
     }
