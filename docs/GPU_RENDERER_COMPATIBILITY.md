@@ -100,6 +100,15 @@ The pinned GLSL/SPIR-V/xost fixture is copied from the upstream triangle test at
 - Keep upload staging and GPU-readable memory distinct. The documented cached CPU memory type is not GPU-readable for ordinary vertex/index/uniform use.
 - Make all allocation, descriptor, command-list and vertex/index capacity failures reject the complete GPU frame.
 
+### 5.1 Host-testable resource registry groundwork
+
+`xbox360_gpu_resource_registry.h` provides API-neutral metadata for resource handles and revisions. It currently supports vertex/index buffers, textures, samplers, pipelines and render targets, with fixed host-side limits of 128 logical resources and 256 simultaneously retained revisions.
+
+A frame resolves a stable `Reference` and pins it while recording. A successful submission converts that pin into a monotonically increasing last-use fence; an aborted frame cancels the pin. Updating or destroying a resource retires its previous revision without reusing its byte budget until all recording pins are released and its last-use fence is complete. `collect()` returns the exact resource handle, generation, revision, kind and byte count for each version that the backend may now destroy. Handle generations do not wrap and alias stale handles.
+
+Host tests cover update while recorded/in flight, fence ordering, aborted recording, destroy while in flight, stale-handle reuse, memory-budget failure and registry capacity. This is bookkeeping only: it does not allocate Vulkan objects, upload GPU data, or connect Godot RIDs to native resources. Those integrations remain Step 3 work.
+
+
 ## 6. Whole-frame fallback contract
 
 The current direct-Xenos path still CPU-rasterizes its eligible triangles. That is intentional: if a later CanvasItem, transparent draw, viewport operation or unsupported material rejects the GPU frame, the CPU framebuffer remains complete.
