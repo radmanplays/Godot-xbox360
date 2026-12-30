@@ -1027,8 +1027,11 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::begin_frame() {
 
 Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::clear(uint32_t argb8) {
     if (!state || !state->frame_open || state->frame_rejected ||
-            state->vertex_count != 0 || state->frame_uses_persistent_vertex_buffer)
+            state->clear_set || state->vertex_count != 0 ||
+            state->frame_uses_persistent_vertex_buffer) {
+        if (state) state->frame_rejected = true;
         return RESULT_INVALID_STATE;
+    }
     if ((argb8 >> 24) != 0xFFu) {
         Xbox360GpuFramePreflight::Operation unsupported;
         unsupported.type = Xbox360GpuFramePreflight::OP_UNKNOWN;
