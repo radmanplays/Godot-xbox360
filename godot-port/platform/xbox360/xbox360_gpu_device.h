@@ -101,7 +101,8 @@ public:
     // begin_frame starts a private recording transaction. No display writes
     // are permitted before submit_and_present().
     virtual Result begin_frame() = 0;
-    // Clear to packed opaque AARRGGBB; the initial adapter rejects alpha != 255.\n    virtual Result clear(uint32_t argb8) = 0;
+    // Clear to packed opaque AARRGGBB; the initial adapter rejects alpha != 255.
+    virtual Result clear(uint32_t argb8) = 0;
     virtual Result draw_opaque_triangles(const Vertex *vertices, uint32_t vertex_count) = 0;
 
     // Submit and present the complete frame. If any earlier call failed,
