@@ -68,6 +68,18 @@ public:
                 last_use_fence(0), recording_references(0), retired(false) {}
     };
 
+    /* Identifies the native allocation whose metadata collect() retires. */
+    struct RetiredVersion {
+        Handle handle;
+        ResourceKind kind;
+        uint32_t revision;
+        uint64_t bytes;
+        uint64_t last_use_fence;
+
+        RetiredVersion() : kind(RESOURCE_VERTEX_BUFFER), revision(0), bytes(0),
+                last_use_fence(0) {}
+    };
+
 private:
     struct ResourceSlot {
         bool occupied;
@@ -112,7 +124,7 @@ private:
 
     uint32_t find_free_resource() const {
         for (uint32_t i = 0; i < MAX_RESOURCES; ++i) {
-            if (!resources[i].occupied) return i;
+            if (!resources[i].occupied && resources[i].generation != UINT32_MAX) return i;
         }
         return INVALID_SLOT;
     }
@@ -203,8 +215,8 @@ public:
         if (!fits_budget(bytes)) return RESULT_OUT_OF_MEMORY;
 
         ResourceSlot &resource = resources[resource_index];
-        uint32_t generation = resource.generation + 1u;
-        if (generation == 0) generation = 1u;
+        /* Never wrap a generation: stale handles must not alias a reused slot. */
+        const uint32_t generation = resource.generation + 1u;
         resource.occupied = true;
         resource.generation = generation;
         resource.revision = 1u;
@@ -304,15 +316,29 @@ public:
         return RESULT_OK;
     }
 
-    /* Release retired native allocations only after all frame pins are gone
-     * and the last-use fence has completed. Returns the number of versions. */
-    uint32_t collect(uint64_t completed_fence) {
+    /*
+     * Return identities for native allocations that can now be destroyed.
+     * If capacity is exhausted, unreported versions remain queued for the next
+     * collect() call. A zero capacity or null output performs no retirement.
+     */
+    uint32_t collect(uint64_t completed_fence, RetiredVersion *retired,
+            uint32_t capacity) {
+        if (!retired || capacity == 0) return 0;
         uint32_t collected = 0;
-        for (uint32_t i = 0; i < MAX_VERSIONS; ++i) {
+        for (uint32_t i = 0; i < MAX_VERSIONS && collected < capacity; ++i) {
             VersionSlot &version = versions[i];
             if (!version.occupied || !version.retired ||
                     version.recording_references != 0 ||
                     version.last_use_fence > completed_fence) continue;
+
+            RetiredVersion &entry = retired[collected];
+            entry.handle.slot = version.resource_slot;
+            entry.handle.generation = version.generation;
+            entry.kind = version.kind;
+            entry.revision = version.revision;
+            entry.bytes = version.bytes;
+            entry.last_use_fence = version.last_use_fence;
+
             if (version.bytes <= used_bytes) used_bytes -= version.bytes;
             else used_bytes = 0;
             reset_version(version);
