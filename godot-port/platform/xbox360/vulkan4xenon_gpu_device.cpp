@@ -97,6 +97,336 @@ struct NativeIndexBufferResource {
             memory(VK_NULL_HANDLE), mapped(NULL), allocation_size(0), index_count(0) {}
 };
 
+
+struct NativeTextureResource {
+    bool occupied;
+    Xbox360GpuResourceRegistry::Reference reference;
+    VkImage image;
+    VkDeviceMemory memory;
+    VkImageView view;
+    VkSampler sampler;
+    VkDescriptorPool descriptor_pool;
+    VkDescriptorSet descriptor_set;
+    VkDeviceSize allocation_size;
+    uint32_t width;
+    uint32_t height;
+    bool linear_filter;
+
+    NativeTextureResource() : occupied(false), image(VK_NULL_HANDLE),
+            memory(VK_NULL_HANDLE), view(VK_NULL_HANDLE), sampler(VK_NULL_HANDLE),
+            descriptor_pool(VK_NULL_HANDLE), descriptor_set(VK_NULL_HANDLE),
+            allocation_size(0), width(0), height(0), linear_filter(false) {}
+};
+
+static void destroy_native_texture(VkDevice device, NativeTextureResource *resource) {
+    if (!resource || !resource->occupied) return;
+    if (resource->descriptor_pool != VK_NULL_HANDLE)
+        vkDestroyDescriptorPool(device, resource->descriptor_pool, NULL);
+    if (resource->sampler != VK_NULL_HANDLE)
+        vkDestroySampler(device, resource->sampler, NULL);
+    if (resource->view != VK_NULL_HANDLE)
+        vkDestroyImageView(device, resource->view, NULL);
+    if (resource->image != VK_NULL_HANDLE)
+        vkDestroyImage(device, resource->image, NULL);
+    if (resource->memory != VK_NULL_HANDLE)
+        vkFreeMemory(device, resource->memory, NULL);
+    *resource = NativeTextureResource();
+}
+
+static Xbox360GpuDevice::Result allocate_native_texture_rgba8(
+        VkPhysicalDevice physical_device, VkDevice device, VkQueue queue,
+        VkCommandPool command_pool, VkDescriptorSetLayout descriptor_layout,
+        uint32_t width, uint32_t height, const uint8_t *pixels,
+        uint32_t row_stride, bool linear_filter, NativeTextureResource *out_resource) {
+    if (!out_resource || !pixels || width == 0 || height == 0 ||
+            width > UINT32_MAX / 4u || row_stride < width * 4u ||
+            (uint64_t)row_stride * (uint64_t)height > 0xffffffffull) {
+        return Xbox360GpuDevice::RESULT_INVALID_ARGUMENT;
+    }
+    *out_resource = NativeTextureResource();
+
+    VkFormatProperties format_properties;
+    memset(&format_properties, 0, sizeof(format_properties));
+    vkGetPhysicalDeviceFormatProperties(physical_device, VK_FORMAT_R8G8B8A8_UNORM,
+            &format_properties);
+    const VkFormatFeatureFlags needed_features = VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT |
+            (linear_filter ? VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT : 0u);
+    if ((format_properties.optimalTilingFeatures & needed_features) != needed_features)
+        return Xbox360GpuDevice::RESULT_UNSUPPORTED;
+
+    const VkImageUsageFlags image_usage =
+            VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    VkImageFormatProperties image_properties;
+    memset(&image_properties, 0, sizeof(image_properties));
+    VkResult result = vkGetPhysicalDeviceImageFormatProperties(physical_device,
+            VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_TYPE_2D, VK_IMAGE_TILING_OPTIMAL,
+            image_usage, 0, &image_properties);
+    if (result != VK_SUCCESS) return from_vk(result);
+    if (width > image_properties.maxExtent.width ||
+            height > image_properties.maxExtent.height ||
+            image_properties.maxMipLevels < 1u ||
+            image_properties.maxArrayLayers < 1u) return Xbox360GpuDevice::RESULT_UNSUPPORTED;
+
+    VkImageCreateInfo image_info;
+    memset(&image_info, 0, sizeof(image_info));
+    image_info.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+    image_info.imageType = VK_IMAGE_TYPE_2D;
+    image_info.format = VK_FORMAT_R8G8B8A8_UNORM;
+    image_info.extent.width = width;
+    image_info.extent.height = height;
+    image_info.extent.depth = 1;
+    image_info.mipLevels = 1;
+    image_info.arrayLayers = 1;
+    image_info.samples = VK_SAMPLE_COUNT_1_BIT;
+    image_info.tiling = VK_IMAGE_TILING_OPTIMAL;
+    image_info.usage = image_usage;
+    image_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    image_info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    result = vkCreateImage(device, &image_info, NULL, &out_resource->image);
+    if (result != VK_SUCCESS) return from_vk(result);
+
+    VkMemoryRequirements image_requirements;
+    memset(&image_requirements, 0, sizeof(image_requirements));
+    vkGetImageMemoryRequirements(device, out_resource->image, &image_requirements);
+    VkPhysicalDeviceMemoryProperties memory_properties;
+    memset(&memory_properties, 0, sizeof(memory_properties));
+    vkGetPhysicalDeviceMemoryProperties(physical_device, &memory_properties);
+    const uint32_t image_memory_type = find_memory_type(memory_properties,
+            image_requirements.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    if (image_memory_type == UINT32_MAX) {
+        destroy_native_texture(device, out_resource);
+        return Xbox360GpuDevice::RESULT_UNSUPPORTED;
+    }
+
+    VkMemoryAllocateInfo image_allocation;
+    memset(&image_allocation, 0, sizeof(image_allocation));
+    image_allocation.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+    image_allocation.allocationSize = image_requirements.size;
+    image_allocation.memoryTypeIndex = image_memory_type;
+    result = vkAllocateMemory(device, &image_allocation, NULL, &out_resource->memory);
+    if (result != VK_SUCCESS) {
+        destroy_native_texture(device, out_resource);
+        return from_vk(result);
+    }
+    result = vkBindImageMemory(device, out_resource->image, out_resource->memory, 0);
+    if (result != VK_SUCCESS) {
+        destroy_native_texture(device, out_resource);
+        return from_vk(result);
+    }
+
+    const VkDeviceSize staging_size = (VkDeviceSize)width * (VkDeviceSize)height * 4u;
+    VkBuffer staging_buffer = VK_NULL_HANDLE;
+    VkDeviceMemory staging_memory = VK_NULL_HANDLE;
+    void *staging_mapped = NULL;
+    VkBufferCreateInfo staging_info;
+    memset(&staging_info, 0, sizeof(staging_info));
+    staging_info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+    staging_info.size = staging_size;
+    staging_info.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+    staging_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    result = vkCreateBuffer(device, &staging_info, NULL, &staging_buffer);
+    if (result != VK_SUCCESS) {
+        destroy_native_texture(device, out_resource);
+        return from_vk(result);
+    }
+    VkMemoryRequirements staging_requirements;
+    memset(&staging_requirements, 0, sizeof(staging_requirements));
+    vkGetBufferMemoryRequirements(device, staging_buffer, &staging_requirements);
+    const uint32_t staging_memory_type = find_memory_type(memory_properties,
+            staging_requirements.memoryTypeBits,
+            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+    if (staging_memory_type == UINT32_MAX) {
+        vkDestroyBuffer(device, staging_buffer, NULL);
+        destroy_native_texture(device, out_resource);
+        return Xbox360GpuDevice::RESULT_UNSUPPORTED;
+    }
+    VkMemoryAllocateInfo staging_allocation;
+    memset(&staging_allocation, 0, sizeof(staging_allocation));
+    staging_allocation.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+    staging_allocation.allocationSize = staging_requirements.size;
+    staging_allocation.memoryTypeIndex = staging_memory_type;
+    result = vkAllocateMemory(device, &staging_allocation, NULL, &staging_memory);
+    if (result == VK_SUCCESS)
+        result = vkBindBufferMemory(device, staging_buffer, staging_memory, 0);
+    if (result == VK_SUCCESS)
+        result = vkMapMemory(device, staging_memory, 0, staging_requirements.size,
+                0, &staging_mapped);
+    if (result != VK_SUCCESS) {
+        if (staging_memory != VK_NULL_HANDLE) vkFreeMemory(device, staging_memory, NULL);
+        vkDestroyBuffer(device, staging_buffer, NULL);
+        destroy_native_texture(device, out_resource);
+        return from_vk(result);
+    }
+    for (uint32_t y = 0; y < height; ++y) {
+        memcpy((uint8_t *)staging_mapped + (size_t)y * (size_t)width * 4u,
+                pixels + (size_t)y * row_stride, (size_t)width * 4u);
+    }
+
+    VkCommandBufferAllocateInfo command_allocate;
+    memset(&command_allocate, 0, sizeof(command_allocate));
+    command_allocate.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
+    command_allocate.commandPool = command_pool;
+    command_allocate.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+    command_allocate.commandBufferCount = 1;
+    VkCommandBuffer command_buffer = VK_NULL_HANDLE;
+    result = vkAllocateCommandBuffers(device, &command_allocate, &command_buffer);
+    if (result != VK_SUCCESS) {
+        vkUnmapMemory(device, staging_memory);
+        vkFreeMemory(device, staging_memory, NULL);
+        vkDestroyBuffer(device, staging_buffer, NULL);
+        destroy_native_texture(device, out_resource);
+        return from_vk(result);
+    }
+
+    VkCommandBufferBeginInfo begin_info;
+    memset(&begin_info, 0, sizeof(begin_info));
+    begin_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+    begin_info.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+    result = vkBeginCommandBuffer(command_buffer, &begin_info);
+    if (result == VK_SUCCESS) {
+        VkImageMemoryBarrier to_transfer;
+        memset(&to_transfer, 0, sizeof(to_transfer));
+        to_transfer.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+        to_transfer.srcAccessMask = 0;
+        to_transfer.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        to_transfer.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        to_transfer.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+        to_transfer.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        to_transfer.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        to_transfer.image = out_resource->image;
+        to_transfer.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        to_transfer.subresourceRange.levelCount = 1;
+        to_transfer.subresourceRange.layerCount = 1;
+        vkCmdPipelineBarrier(command_buffer, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+                VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, NULL, 0, NULL, 1, &to_transfer);
+
+        VkBufferImageCopy copy_region;
+        memset(&copy_region, 0, sizeof(copy_region));
+        copy_region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        copy_region.imageSubresource.layerCount = 1;
+        copy_region.imageExtent.width = width;
+        copy_region.imageExtent.height = height;
+        copy_region.imageExtent.depth = 1;
+        vkCmdCopyBufferToImage(command_buffer, staging_buffer, out_resource->image,
+                VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy_region);
+
+        VkImageMemoryBarrier to_shader;
+        memset(&to_shader, 0, sizeof(to_shader));
+        to_shader.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+        to_shader.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        to_shader.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+        to_shader.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+        to_shader.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        to_shader.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        to_shader.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        to_shader.image = out_resource->image;
+        to_shader.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        to_shader.subresourceRange.levelCount = 1;
+        to_shader.subresourceRange.layerCount = 1;
+        vkCmdPipelineBarrier(command_buffer, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, NULL, 0, NULL, 1, &to_shader);
+        result = vkEndCommandBuffer(command_buffer);
+    }
+    if (result == VK_SUCCESS) {
+        VkSubmitInfo submit_info;
+        memset(&submit_info, 0, sizeof(submit_info));
+        submit_info.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+        submit_info.commandBufferCount = 1;
+        submit_info.pCommandBuffers = &command_buffer;
+        result = vkQueueSubmit(queue, 1, &submit_info, VK_NULL_HANDLE);
+    }
+    if (result == VK_SUCCESS) result = vkQueueWaitIdle(queue);
+    vkFreeCommandBuffers(device, command_pool, 1, &command_buffer);
+    vkUnmapMemory(device, staging_memory);
+    vkFreeMemory(device, staging_memory, NULL);
+    vkDestroyBuffer(device, staging_buffer, NULL);
+    if (result != VK_SUCCESS) {
+        destroy_native_texture(device, out_resource);
+        return from_vk(result);
+    }
+
+    VkImageViewCreateInfo view_info;
+    memset(&view_info, 0, sizeof(view_info));
+    view_info.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+    view_info.image = out_resource->image;
+    view_info.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    view_info.format = VK_FORMAT_R8G8B8A8_UNORM;
+    view_info.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    view_info.subresourceRange.levelCount = 1;
+    view_info.subresourceRange.layerCount = 1;
+    result = vkCreateImageView(device, &view_info, NULL, &out_resource->view);
+    if (result != VK_SUCCESS) {
+        destroy_native_texture(device, out_resource);
+        return from_vk(result);
+    }
+
+    VkSamplerCreateInfo sampler_info;
+    memset(&sampler_info, 0, sizeof(sampler_info));
+    sampler_info.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+    sampler_info.magFilter = linear_filter ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
+    sampler_info.minFilter = linear_filter ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
+    sampler_info.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
+    sampler_info.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    sampler_info.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    sampler_info.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    sampler_info.maxLod = 0.0f;
+    result = vkCreateSampler(device, &sampler_info, NULL, &out_resource->sampler);
+    if (result != VK_SUCCESS) {
+        destroy_native_texture(device, out_resource);
+        return from_vk(result);
+    }
+
+    VkDescriptorPoolSize pool_size;
+    memset(&pool_size, 0, sizeof(pool_size));
+    pool_size.type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    pool_size.descriptorCount = 1;
+    VkDescriptorPoolCreateInfo pool_info;
+    memset(&pool_info, 0, sizeof(pool_info));
+    pool_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+    pool_info.maxSets = 1;
+    pool_info.poolSizeCount = 1;
+    pool_info.pPoolSizes = &pool_size;
+    result = vkCreateDescriptorPool(device, &pool_info, NULL, &out_resource->descriptor_pool);
+    if (result != VK_SUCCESS) {
+        destroy_native_texture(device, out_resource);
+        return from_vk(result);
+    }
+
+    VkDescriptorSetAllocateInfo set_info;
+    memset(&set_info, 0, sizeof(set_info));
+    set_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+    set_info.descriptorPool = out_resource->descriptor_pool;
+    set_info.descriptorSetCount = 1;
+    set_info.pSetLayouts = &descriptor_layout;
+    result = vkAllocateDescriptorSets(device, &set_info, &out_resource->descriptor_set);
+    if (result != VK_SUCCESS) {
+        destroy_native_texture(device, out_resource);
+        return from_vk(result);
+    }
+
+    VkDescriptorImageInfo image_info_descriptor;
+    memset(&image_info_descriptor, 0, sizeof(image_info_descriptor));
+    image_info_descriptor.sampler = out_resource->sampler;
+    image_info_descriptor.imageView = out_resource->view;
+    image_info_descriptor.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    VkWriteDescriptorSet write;
+    memset(&write, 0, sizeof(write));
+    write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    write.dstSet = out_resource->descriptor_set;
+    write.dstBinding = 0;
+    write.descriptorCount = 1;
+    write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    write.pImageInfo = &image_info_descriptor;
+    vkUpdateDescriptorSets(device, 1, &write, 0, NULL);
+
+    out_resource->allocation_size = image_requirements.size;
+    out_resource->width = width;
+    out_resource->height = height;
+    out_resource->linear_filter = linear_filter;
+    out_resource->occupied = true;
+    return Xbox360GpuDevice::RESULT_OK;
+}
+
 static bool valid_index_payload(const uint32_t *indices, uint32_t count,
         uint32_t max_vertex_count) {
     if (!indices || count == 0 || count % 3u != 0u || max_vertex_count == 0) return false;
