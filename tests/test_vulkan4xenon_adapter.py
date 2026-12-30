@@ -60,6 +60,39 @@ class Vulkan4xenonAdapterTests(unittest.TestCase):
                       source.index("void Xbox360Vulkan4xenonGpuDevice::shutdown")]
         self.assertIn("state->submission_pending = false;", idle)
 
+    def test_persistent_vertex_buffers_are_revisioned_and_fence_retired(self):
+        source = (PORT / "vulkan4xenon_gpu_device.cpp").read_text(encoding="utf-8")
+        public = (PORT / "xbox360_gpu_device.h").read_text(encoding="utf-8")
+        smoke = (ROOT / "tests/xbox360_vulkan4xenon_smoke.cpp").read_text(encoding="utf-8")
+        self.assertIn("FEATURE_PERSISTENT_VERTEX_BUFFERS", public)
+        self.assertIn("create_vertex_buffer", public)
+        self.assertIn("update_vertex_buffer", public)
+        self.assertIn("destroy_vertex_buffer", public)
+        self.assertIn("draw_opaque_vertex_buffer", public)
+        for token in (
+            "vkCreateBuffer",
+            "vkAllocateMemory",
+            "vkBindBufferMemory",
+            "vkMapMemory",
+            "vkDestroyBuffer",
+            "vkFreeMemory",
+            "resource_registry.create",
+            "resource_registry.update",
+            "resource_registry.pin",
+            "resource_registry.mark_submitted",
+            "resource_registry.collect",
+            "collect_retired_resources",
+        ):
+            self.assertIn(token, source)
+        submit = source[source.index("Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::submit_and_present"):]
+        self.assertLess(submit.index("mark_submitted"), submit.index("vkQueueSubmit"))
+        self.assertIn("completed_fence_value = state->submitted_fence_value", source)
+        self.assertIn("device_idle", source)
+        self.assertIn("create_vertex_buffer(triangle, 3", smoke)
+        self.assertIn("update_vertex_buffer(vertex_buffer.handle", smoke)
+        self.assertIn("draw_opaque_vertex_buffer", smoke)
+        self.assertIn("destroy_vertex_buffer(updated_vertex_buffer.handle)", smoke)
+
     def test_smoke_shader_bundle_matches_pinned_upstream_triangle_fixture(self):
         header = (PORT / "vulkan4xenon_smoke_shaders.h").read_text(encoding="utf-8")
         source = (PORT / "vulkan4xenon_smoke_shaders.c").read_text(encoding="utf-8")
