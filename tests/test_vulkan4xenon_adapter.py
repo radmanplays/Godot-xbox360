@@ -171,6 +171,64 @@ class Vulkan4xenonAdapterTests(unittest.TestCase):
         self.assertLess(draw_pos, update_pos)
         self.assertLess(update_pos, submit_pos)
 
+    def test_affine_transform_shader_uses_pinned_uniform_matrix_pipeline(self):
+        source = (PORT / "vulkan4xenon_gpu_device.cpp").read_text(encoding="utf-8")
+        public = (PORT / "xbox360_gpu_device.h").read_text(encoding="utf-8")
+        shader_header = (PORT / "vulkan4xenon_smoke_shaders.h").read_text(encoding="utf-8")
+        shader_source = (PORT / "vulkan4xenon_smoke_shaders.c").read_text(encoding="utf-8")
+        smoke = (ROOT / "tests/xbox360_vulkan4xenon_smoke.cpp").read_text(encoding="utf-8")
+        self.assertIn("FEATURE_AFFINE_TRANSFORMS", public)
+        self.assertIn("struct TransformVertex", public)
+        self.assertIn("draw_affine_opaque_triangles", public)
+        self.assertIn("XBOX360_V4X_MATRIX_INDEX_VERT_SPIRV_BYTES = 1716", shader_header)
+        self.assertIn("0x7FE8FDDA40D6F24Full", shader_source)
+        for token in (
+            "xbox360_v4x_matrix_index_vert_spirv",
+            "xbox360_v4x_matrix_index_vert_container",
+            "xbox360_v4x_matrix_index_vert_resources",
+        ):
+            self.assertIn(token, shader_source)
+        for token in (
+            "maxUniformBufferRange >= 256u",
+            "FEATURE_AFFINE_TRANSFORMS",
+            "VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT",
+            "VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER",
+            "XBOX360_V4X_MATRIX_INDEX_VERT_SPIRV_BYTES",
+            "transform_vertex_shader",
+            "transform_pipeline",
+            "transform_descriptor_set",
+            "offsetof(TransformVertex, matrix_index)",
+            "VK_FORMAT_R32_SFLOAT",
+            "matrix_index != 0.0f",
+            "position[3] < 0.999f",
+            "memcpy(state->mapped_transform_uniforms, transform_rows, 12u * sizeof(float))",
+            "(uint8_t *)state->mapped_transform_uniforms + 192u",
+            "state->frame_uses_affine = true",
+            "vkCmdBindDescriptorSets",
+        ):
+            self.assertIn(token, source)
+        self.assertIn("draw_affine_opaque_triangles(", smoke)
+        self.assertIn("FEATURE_AFFINE_TRANSFORMS", smoke)
+        self.assertIn("affine_rows[12]", smoke)
+
+    def test_affine_transform_pipeline_resources_are_destroyed_before_device_teardown(self):
+        source = (PORT / "vulkan4xenon_gpu_device.cpp").read_text(encoding="utf-8")
+        shutdown = source[source.index("void Xbox360Vulkan4xenonGpuDevice::shutdown"):
+                          source.index("uint32_t Xbox360Vulkan4xenonGpuDevice::recorded_vertex_count")]
+        for token in (
+            "vkDestroyPipeline(state->device, state->transform_pipeline",
+            "vkDestroyPipelineLayout(state->device, state->transform_pipeline_layout",
+            "vkDestroyShaderModule(state->device, state->transform_vertex_shader",
+            "vkDestroyDescriptorPool(state->device, state->transform_descriptor_pool",
+            "vkDestroyDescriptorSetLayout(state->device, state->transform_descriptor_set_layout",
+            "vkUnmapMemory(state->device, state->transform_uniform_memory)",
+            "vkDestroyBuffer(state->device, state->transform_uniform_buffer",
+            "vkFreeMemory(state->device, state->transform_uniform_memory",
+        ):
+            self.assertIn(token, shutdown)
+        self.assertLess(shutdown.index("vkDestroyBuffer(state->device, state->transform_uniform_buffer"),
+                        shutdown.index("vkFreeMemory(state->device, state->transform_uniform_memory"))
+
     def test_persistent_indexed_meshes_pin_both_buffers_and_draw_indexed(self):
         source = (PORT / "vulkan4xenon_gpu_device.cpp").read_text(encoding="utf-8")
         public = (PORT / "xbox360_gpu_device.h").read_text(encoding="utf-8")
@@ -247,10 +305,12 @@ class Vulkan4xenonAdapterTests(unittest.TestCase):
         self.assertIn("XBOX360_V4X_TRIANGLE_FRAG_SPIRV_BYTES = 372", header)
         self.assertIn("XBOX360_V4X_TEXTURE_VERT_SPIRV_BYTES = 888", header)
         self.assertIn("XBOX360_V4X_TEXTURE_FRAG_SPIRV_BYTES = 556", header)
+        self.assertIn("XBOX360_V4X_MATRIX_INDEX_VERT_SPIRV_BYTES = 1716", header)
         self.assertIn("0x1497DA5509A7A8C3ull", source)
         self.assertIn("0x58184EA43D98582Cull", source)
         self.assertIn("0x44C70BCFE37A5B64ull", source)
         self.assertIn("0xF6F8C61514FAA97Cull", source)
+        self.assertIn("0x7FE8FDDA40D6F24Full", source)
         self.assertIn("V4X_RESOURCE_INSTANCE", source)
         self.assertIn("const V4xShaderBundle v4x_shader_bundle", source)
         for name in (
@@ -263,6 +323,9 @@ class Vulkan4xenonAdapterTests(unittest.TestCase):
             "xbox360_v4x_texture_vert_container",
             "xbox360_v4x_texture_frag_spirv",
             "xbox360_v4x_texture_frag_container",
+            "xbox360_v4x_matrix_index_vert_spirv",
+            "xbox360_v4x_matrix_index_vert_container",
+            "xbox360_v4x_matrix_index_vert_resources",
         ):
             self.assertIn(name + "[] = {", source)
 
@@ -287,10 +350,12 @@ class Vulkan4xenonAdapterTests(unittest.TestCase):
         self.assertEqual(len(spirv_words("xbox360_v4x_triangle_frag_spirv")) * 4, 372)
         self.assertEqual(len(spirv_words("xbox360_v4x_texture_vert_spirv")) * 4, 888)
         self.assertEqual(len(spirv_words("xbox360_v4x_texture_frag_spirv")) * 4, 556)
+        self.assertEqual(len(spirv_words("xbox360_v4x_matrix_index_vert_spirv")) * 4, 1716)
         self.assertEqual(fnv1a64(spirv_words("xbox360_v4x_triangle_vert_spirv")), 0x1497DA5509A7A8C3)
         self.assertEqual(fnv1a64(spirv_words("xbox360_v4x_triangle_frag_spirv")), 0x58184EA43D98582C)
         self.assertEqual(fnv1a64(spirv_words("xbox360_v4x_texture_vert_spirv")), 0x44C70BCFE37A5B64)
         self.assertEqual(fnv1a64(spirv_words("xbox360_v4x_texture_frag_spirv")), 0xF6F8C61514FAA97C)
+        self.assertEqual(fnv1a64(spirv_words("xbox360_v4x_matrix_index_vert_spirv")), 0x7FE8FDDA40D6F24F)
 
     def test_console_smoke_build_is_part_of_pinned_vulkan_workflow(self):
         script = (ROOT / "scripts/build_vulkan4xenon_smoke.sh").read_text(encoding="utf-8")
