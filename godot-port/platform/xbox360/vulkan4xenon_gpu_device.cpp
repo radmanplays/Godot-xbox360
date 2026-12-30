@@ -997,7 +997,11 @@ void Xbox360Vulkan4xenonGpuDevice::get_capabilities(Capabilities &out) const {
 
 Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::begin_frame() {
     if (!state || !state->initialized || state->frame_open) return RESULT_INVALID_STATE;
+    if (state->frame_uses_persistent_vertex_buffer) cancel_frame_resource_pin();
     state->vertex_count = 0;
+    state->persistent_vertex_count = 0;
+    state->frame_uses_persistent_vertex_buffer = false;
+    state->frame_resource_reference = Xbox360GpuResourceRegistry::Reference();
     state->clear_set = false;
     state->frame_rejected = false;
     state->frame_open = true;
@@ -1015,7 +1019,8 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::clear(uint32_t argb8) {
 
 Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::draw_opaque_triangles(
         const Vertex *vertices, uint32_t vertex_count) {
-    if (!state || !state->frame_open || !state->clear_set || state->frame_rejected)
+    if (!state || !state->frame_open || !state->clear_set || state->frame_rejected ||
+            state->frame_uses_persistent_vertex_buffer)
         return RESULT_INVALID_STATE;
     if (!vertices || vertex_count == 0 || (vertex_count % 3u) != 0u) {
         state->frame_rejected = true;
@@ -1046,6 +1051,131 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::draw_opaque_triangles(
     Vertex *destination = (Vertex *)state->mapped_vertices;
     memcpy(destination + state->vertex_count, vertices, (size_t)vertex_count * sizeof(Vertex));
     state->vertex_count += vertex_count;
+    return RESULT_OK;
+}
+
+Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::create_vertex_buffer(
+        const Vertex *vertices, uint32_t vertex_count, ResourceReference *out_reference) {
+    if (!state || !state->initialized || !out_reference) return RESULT_INVALID_STATE;
+    *out_reference = ResourceReference();
+    if (vertex_count > config.max_frame_vertices ||
+            !valid_vertex_payload(vertices, vertex_count)) return RESULT_INVALID_ARGUMENT;
+
+    uint32_t native_index = Xbox360GpuResourceRegistry::MAX_VERSIONS;
+    for (uint32_t i = 0; i < Xbox360GpuResourceRegistry::MAX_VERSIONS; ++i) {
+        if (!state->persistent_vertex_buffers[i].occupied) {
+            native_index = i;
+            break;
+        }
+    }
+    if (native_index == Xbox360GpuResourceRegistry::MAX_VERSIONS)
+        return RESULT_OUT_OF_MEMORY;
+
+    NativeVertexBufferResource native;
+    Result result = allocate_native_vertex_buffer(state->physical_device, state->device,
+            vertices, vertex_count, &native);
+    if (result != RESULT_OK) return result;
+
+    Xbox360GpuResourceRegistry::Handle handle;
+    Xbox360GpuResourceRegistry::Result registry_result =
+            state->resource_registry.create(Xbox360GpuResourceRegistry::RESOURCE_VERTEX_BUFFER,
+                    native.allocation_size, &handle);
+    if (registry_result != Xbox360GpuResourceRegistry::RESULT_OK) {
+        destroy_native_vertex_buffer(state->device, &native);
+        return from_registry(registry_result);
+    }
+    Xbox360GpuResourceRegistry::Reference reference;
+    registry_result = state->resource_registry.resolve(handle, &reference);
+    if (registry_result != Xbox360GpuResourceRegistry::RESULT_OK) {
+        (void)state->resource_registry.destroy(handle);
+        state->completed_fence_value = state->submitted_fence_value;
+        collect_retired_resources();
+        destroy_native_vertex_buffer(state->device, &native);
+        return from_registry(registry_result);
+    }
+    native.reference = reference;
+    state->persistent_vertex_buffers[native_index] = native;
+    *out_reference = from_registry_reference(reference);
+    return RESULT_OK;
+}
+
+Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::update_vertex_buffer(
+        const ResourceHandle &handle, const Vertex *vertices, uint32_t vertex_count,
+        ResourceReference *out_reference) {
+    if (!state || !state->initialized || !out_reference || !handle.is_valid())
+        return RESULT_INVALID_ARGUMENT;
+    *out_reference = ResourceReference();
+    if (vertex_count > config.max_frame_vertices ||
+            !valid_vertex_payload(vertices, vertex_count)) return RESULT_INVALID_ARGUMENT;
+
+    uint32_t native_index = Xbox360GpuResourceRegistry::MAX_VERSIONS;
+    for (uint32_t i = 0; i < Xbox360GpuResourceRegistry::MAX_VERSIONS; ++i) {
+        if (!state->persistent_vertex_buffers[i].occupied) {
+            native_index = i;
+            break;
+        }
+    }
+    if (native_index == Xbox360GpuResourceRegistry::MAX_VERSIONS)
+        return RESULT_OUT_OF_MEMORY;
+
+    NativeVertexBufferResource native;
+    Result result = allocate_native_vertex_buffer(state->physical_device, state->device,
+            vertices, vertex_count, &native);
+    if (result != RESULT_OK) return result;
+
+    Xbox360GpuResourceRegistry::Reference next_reference;
+    const Xbox360GpuResourceRegistry::Result registry_result =
+            state->resource_registry.update(to_registry_handle(handle),
+                    native.allocation_size, &next_reference);
+    if (registry_result != Xbox360GpuResourceRegistry::RESULT_OK) {
+        destroy_native_vertex_buffer(state->device, &native);
+        return from_registry(registry_result);
+    }
+    native.reference = next_reference;
+    state->persistent_vertex_buffers[native_index] = native;
+    *out_reference = from_registry_reference(next_reference);
+    collect_retired_resources();
+    return RESULT_OK;
+}
+
+Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::destroy_vertex_buffer(
+        const ResourceHandle &handle) {
+    if (!state || !state->initialized || !handle.is_valid()) return RESULT_INVALID_ARGUMENT;
+    const Xbox360GpuResourceRegistry::Result result =
+            state->resource_registry.destroy(to_registry_handle(handle));
+    if (result != Xbox360GpuResourceRegistry::RESULT_OK) return from_registry(result);
+    collect_retired_resources();
+    return RESULT_OK;
+}
+
+Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::draw_opaque_vertex_buffer(
+        const ResourceReference &reference, uint32_t vertex_count) {
+    if (!state || !state->initialized || !state->frame_open ||
+            !state->clear_set || state->frame_rejected ||
+            state->vertex_count != 0 || state->frame_uses_persistent_vertex_buffer) {
+        if (state) state->frame_rejected = true;
+        return RESULT_INVALID_STATE;
+    }
+    if (vertex_count == 0 || (vertex_count % 3u) != 0u || !reference.is_valid()) {
+        state->frame_rejected = true;
+        return RESULT_INVALID_ARGUMENT;
+    }
+    const int native_index = find_native_vertex_buffer(reference);
+    if (native_index < 0 ||
+            vertex_count > state->persistent_vertex_buffers[(uint32_t)native_index].vertex_count) {
+        state->frame_rejected = true;
+        return RESULT_INVALID_ARGUMENT;
+    }
+
+    const Xbox360GpuResourceRegistry::Result result =
+            state->resource_registry.pin(to_registry_reference(reference));
+    if (result != Xbox360GpuResourceRegistry::RESULT_OK) {
+        state->frame_rejected = true;
+        return from_registry(result);
+    }
+    state->frame_uses_persistent_vertex_buffer = true;
+    state->persistent_vertex_count = vertex_count;
+    state->frame_resource_reference = to_registry_reference(reference);
     return RESULT_OK;
 }
 
