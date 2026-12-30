@@ -29,7 +29,8 @@ public:
         FEATURE_RGBA8_TEXTURES = 1u << 2,
         FEATURE_ALPHA_BLEND = 1u << 3,
         FEATURE_OFFSCREEN_TARGETS = 1u << 4,
-        FEATURE_PERSISTENT_VERTEX_BUFFERS = 1u << 5
+        FEATURE_PERSISTENT_VERTEX_BUFFERS = 1u << 5,
+        FEATURE_INDEXED_TRIANGLES = 1u << 6
     };
 
     struct Config {
@@ -153,6 +154,34 @@ public:
             uint32_t vertex_count) {
         (void)reference;
         (void)vertex_count;
+        return RESULT_UNSUPPORTED;
+    }
+
+    virtual Result create_index_buffer(const uint32_t *indices, uint32_t index_count,
+            ResourceReference *out_reference) {
+        (void)indices;
+        (void)index_count;
+        if (out_reference) *out_reference = ResourceReference();
+        return RESULT_UNSUPPORTED;
+    }
+    virtual Result update_index_buffer(const ResourceHandle &handle,
+            const uint32_t *indices, uint32_t index_count,
+            ResourceReference *out_reference) {
+        (void)handle;
+        (void)indices;
+        (void)index_count;
+        if (out_reference) *out_reference = ResourceReference();
+        return RESULT_UNSUPPORTED;
+    }
+    virtual Result destroy_index_buffer(const ResourceHandle &handle) {
+        (void)handle;
+        return RESULT_UNSUPPORTED;
+    }
+    virtual Result draw_opaque_indexed_triangles(const ResourceReference &vertex_buffer,
+            const ResourceReference &index_buffer, uint32_t index_count) {
+        (void)vertex_buffer;
+        (void)index_buffer;
+        (void)index_count;
         return RESULT_UNSUPPORTED;
     }
 
