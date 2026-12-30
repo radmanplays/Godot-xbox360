@@ -343,11 +343,19 @@ static Xbox360GpuDevice::Result allocate_native_texture_rgba8(
         submit_info.pCommandBuffers = &command_buffer;
         result = vkQueueSubmit(queue, 1, &submit_info, VK_NULL_HANDLE);
     }
-    if (result == VK_SUCCESS) result = vkQueueWaitIdle(queue);
+    if (result == VK_SUCCESS) {
+        result = vkQueueWaitIdle(queue);
+        if (result != VK_SUCCESS) {
+            /* The copy may still reference the staging buffer and image.
+             * Leave them alive for vkDestroyDevice() during shutdown; the
+             * caller treats this as terminal device loss. */
+            return Xbox360GpuDevice::RESULT_DEVICE_LOST;
+        }
+    }
     vkFreeCommandBuffers(device, command_pool, 1, &command_buffer);
     vkUnmapMemory(device, staging_memory);
-    vkFreeMemory(device, staging_memory, NULL);
     vkDestroyBuffer(device, staging_buffer, NULL);
+    vkFreeMemory(device, staging_memory, NULL);
     if (result != VK_SUCCESS) {
         destroy_native_texture(device, out_resource);
         return from_vk(result);
