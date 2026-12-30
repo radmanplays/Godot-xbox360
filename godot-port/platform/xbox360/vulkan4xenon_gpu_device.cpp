@@ -1648,8 +1648,10 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::clear(uint32_t argb8) {
 Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::draw_opaque_triangles(
         const Vertex *vertices, uint32_t vertex_count) {
     if (!state || !state->frame_open || !state->clear_set || state->frame_rejected ||
-            state->frame_uses_persistent_vertex_buffer || state->frame_uses_index_buffer) {
-        if (state && (state->frame_uses_persistent_vertex_buffer || state->frame_uses_index_buffer))
+            state->frame_uses_persistent_vertex_buffer || state->frame_uses_index_buffer ||
+            state->frame_uses_texture) {
+        if (state && (state->frame_uses_persistent_vertex_buffer ||
+                state->frame_uses_index_buffer || state->frame_uses_texture))
             state->frame_rejected = true;
         return RESULT_INVALID_STATE;
     }
@@ -1809,7 +1811,7 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::draw_opaque_vertex_buffer
     if (!state || !state->initialized || !state->frame_open ||
             !state->clear_set || state->frame_rejected ||
             state->vertex_count != 0 || state->frame_uses_persistent_vertex_buffer ||
-            state->frame_uses_index_buffer) {
+            state->frame_uses_index_buffer || state->frame_uses_texture) {
         if (state) state->frame_rejected = true;
         return RESULT_INVALID_STATE;
     }
@@ -2549,9 +2551,12 @@ void Xbox360Vulkan4xenonGpuDevice::abort_frame() {
     if (!state) return;
     cancel_frame_resource_pin();
     cancel_frame_index_pin();
+    cancel_frame_texture_pin();
     fail_frame_preflight(state->frame_preflight);
     state->vertex_count = 0;
     state->persistent_vertex_count = 0;
+    state->persistent_index_count = 0;
+    state->textured_vertex_count = 0;
     state->clear_set = false;
     state->frame_rejected = true;
     state->frame_open = false;
@@ -2587,21 +2592,33 @@ void Xbox360Vulkan4xenonGpuDevice::shutdown() {
         }
         cancel_frame_resource_pin();
         cancel_frame_index_pin();
+        cancel_frame_texture_pin();
         for (uint32_t i = 0; i < Xbox360GpuResourceRegistry::MAX_VERSIONS; ++i) {
             destroy_native_vertex_buffer(state->device, &state->persistent_vertex_buffers[i]);
             destroy_native_index_buffer(state->device, &state->persistent_index_buffers[i]);
+            destroy_native_texture(state->device, &state->persistent_textures[i]);
         }
         collect_retired_resources();
     }
     if (state->device != VK_NULL_HANDLE) {
+        if (state->texture_pipeline != VK_NULL_HANDLE)
+            vkDestroyPipeline(state->device, state->texture_pipeline, NULL);
         if (state->pipeline != VK_NULL_HANDLE)
             vkDestroyPipeline(state->device, state->pipeline, NULL);
+        if (state->texture_pipeline_layout != VK_NULL_HANDLE)
+            vkDestroyPipelineLayout(state->device, state->texture_pipeline_layout, NULL);
         if (state->pipeline_layout != VK_NULL_HANDLE)
             vkDestroyPipelineLayout(state->device, state->pipeline_layout, NULL);
+        if (state->texture_vertex_shader != VK_NULL_HANDLE)
+            vkDestroyShaderModule(state->device, state->texture_vertex_shader, NULL);
+        if (state->texture_fragment_shader != VK_NULL_HANDLE)
+            vkDestroyShaderModule(state->device, state->texture_fragment_shader, NULL);
         if (state->vertex_shader != VK_NULL_HANDLE)
             vkDestroyShaderModule(state->device, state->vertex_shader, NULL);
         if (state->fragment_shader != VK_NULL_HANDLE)
             vkDestroyShaderModule(state->device, state->fragment_shader, NULL);
+        if (state->texture_descriptor_set_layout != VK_NULL_HANDLE)
+            vkDestroyDescriptorSetLayout(state->device, state->texture_descriptor_set_layout, NULL);
         for (uint32_t i = 0; i < state->image_count; ++i) {
             if (state->framebuffers[i] != VK_NULL_HANDLE)
                 vkDestroyFramebuffer(state->device, state->framebuffers[i], NULL);
