@@ -1781,6 +1781,8 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::update_vertex_buffer(
         ResourceReference *out_reference) {
     if (!state || !state->initialized || !out_reference || !handle.is_valid())
         return RESULT_INVALID_ARGUMENT;
+    if ((capabilities.feature_mask & FEATURE_TEXTURED_TRIANGLES) == 0)
+        return RESULT_UNSUPPORTED;
     *out_reference = ResourceReference();
     if (vertex_count > config.max_frame_vertices ||
             !valid_vertex_payload(vertices, vertex_count)) return RESULT_INVALID_ARGUMENT;
@@ -1987,6 +1989,7 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::draw_opaque_indexed_trian
         const ResourceReference &vertex_reference, const ResourceReference &index_reference,
         uint32_t index_count) {
     if (!state || !state->initialized || !state->frame_open || !state->clear_set ||
+            (capabilities.feature_mask & FEATURE_TEXTURED_TRIANGLES) == 0 ||
             state->frame_rejected || state->vertex_count != 0 ||
             state->frame_uses_persistent_vertex_buffer || state->frame_uses_index_buffer ||
             state->frame_uses_texture) {
@@ -2056,6 +2059,8 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::create_texture_rgba8(
         uint32_t row_stride, bool linear_filter, ResourceReference *out_reference) {
     if (!state || !state->initialized || !out_reference)
         return RESULT_INVALID_STATE;
+    if ((capabilities.feature_mask & FEATURE_TEXTURED_TRIANGLES) == 0)
+        return RESULT_UNSUPPORTED;
     *out_reference = ResourceReference();
     if (!rgba_pixels || width == 0 || height == 0 || width > UINT32_MAX / 4u ||
             row_stride < width * 4u) return RESULT_INVALID_ARGUMENT;
