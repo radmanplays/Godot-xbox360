@@ -28,7 +28,8 @@ public:
         FEATURE_DEPTH_TEST = 1u << 1,
         FEATURE_RGBA8_TEXTURES = 1u << 2,
         FEATURE_ALPHA_BLEND = 1u << 3,
-        FEATURE_OFFSCREEN_TARGETS = 1u << 4
+        FEATURE_OFFSCREEN_TARGETS = 1u << 4,
+        FEATURE_PERSISTENT_VERTEX_BUFFERS = 1u << 5
     };
 
     struct Config {
@@ -59,6 +60,22 @@ public:
     struct Vertex {
         float position[4];
         float color[4];
+    };
+
+    struct ResourceHandle {
+        uint32_t slot;
+        uint32_t generation;
+
+        ResourceHandle() : slot(0xffffffffu), generation(0) {}
+        bool is_valid() const { return slot != 0xffffffffu && generation != 0; }
+    };
+
+    struct ResourceReference {
+        ResourceHandle handle;
+        uint32_t revision;
+
+        ResourceReference() : revision(0) {}
+        bool is_valid() const { return handle.is_valid() && revision != 0; }
     };
 
     /* Validate the first-slice frame contract without depending on a native
@@ -104,6 +121,40 @@ public:
     // Clear to packed opaque AARRGGBB; the initial adapter rejects alpha != 255.
     virtual Result clear(uint32_t argb8) = 0;
     virtual Result draw_opaque_triangles(const Vertex *vertices, uint32_t vertex_count) = 0;
+
+    /*
+     * Optional persistent vertex-buffer API. The default methods keep older
+     * adapters source-compatible and report unsupported. A reference names
+     * an immutable buffer revision; callers must retain it through frame
+     * submission and may update/destroy the logical handle while older
+     * revisions remain pinned by recorded or in-flight frames.
+     */
+    virtual Result create_vertex_buffer(const Vertex *vertices, uint32_t vertex_count,
+            ResourceReference *out_reference) {
+        (void)vertices;
+        (void)vertex_count;
+        if (out_reference) *out_reference = ResourceReference();
+        return RESULT_UNSUPPORTED;
+    }
+    virtual Result update_vertex_buffer(const ResourceHandle &handle,
+            const Vertex *vertices, uint32_t vertex_count,
+            ResourceReference *out_reference) {
+        (void)handle;
+        (void)vertices;
+        (void)vertex_count;
+        if (out_reference) *out_reference = ResourceReference();
+        return RESULT_UNSUPPORTED;
+    }
+    virtual Result destroy_vertex_buffer(const ResourceHandle &handle) {
+        (void)handle;
+        return RESULT_UNSUPPORTED;
+    }
+    virtual Result draw_opaque_vertex_buffer(const ResourceReference &reference,
+            uint32_t vertex_count) {
+        (void)reference;
+        (void)vertex_count;
+        return RESULT_UNSUPPORTED;
+    }
 
     // Submit and present the complete frame. If any earlier call failed,
     // this must refuse submission so the CPU reference remains authoritative.
