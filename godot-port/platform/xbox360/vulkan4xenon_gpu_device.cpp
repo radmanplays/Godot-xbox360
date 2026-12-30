@@ -1134,6 +1134,17 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::query_capabilities() {
 
     const VkMemoryPropertyFlags uniform_memory_flags =
             VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+    VkFormatProperties affine_position_format;
+    VkFormatProperties affine_index_format;
+    memset(&affine_position_format, 0, sizeof(affine_position_format));
+    memset(&affine_index_format, 0, sizeof(affine_index_format));
+    vkGetPhysicalDeviceFormatProperties(state->physical_device,
+            VK_FORMAT_R32G32B32A32_SFLOAT, &affine_position_format);
+    vkGetPhysicalDeviceFormatProperties(state->physical_device,
+            VK_FORMAT_R32_SFLOAT, &affine_index_format);
+    const bool affine_vertex_formats_supported =
+            (affine_position_format.bufferFeatures & VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT) != 0 &&
+            (affine_index_format.bufferFeatures & VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT) != 0;
     const bool affine_supported =
             properties.limits.maxUniformBufferRange >= 256u &&
             properties.limits.maxPerStageDescriptorUniformBuffers >= 1u &&
@@ -1141,6 +1152,7 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::query_capabilities() {
             properties.limits.maxVertexInputAttributes >= 3u &&
             properties.limits.maxVertexInputBindingStride >= sizeof(TransformVertex) &&
             properties.limits.maxVertexInputAttributeOffset >= 16u &&
+            affine_vertex_formats_supported &&
             find_memory_type(memory, 0xFFFFFFFFu, uniform_memory_flags) != UINT32_MAX;
 
     uint64_t heap_bytes = memory.memoryHeaps[0].size;
