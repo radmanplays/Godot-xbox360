@@ -13,6 +13,7 @@ python3 tests/test_release_tools.py
 python3 tests/test_os_helpers.py
 python3 tests/test_rendering_features.py
 python3 tests/test_xenos_backend.py
+python3 tests/test_vulkan4xenon_adapter.py
 c++ -std=c++11 -Wall -Wextra -Werror -I godot-port/platform/xbox360 tests/test_xenos_index_stream.cpp -o /tmp/test_xenos_index_stream
 /tmp/test_xenos_index_stream
 rm -f /tmp/test_xenos_index_stream
