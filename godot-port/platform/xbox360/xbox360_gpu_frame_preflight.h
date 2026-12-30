@@ -27,6 +27,7 @@ public:
         OP_CLEAR,
         OP_OPAQUE_TRIANGLES,
         OP_PERSISTENT_VERTEX_BUFFER,
+        OP_PERSISTENT_INDEXED_TRIANGLES,
         OP_TARGET_CHANGE,
         OP_CANVAS_ITEMS,
         OP_BLIT,
@@ -141,25 +142,29 @@ public:
 
         const bool persistent_vertex_buffer =
                 operation.type == OP_PERSISTENT_VERTEX_BUFFER;
+        const bool persistent_indexed_triangles =
+                operation.type == OP_PERSISTENT_INDEXED_TRIANGLES;
         if (!clear_seen)
             return reject(REJECT_MALFORMED_OPERATION, operation.type, RESULT_INVALID_STATE);
-        if (operation.type != OP_OPAQUE_TRIANGLES && !persistent_vertex_buffer)
+        if (operation.type != OP_OPAQUE_TRIANGLES && !persistent_vertex_buffer &&
+                !persistent_indexed_triangles)
             return reject(REJECT_UNSUPPORTED_OPERATION, operation.type, RESULT_UNSUPPORTED);
 
         if (operation.vertex_count == 0 || operation.vertex_count % 3u != 0 ||
-                (persistent_vertex_buffer ? operation.upload_bytes != 0 :
-                        operation.upload_bytes == 0))
+                ((persistent_vertex_buffer || persistent_indexed_triangles) ?
+                        operation.upload_bytes != 0 : operation.upload_bytes == 0))
             return reject(REJECT_MALFORMED_OPERATION, operation.type, RESULT_INVALID_ARGUMENT);
 
         if (operation.vertex_count > config.max_vertices - stats.vertex_count)
             return reject(REJECT_VERTEX_LIMIT, operation.type, RESULT_OUT_OF_MEMORY);
-        if (!persistent_vertex_buffer &&
+        if (!persistent_vertex_buffer && !persistent_indexed_triangles &&
                 (stats.upload_bytes > config.max_upload_bytes ||
                  operation.upload_bytes > config.max_upload_bytes - stats.upload_bytes))
             return reject(REJECT_UPLOAD_BUDGET, operation.type, RESULT_OUT_OF_MEMORY);
 
         stats.vertex_count += operation.vertex_count;
-        if (!persistent_vertex_buffer) stats.upload_bytes += operation.upload_bytes;
+        if (!persistent_vertex_buffer && !persistent_indexed_triangles)
+            stats.upload_bytes += operation.upload_bytes;
         draw_seen = true;
         return RESULT_OK;
     }
