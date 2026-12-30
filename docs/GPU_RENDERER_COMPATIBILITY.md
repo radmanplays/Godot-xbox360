@@ -1,6 +1,6 @@
 # GPU renderer compatibility matrix
 
-**Status:** Step 1 capability mapping plus a standalone first-slice device smoke adapter. This is not a Godot renderer integration or a claim of physical-console runtime support.
+**Status:** Step 1 capability mapping, a standalone first-slice device smoke adapter and host-testable resource-lifetime bookkeeping. Neither is yet a Godot renderer integration or a claim of physical-console runtime support.
 **Vulkan4xenon evaluation pin:** `xenosworks/vulkan4xenon@077b5e2a6e1d2944922e1402c712b5e50bcc3740`
 **Source of upstream capability claims:** [the pinned SUPPORT.md](https://github.com/xenosworks/vulkan4xenon/blob/077b5e2a6e1d2944922e1402c712b5e50bcc3740/docs/SUPPORT.md).
 
