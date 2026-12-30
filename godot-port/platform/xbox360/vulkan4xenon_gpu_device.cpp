@@ -1132,10 +1132,22 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::query_capabilities() {
         sampled_rgba8_supported = sampled_image_result == VK_SUCCESS;
     }
 
+    const VkMemoryPropertyFlags uniform_memory_flags =
+            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+    const bool affine_supported =
+            properties.limits.maxUniformBufferRange >= 256u &&
+            properties.limits.maxPerStageDescriptorUniformBuffers >= 1u &&
+            properties.limits.maxDescriptorSetUniformBuffers >= 1u &&
+            properties.limits.maxVertexInputAttributes >= 3u &&
+            properties.limits.maxVertexInputBindingStride >= sizeof(TransformVertex) &&
+            properties.limits.maxVertexInputAttributeOffset >= 16u &&
+            find_memory_type(memory, 0xFFFFFFFFu, uniform_memory_flags) != UINT32_MAX;
+
     uint64_t heap_bytes = memory.memoryHeaps[0].size;
     if (heap_bytes > UINT32_MAX) heap_bytes = UINT32_MAX;
     capabilities.feature_mask = FEATURE_OPAQUE_TRIANGLES | FEATURE_DEPTH_TEST |
             FEATURE_PERSISTENT_VERTEX_BUFFERS | FEATURE_INDEXED_TRIANGLES;
+    if (affine_supported) capabilities.feature_mask |= FEATURE_AFFINE_TRANSFORMS;
     if (sampled_rgba8_supported) {
         capabilities.feature_mask |= FEATURE_RGBA8_TEXTURES | FEATURE_TEXTURED_TRIANGLES;
     }
