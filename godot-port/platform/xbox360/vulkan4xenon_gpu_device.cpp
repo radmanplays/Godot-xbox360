@@ -1227,7 +1227,8 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::draw_opaque_vertex_buffer
 }
 
 Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::submit_and_present() {
-    if (!state || !state->initialized || !state->frame_open ||
+    if (!state) return RESULT_INVALID_STATE;
+    if (!state->initialized || !state->frame_open ||
             !state->clear_set || state->frame_rejected) {
         cancel_frame_resource_pin();
         fail_frame_preflight(state->frame_preflight);
@@ -1263,6 +1264,7 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::submit_and_present() {
             state->device, 1, &state->frame_fence, VK_TRUE, 10000000000ull);
     if (result != VK_SUCCESS) {
         cancel_frame_resource_pin();
+        fail_frame_preflight(state->frame_preflight);
         state->initialized = false;
         state->frame_open = false;
         return from_vk(result);
@@ -1274,6 +1276,7 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::submit_and_present() {
             10000000000ull, state->image_acquired, VK_NULL_HANDLE, &state->image_index);
     if (result != VK_SUCCESS && result != VK_SUBOPTIMAL_KHR) {
         cancel_frame_resource_pin();
+        fail_frame_preflight(state->frame_preflight);
         state->initialized = false;
         state->frame_open = false;
         return from_vk(result);
@@ -1357,6 +1360,7 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::submit_and_present() {
                         state->frame_resource_reference, resource_fence_value);
         if (pin_result != Xbox360GpuResourceRegistry::RESULT_OK) {
             cancel_frame_resource_pin();
+            fail_frame_preflight(state->frame_preflight);
             state->initialized = false;
             state->frame_open = false;
             return from_registry(pin_result);
@@ -1376,6 +1380,7 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::submit_and_present() {
     submit.pSignalSemaphores = &state->render_complete;
     result = vkQueueSubmit(state->queue, 1, &submit, state->frame_fence);
     if (result != VK_SUCCESS) {
+        fail_frame_preflight(state->frame_preflight);
         if (resource_fence_value != 0) {
             /* Queue submission failed, so this fence value has no GPU use. */
             state->completed_fence_value = resource_fence_value;
