@@ -1020,8 +1020,10 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::clear(uint32_t argb8) {
 Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::draw_opaque_triangles(
         const Vertex *vertices, uint32_t vertex_count) {
     if (!state || !state->frame_open || !state->clear_set || state->frame_rejected ||
-            state->frame_uses_persistent_vertex_buffer)
+            state->frame_uses_persistent_vertex_buffer) {
+        if (state && state->frame_uses_persistent_vertex_buffer) state->frame_rejected = true;
         return RESULT_INVALID_STATE;
+    }
     if (!vertices || vertex_count == 0 || (vertex_count % 3u) != 0u) {
         state->frame_rejected = true;
         return RESULT_INVALID_ARGUMENT;
@@ -1217,12 +1219,14 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::submit_and_present() {
     result = vkAcquireNextImageKHR(state->device, state->swapchain,
             10000000000ull, state->image_acquired, VK_NULL_HANDLE, &state->image_index);
     if (result != VK_SUCCESS && result != VK_SUBOPTIMAL_KHR) {
+        cancel_frame_resource_pin();
         state->initialized = false;
         state->frame_open = false;
         return from_vk(result);
     }
     result = vkResetCommandBuffer(state->command_buffer, 0);
     if (result != VK_SUCCESS) {
+        cancel_frame_resource_pin();
         state->initialized = false;
         state->frame_open = false;
         return from_vk(result);
@@ -1234,6 +1238,7 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::submit_and_present() {
     begin_info.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     result = vkBeginCommandBuffer(state->command_buffer, &begin_info);
     if (result != VK_SUCCESS) {
+        cancel_frame_resource_pin();
         state->initialized = false;
         state->frame_open = false;
         return from_vk(result);
@@ -1269,6 +1274,7 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::submit_and_present() {
     vkCmdEndRenderPass(state->command_buffer);
     result = vkEndCommandBuffer(state->command_buffer);
     if (result != VK_SUCCESS) {
+        cancel_frame_resource_pin();
         state->initialized = false;
         state->frame_open = false;
         return from_vk(result);
@@ -1276,6 +1282,7 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::submit_and_present() {
 
     result = vkResetFences(state->device, 1, &state->frame_fence);
     if (result != VK_SUCCESS) {
+        cancel_frame_resource_pin();
         state->initialized = false;
         state->frame_open = false;
         return from_vk(result);
@@ -1294,6 +1301,7 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::submit_and_present() {
                 state->resource_registry.mark_submitted(
                         state->frame_resource_reference, resource_fence_value);
         if (pin_result != Xbox360GpuResourceRegistry::RESULT_OK) {
+            cancel_frame_resource_pin();
             state->initialized = false;
             state->frame_open = false;
             return from_registry(pin_result);
@@ -1393,8 +1401,22 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::wait_idle(uint32_t timeou
 
 void Xbox360Vulkan4xenonGpuDevice::shutdown() {
     if (!state) return;
-    if (state->device != VK_NULL_HANDLE) (void)vkDeviceWaitIdle(state->device);
+    bool device_idle = true;
     if (state->device != VK_NULL_HANDLE) {
+        const VkResult idle_result = vkDeviceWaitIdle(state->device);
+        device_idle = idle_result == VK_SUCCESS;
+        if (device_idle) {
+            state->completed_fence_value = state->submitted_fence_value;
+            state->submission_pending = false;
+            cancel_frame_resource_pin();
+            collect_retired_resources();
+        }
+    }
+    if (state->device != VK_NULL_HANDLE) {
+        if (device_idle) {
+            for (uint32_t i = 0; i < Xbox360GpuResourceRegistry::MAX_VERSIONS; ++i)
+                destroy_native_vertex_buffer(state->device, &state->persistent_vertex_buffers[i]);
+        }
         if (state->pipeline != VK_NULL_HANDLE)
             vkDestroyPipeline(state->device, state->pipeline, NULL);
         if (state->pipeline_layout != VK_NULL_HANDLE)
