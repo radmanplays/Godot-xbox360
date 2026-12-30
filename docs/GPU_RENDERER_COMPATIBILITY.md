@@ -1,6 +1,6 @@
 # GPU renderer compatibility matrix
 
-**Status:** Step 1 feasibility mapping; not an implementation or a claim of runtime support.
+**Status:** Step 1 capability mapping plus a standalone first-slice device smoke adapter. This is not a Godot renderer integration or a claim of physical-console runtime support.
 **Vulkan4xenon evaluation pin:** `xenosworks/vulkan4xenon@077b5e2a6e1d2944922e1402c712b5e50bcc3740`
 **Source of upstream capability claims:** [the pinned SUPPORT.md](https://github.com/xenosworks/vulkan4xenon/blob/077b5e2a6e1d2944922e1402c712b5e50bcc3740/docs/SUPPORT.md).
 
@@ -71,6 +71,25 @@ The dependency's documented path is:
 5. Test shader creation and pipeline creation on the target toolchain, then verify the draw on physical hardware.
 
 Godot's shader language is not GLSL by default. This port must not assume Godot-generated GLES shader source can be passed directly to this pipeline. The first implementation should use a small set of hand-authored, fixed-function-equivalent shaders for the initial opaque mesh slice. A later shader translator or material compiler is a separate project.
+
+## 4.1 Implemented standalone Vulkan4xenon device slice
+
+The separate `Xbox360Vulkan4xenonGpuDevice` implementation now covers the first display/triangle contract behind `Xbox360GpuDevice`. Its public header remains API-neutral; Vulkan handles are private to the adapter implementation.
+
+| Implemented operation | Adapter behavior | Not yet provided |
+|---|---|---|
+| Device lifecycle | Creates one Vulkan instance, physical/logical device and graphics queue; owns teardown | Selection or lifecycle integration in `RasterizerXbox360` |
+| Display | Selects a matching full-screen display mode, creates an opaque display surface and a three-image BGRA8 FIFO swapchain | Resize, hot-plug and swapchain recreation |
+| Frame target | Creates BGRA8 colour attachments and one D24S8 depth attachment | Multiple render targets, Viewports and eDRAM-aware pass transitions |
+| Pipeline | Bundled pinned triangle vertex/fragment SPIR-V and xost containers; opaque colour interpolation and depth test/write | Godot shader translation, textures, material variants and alpha blending |
+| Geometry | One bounded, host-visible/coherent vertex buffer with 16-byte clip position and 16-byte RGBA colour | Persistent RID/revision mesh buffers, index buffers and GPU transforms |
+| Submission | One graphics command buffer, acquire/render semaphores, a fence and FIFO presentation | Multi-frame resource ring and measured asynchronous overlap |
+
+The adapter's runtime capability gate checks the selected display mode and presentation support, BGRA8 colour-attachment support, D24S8 depth-attachment support, graphics queue availability, and a device-local/host-visible/coherent memory type. It rejects configurations whose staging, depth and estimated swapchain allocation do not fit the configured budget. The first implementation intentionally serializes one frame at a time and waits for queue idle after presentation so its semaphore pair cannot be reused while presentation owns it.
+
+The pinned GLSL/SPIR-V/xost fixture is copied from the upstream triangle test at the exact Vulkan4xenon pin. Host tests validate its SPIR-V sizes and FNV keys. The PowerPC workflow builds and packages `xbox360_vulkan4xenon_smoke.xex` against the pinned static library.
+
+**Important boundary:** this XEX is a standalone adapter smoke test. The adapter is not yet included in the Godot platform `SCsub`, selected by a project setting, or called by the Godot rasterizer. The XEX build proves compile/link/package only. Visible triangle output, device ownership, repeated startup/shutdown and hardware performance still require a physical Xbox 360 run.
 
 ## 5. Resource and lifetime rules
 
