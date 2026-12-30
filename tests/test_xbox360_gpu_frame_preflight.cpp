@@ -52,15 +52,20 @@ static void test_complete_frame_acceptance() {
     indexed.type = Preflight::OP_PERSISTENT_INDEXED_TRIANGLES;
     indexed.vertex_count = 3;
     assert(preflight.record(indexed) == Preflight::RESULT_OK);
+    Preflight::Operation textured;
+    textured.type = Preflight::OP_TEXTURED_TRIANGLES;
+    textured.vertex_count = 3;
+    textured.upload_bytes = 72;
+    assert(preflight.record(textured) == Preflight::RESULT_OK);
     assert(preflight.record(triangle_op(3, 96)) == Preflight::RESULT_OK);
     assert(preflight.finish_preflight() == Preflight::RESULT_OK);
     assert(preflight.get_state() == Preflight::STATE_ACCEPTED);
     assert(preflight.requires_cpu_fallback());
 
     const Preflight::Stats &stats = preflight.get_stats();
-    assert(stats.operation_count == 5);
-    assert(stats.vertex_count == 15);
-    assert(stats.upload_bytes == 288);
+    assert(stats.operation_count == 6);
+    assert(stats.vertex_count == 18);
+    assert(stats.upload_bytes == 360);
     assert(preflight.mark_submitted() == Preflight::RESULT_OK);
     assert(preflight.get_state() == Preflight::STATE_SUBMITTED);
     assert(preflight.gpu_frame_submitted());
