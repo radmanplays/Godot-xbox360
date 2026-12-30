@@ -4,11 +4,17 @@ on:
   pull_request:
     paths:
       - "docs/GPU_RENDERER_BACKEND_DECISION.md"
+      - "docs/GPU_RENDERER_COMPATIBILITY.md"
+      - "docs/ARCHITECTURE.md"
+      - "docs/PORT_STATUS.md"
+      - "docs/IMPLEMENTATION_CHECKLIST.md"
       - "docs/XENOS_BACKEND_DESIGN.md"
       - "docs/XENOS_GPU_RENDERER_ROADMAP.md"
       - "godot-port/platform/xbox360/**"
       - "tests/xbox360_vulkan4xenon_smoke.cpp"
       - "tests/test_vulkan4xenon_adapter.py"
+      - "tests/test_xbox360_gpu_resource_registry.cpp"
+      - "tests/test_xbox360_gpu_frame_preflight.cpp"
       - "scripts/build_vulkan4xenon_smoke.sh"
       - "scripts/run_host_tests.sh"
       - ".github/workflows/vulkan4xenon-validation.yml"
