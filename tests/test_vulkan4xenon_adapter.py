@@ -40,6 +40,24 @@ class Vulkan4xenonAdapterTests(unittest.TestCase):
         self.assertIn("VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT", source)
         self.assertIn("VULKAN4XENON_IMAGE_COUNT = 3", source)
 
+    def test_adapter_does_not_reuse_vertex_buffer_or_semaphores_after_failed_submission(self):
+        source = (PORT / "vulkan4xenon_gpu_device.cpp").read_text(encoding="utf-8")
+        submit = source[source.index("Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::submit_and_present"):
+                        source.index("void Xbox360Vulkan4xenonGpuDevice::abort_frame")]
+        self.assertLess(submit.index("vkEndCommandBuffer"), submit.index("vkAcquireNextImageKHR"))
+        self.assertLess(submit.index("vkAcquireNextImageKHR"), submit.index("vkResetFences"))
+        self.assertLess(submit.index("vkResetFences"), submit.index("vkQueueSubmit"))
+        self.assertIn("state->initialized = false;", submit)
+        self.assertIn("state->submission_pending = true;", submit)
+        self.assertIn("if (idle_result != VK_SUCCESS)", submit)
+        self.assertIn("state->submission_pending = false;", submit)
+        begin = source[source.index("Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::begin_frame"):
+                       source.index("Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::clear")]
+        self.assertIn("!state->initialized", begin)
+        idle = source[source.index("Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::wait_idle"):
+                      source.index("void Xbox360Vulkan4xenonGpuDevice::shutdown")]
+        self.assertIn("state->submission_pending = false;", idle)
+
     def test_smoke_shader_bundle_matches_pinned_upstream_triangle_fixture(self):
         header = (PORT / "vulkan4xenon_smoke_shaders.h").read_text(encoding="utf-8")
         source = (PORT / "vulkan4xenon_smoke_shaders.c").read_text(encoding="utf-8")
