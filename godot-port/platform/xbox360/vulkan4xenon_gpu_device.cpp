@@ -1852,6 +1852,8 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::begin_frame() {
     state->frame_uses_texture = false;
     state->textured_vertex_count = 0;
     state->frame_texture_reference = Xbox360GpuResourceRegistry::Reference();
+    state->frame_uses_affine = false;
+    state->affine_vertex_count = 0;
     state->clear_set = false;
     state->frame_rejected = false;
     if (state->frame_preflight.begin_frame() != Xbox360GpuFramePreflight::RESULT_OK)
@@ -2061,7 +2063,8 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::draw_opaque_vertex_buffer
     if (!state || !state->initialized || !state->frame_open ||
             !state->clear_set || state->frame_rejected ||
             state->vertex_count != 0 || state->frame_uses_persistent_vertex_buffer ||
-            state->frame_uses_index_buffer || state->frame_uses_texture) {
+            state->frame_uses_index_buffer || state->frame_uses_texture ||
+            state->frame_uses_affine) {
         if (state) state->frame_rejected = true;
         return RESULT_INVALID_STATE;
     }
