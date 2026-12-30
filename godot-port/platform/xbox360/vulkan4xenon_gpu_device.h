@@ -20,6 +20,8 @@ class Xbox360Vulkan4xenonGpuDevice : public Xbox360GpuDevice {
     Result create_device_and_swapchain();
     Result create_render_resources();
     Result create_command_resources();
+    int find_native_vertex_buffer(const ResourceReference &reference) const;
+    void collect_retired_resources();
 
 public:
     Xbox360Vulkan4xenonGpuDevice();
