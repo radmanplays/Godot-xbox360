@@ -1534,6 +1534,7 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::submit_and_present() {
     if (!state->initialized || !state->frame_open ||
             !state->clear_set || state->frame_rejected) {
         cancel_frame_resource_pin();
+        cancel_frame_index_pin();
         fail_frame_preflight(state->frame_preflight);
         return RESULT_INVALID_STATE;
     }
@@ -1542,11 +1543,14 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::submit_and_present() {
             Xbox360GpuFramePreflight::RESULT_OK) {
         state->frame_rejected = true;
         cancel_frame_resource_pin();
+        cancel_frame_index_pin();
         return RESULT_UNSUPPORTED;
     }
 
     VkBuffer frame_vertex_buffer = state->vertex_buffer;
+    VkBuffer frame_index_buffer = VK_NULL_HANDLE;
     uint32_t frame_vertex_count = state->vertex_count;
+    uint32_t frame_index_count = 0;
     if (state->frame_uses_persistent_vertex_buffer) {
         const int native_index = find_native_vertex_buffer(
                 from_registry_reference(state->frame_resource_reference));
@@ -1559,6 +1563,19 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::submit_and_present() {
         frame_vertex_buffer = state->persistent_vertex_buffers[(uint32_t)native_index].buffer;
         frame_vertex_count = state->persistent_vertex_count;
     }
+    if (state->frame_uses_index_buffer) {
+        const int native_index = find_native_index_buffer(
+                from_registry_reference(state->frame_index_resource_reference));
+        if (native_index < 0) {
+            state->frame_rejected = true;
+            cancel_frame_resource_pin();
+            cancel_frame_index_pin();
+            fail_frame_preflight(state->frame_preflight);
+            return RESULT_INVALID_STATE;
+        }
+        frame_index_buffer = state->persistent_index_buffers[(uint32_t)native_index].buffer;
+        frame_index_count = state->persistent_index_count;
+    }
 
     /* Do not let the CPU overwrite the single mapped vertex buffer while
      * an earlier submission may still be reading it. Any wait failure makes
@@ -1567,6 +1584,7 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::submit_and_present() {
             state->device, 1, &state->frame_fence, VK_TRUE, 10000000000ull);
     if (result != VK_SUCCESS) {
         cancel_frame_resource_pin();
+        cancel_frame_index_pin();
         fail_frame_preflight(state->frame_preflight);
         state->initialized = false;
         state->frame_open = false;
@@ -1631,7 +1649,12 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::submit_and_present() {
         const VkDeviceSize offset = 0;
         vkCmdBindPipeline(state->command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, state->pipeline);
         vkCmdBindVertexBuffers(state->command_buffer, 0, 1, &frame_vertex_buffer, &offset);
-        vkCmdDraw(state->command_buffer, frame_vertex_count, 1, 0, 0);
+        if (frame_index_count > 0) {
+            vkCmdBindIndexBuffer(state->command_buffer, frame_index_buffer, 0, VK_INDEX_TYPE_UINT32);
+            vkCmdDrawIndexed(state->command_buffer, frame_index_count, 1, 0, 0, 0);
+        } else {
+            vkCmdDraw(state->command_buffer, frame_vertex_count, 1, 0, 0);
+        }
     }
     vkCmdEndRenderPass(state->command_buffer);
     result = vkEndCommandBuffer(state->command_buffer);
@@ -1667,10 +1690,25 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::submit_and_present() {
                         state->frame_resource_reference, resource_fence_value);
         if (pin_result != Xbox360GpuResourceRegistry::RESULT_OK) {
             cancel_frame_resource_pin();
+            cancel_frame_index_pin();
             fail_frame_preflight(state->frame_preflight);
             state->initialized = false;
             state->frame_open = false;
             return from_registry(pin_result);
+        }
+        if (state->frame_uses_index_buffer) {
+            const Xbox360GpuResourceRegistry::Result index_pin_result =
+                    state->resource_registry.mark_submitted(
+                            state->frame_index_resource_reference, resource_fence_value);
+            if (index_pin_result != Xbox360GpuResourceRegistry::RESULT_OK) {
+                state->completed_fence_value = resource_fence_value;
+                cancel_frame_index_pin();
+                collect_retired_resources();
+                fail_frame_preflight(state->frame_preflight);
+                state->initialized = false;
+                state->frame_open = false;
+                return from_registry(index_pin_result);
+            }
         }
     }
 
@@ -1704,6 +1742,9 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::submit_and_present() {
         state->frame_uses_persistent_vertex_buffer = false;
         state->persistent_vertex_count = 0;
         state->frame_resource_reference = Xbox360GpuResourceRegistry::Reference();
+        state->frame_uses_index_buffer = false;
+        state->persistent_index_count = 0;
+        state->frame_index_resource_reference = Xbox360GpuResourceRegistry::Reference();
     }
     state->submission_pending = true;
 
@@ -1748,6 +1789,7 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::submit_and_present() {
 void Xbox360Vulkan4xenonGpuDevice::abort_frame() {
     if (!state) return;
     cancel_frame_resource_pin();
+    cancel_frame_index_pin();
     fail_frame_preflight(state->frame_preflight);
     state->vertex_count = 0;
     state->persistent_vertex_count = 0;
@@ -1785,8 +1827,10 @@ void Xbox360Vulkan4xenonGpuDevice::shutdown() {
             state->submission_pending = false;
         }
         cancel_frame_resource_pin();
-        for (uint32_t i = 0; i < Xbox360GpuResourceRegistry::MAX_VERSIONS; ++i)
+        for (uint32_t i = 0; i < Xbox360GpuResourceRegistry::MAX_VERSIONS; ++i) {
             destroy_native_vertex_buffer(state->device, &state->persistent_vertex_buffers[i]);
+            destroy_native_index_buffer(state->device, &state->persistent_index_buffers[i]);
+        }
         collect_retired_resources();
     }
     if (state->device != VK_NULL_HANDLE) {
