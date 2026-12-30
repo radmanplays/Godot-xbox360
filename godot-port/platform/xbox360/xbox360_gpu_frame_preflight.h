@@ -87,6 +87,8 @@ private:
     RejectReason reject_reason;
     OperationType rejected_operation;
     Stats stats;
+    bool clear_seen;
+    bool draw_seen;
 
     static bool valid_config(const Config &p_config) {
         return p_config.max_operations > 0 &&
@@ -106,7 +108,7 @@ private:
 public:
     explicit Xbox360GpuFramePreflight(const Config &p_config = Config()) :
             config(p_config), state(STATE_IDLE), reject_reason(REJECT_NONE),
-            rejected_operation(OP_UNKNOWN) {
+            rejected_operation(OP_UNKNOWN), clear_seen(false), draw_seen(false) {
         if (!valid_config(config)) state = STATE_REJECTED;
     }
 
@@ -117,6 +119,8 @@ public:
         reject_reason = REJECT_NONE;
         rejected_operation = OP_UNKNOWN;
         stats = Stats();
+        clear_seen = false;
+        draw_seen = false;
         return RESULT_OK;
     }
 
@@ -128,13 +132,17 @@ public:
         ++stats.operation_count;
 
         if (operation.type == OP_CLEAR) {
-            if (operation.vertex_count != 0 || operation.upload_bytes != 0)
+            if (clear_seen || draw_seen || operation.vertex_count != 0 ||
+                    operation.upload_bytes != 0)
                 return reject(REJECT_MALFORMED_OPERATION, operation.type, RESULT_INVALID_ARGUMENT);
+            clear_seen = true;
             return RESULT_OK;
         }
 
         const bool persistent_vertex_buffer =
                 operation.type == OP_PERSISTENT_VERTEX_BUFFER;
+        if (!clear_seen)
+            return reject(REJECT_MALFORMED_OPERATION, operation.type, RESULT_INVALID_STATE);
         if (operation.type != OP_OPAQUE_TRIANGLES && !persistent_vertex_buffer)
             return reject(REJECT_UNSUPPORTED_OPERATION, operation.type, RESULT_UNSUPPORTED);
 
@@ -152,12 +160,15 @@ public:
 
         stats.vertex_count += operation.vertex_count;
         if (!persistent_vertex_buffer) stats.upload_bytes += operation.upload_bytes;
+        draw_seen = true;
         return RESULT_OK;
     }
 
     Result finish_preflight() {
         if (state == STATE_REJECTED) return RESULT_FRAME_REJECTED;
         if (state != STATE_RECORDING) return RESULT_INVALID_STATE;
+        if (!clear_seen)
+            return reject(REJECT_MALFORMED_OPERATION, OP_CLEAR, RESULT_INVALID_STATE);
         state = STATE_ACCEPTED;
         return RESULT_OK;
     }
