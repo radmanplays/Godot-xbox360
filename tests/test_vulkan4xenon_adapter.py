@@ -1,0 +1,69 @@
+#!/usr/bin/env python3
+"""Source contracts for the standalone pinned Vulkan4xenon device adapter."""
+
+from pathlib import Path
+import re
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+PORT = ROOT / "godot-port/platform/xbox360"
+DECISION = ROOT / "docs/GPU_RENDERER_BACKEND_DECISION.md"
+
+
+class Vulkan4xenonAdapterTests(unittest.TestCase):
+    def test_adapter_uses_private_vulkan_handles_and_neutral_public_contract(self):
+        public = (PORT / "vulkan4xenon_gpu_device.h").read_text(encoding="utf-8")
+        source = (PORT / "vulkan4xenon_gpu_device.cpp").read_text(encoding="utf-8")
+        neutral = (PORT / "xbox360_gpu_device.h").read_text(encoding="utf-8")
+        self.assertIn("class Xbox360Vulkan4xenonGpuDevice : public Xbox360GpuDevice", public)
+        self.assertIn("struct State;", public)
+        self.assertNotIn("#include <vulkan/", public)
+        self.assertNotIn("VkDevice", public)
+        self.assertIn("vkCreateInstance", source)
+        self.assertIn("vkCreateDevice", source)
+        self.assertIn("vkCreateDisplayPlaneSurfaceKHR", source)
+        self.assertIn("vkCreateSwapchainKHR", source)
+        self.assertIn("vkCreateGraphicsPipelines", source)
+        self.assertIn("vkQueueSubmit", source)
+        self.assertIn("vkQueuePresentKHR", source)
+        self.assertIn("VK_PRESENT_MODE_FIFO_KHR", source)
+        self.assertIn("Xbox360GpuDevice", neutral)
+
+    def test_adapter_rejects_unavailable_formats_and_memory_types(self):
+        source = (PORT / "vulkan4xenon_gpu_device.cpp").read_text(encoding="utf-8")
+        self.assertIn("VK_FORMAT_B8G8R8A8_UNORM", source)
+        self.assertIn("VK_FORMAT_D24_UNORM_S8_UINT", source)
+        self.assertIn("VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT", source)
+        self.assertIn("VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT", source)
+        self.assertIn("VK_MEMORY_PROPERTY_HOST_COHERENT_BIT", source)
+        self.assertIn("vkGetPhysicalDeviceSurfaceSupportKHR", source)
+        self.assertIn("VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT", source)
+        self.assertIn("VULKAN4XENON_IMAGE_COUNT = 3", source)
+
+    def test_smoke_shader_bundle_matches_pinned_upstream_triangle_fixture(self):
+        header = (PORT / "vulkan4xenon_smoke_shaders.h").read_text(encoding="utf-8")
+        source = (PORT / "vulkan4xenon_smoke_shaders.c").read_text(encoding="utf-8")
+        self.assertIn("XBOX360_V4X_TRIANGLE_VERT_SPIRV_BYTES = 840", header)
+        self.assertIn("XBOX360_V4X_TRIANGLE_FRAG_SPIRV_BYTES = 372", header)
+        self.assertIn("0x1497DA5509A7A8C3ull", source)
+        self.assertIn("0x58184EA43D98582Cull", source)
+        self.assertIn("V4X_RESOURCE_INSTANCE", source)
+        self.assertIn("const V4xShaderBundle v4x_shader_bundle", source)
+        self.assertEqual(len(re.findall(r"static const uint32_t xbox360_v4x_triangle_.*?\[\] =", source)), 3)
+
+    def test_console_smoke_build_is_part_of_pinned_vulkan_workflow(self):
+        script = (ROOT / "scripts/build_vulkan4xenon_smoke.sh").read_text(encoding="utf-8")
+        workflow = (ROOT / ".github/workflows/vulkan4xenon-validation.yml").read_text(encoding="utf-8")
+        smoke = (ROOT / "tests/xbox360_vulkan4xenon_smoke.cpp").read_text(encoding="utf-8")
+        self.assertIn("libvulkan4xenon.a", script)
+        self.assertIn("libxsdk.a", script)
+        self.assertIn("elf2xex.py", script)
+        self.assertIn("xbox360_vulkan4xenon_smoke.xex", script)
+        self.assertIn("Build Godot Vulkan4xenon API adapter smoke XEX", workflow)
+        self.assertIn("xbox360_vulkan4xenon_smoke.xex", workflow)
+        self.assertIn("draw_opaque_triangles(triangle, 3)", smoke)
+        self.assertIn("submit_and_present()", smoke)
+
+
+if __name__ == "__main__":
+    unittest.main()
