@@ -87,6 +87,22 @@ class Vulkan4xenonAdapterTests(unittest.TestCase):
             self.assertIn(failed_call, submit)
         self.assertIn("fail_frame_preflight(state->frame_preflight)", submit)
 
+    def test_typed_resource_updates_and_destroys_check_registry_kind(self):
+        source = (PORT / "vulkan4xenon_gpu_device.cpp").read_text(encoding="utf-8")
+        methods = (
+            ("update_vertex_buffer", "RESOURCE_VERTEX_BUFFER"),
+            ("update_index_buffer", "RESOURCE_INDEX_BUFFER"),
+            ("destroy_vertex_buffer", "RESOURCE_VERTEX_BUFFER"),
+            ("destroy_index_buffer", "RESOURCE_INDEX_BUFFER"),
+        )
+        for method, kind in methods:
+            start = source.index("Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::" + method)
+            end = source.index("\\n}\\n", start)
+            body = source[start:end]
+            self.assertIn("resource_registry.resolve", body, method)
+            self.assertIn("resource_registry.inspect", body, method)
+            self.assertIn("current_info.kind != Xbox360GpuResourceRegistry::" + kind, body, method)
+
     def test_persistent_indexed_meshes_pin_both_buffers_and_draw_indexed(self):
         source = (PORT / "vulkan4xenon_gpu_device.cpp").read_text(encoding="utf-8")
         public = (PORT / "xbox360_gpu_device.h").read_text(encoding="utf-8")
