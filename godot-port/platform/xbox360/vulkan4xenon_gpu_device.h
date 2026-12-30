@@ -22,9 +22,11 @@ class Xbox360Vulkan4xenonGpuDevice : public Xbox360GpuDevice {
     Result create_command_resources();
     int find_native_vertex_buffer(const ResourceReference &reference) const;
     int find_native_index_buffer(const ResourceReference &reference) const;
+    int find_native_texture(const ResourceReference &reference) const;
     void collect_retired_resources();
     void cancel_frame_resource_pin();
     void cancel_frame_index_pin();
+    void cancel_frame_texture_pin();
 
 public:
     Xbox360Vulkan4xenonGpuDevice();
@@ -51,6 +53,16 @@ public:
     virtual Result destroy_index_buffer(const ResourceHandle &handle);
     virtual Result draw_opaque_indexed_triangles(const ResourceReference &vertex_buffer,
             const ResourceReference &index_buffer, uint32_t index_count);
+    virtual Result create_texture_rgba8(uint32_t width, uint32_t height,
+            const uint8_t *rgba_pixels, uint32_t row_stride, bool linear_filter,
+            ResourceReference *out_reference);
+    virtual Result update_texture_rgba8(const ResourceHandle &handle,
+            uint32_t width, uint32_t height, const uint8_t *rgba_pixels,
+            uint32_t row_stride, bool linear_filter,
+            ResourceReference *out_reference);
+    virtual Result destroy_texture(const ResourceHandle &handle);
+    virtual Result draw_opaque_textured_triangles(const TextureVertex *vertices,
+            uint32_t vertex_count, const ResourceReference &texture);
     virtual Result submit_and_present();
     virtual void abort_frame();
     virtual Result wait_idle(uint32_t timeout_ms);
