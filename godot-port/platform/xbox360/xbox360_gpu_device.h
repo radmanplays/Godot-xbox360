@@ -31,7 +31,8 @@ public:
         FEATURE_OFFSCREEN_TARGETS = 1u << 4,
         FEATURE_PERSISTENT_VERTEX_BUFFERS = 1u << 5,
         FEATURE_INDEXED_TRIANGLES = 1u << 6,
-        FEATURE_TEXTURED_TRIANGLES = 1u << 7
+        FEATURE_TEXTURED_TRIANGLES = 1u << 7,
+        FEATURE_AFFINE_TRANSFORMS = 1u << 8
     };
 
     struct Config {
@@ -67,6 +68,16 @@ public:
     struct TextureVertex {
         float position[4];
         float uv[2];
+    };
+
+    /*
+     * Vertex for the pinned 3x4 affine-transform shader. matrix_index selects
+     * one of four 3x4 rows/colour records in the adapter's small UBO. The first
+     * slice accepts only matrix_index == 0 per frame.
+     */
+    struct TransformVertex {
+        float position[4];
+        float matrix_index;
     };
 
     struct ResourceHandle {
@@ -224,6 +235,22 @@ public:
         (void)vertices;
         (void)vertex_count;
         (void)texture;
+        return RESULT_UNSUPPORTED;
+    }
+
+    /*
+     * Apply one 3x4 affine transform in the vertex shader. transform_rows is
+     * row-major (3 rows x 4 floats) and color_rgba is the opaque output colour.
+     * This is not a perspective/MVP transform; callers must supply positions
+     * already in a compatible affine clip-space coordinate system.
+     */
+    virtual Result draw_affine_opaque_triangles(const TransformVertex *vertices,
+            uint32_t vertex_count, const float transform_rows[12],
+            const float color_rgba[4]) {
+        (void)vertices;
+        (void)vertex_count;
+        (void)transform_rows;
+        (void)color_rgba;
         return RESULT_UNSUPPORTED;
     }
 
