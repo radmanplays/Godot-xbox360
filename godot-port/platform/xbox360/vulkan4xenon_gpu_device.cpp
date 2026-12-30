@@ -436,6 +436,19 @@ int Xbox360Vulkan4xenonGpuDevice::find_native_vertex_buffer(
     return -1;
 }
 
+int Xbox360Vulkan4xenonGpuDevice::find_native_index_buffer(
+        const ResourceReference &reference) const {
+    if (!state || !reference.is_valid()) return -1;
+    for (uint32_t i = 0; i < Xbox360GpuResourceRegistry::MAX_VERSIONS; ++i) {
+        const NativeIndexBufferResource &native = state->persistent_index_buffers[i];
+        if (native.occupied &&
+                native.reference.handle.slot == reference.handle.slot &&
+                native.reference.handle.generation == reference.handle.generation &&
+                native.reference.revision == reference.revision) return (int)i;
+    }
+    return -1;
+}
+
 void Xbox360Vulkan4xenonGpuDevice::collect_retired_resources() {
     if (!state || state->device == VK_NULL_HANDLE) return;
     Xbox360GpuResourceRegistry::RetiredVersion retired[Xbox360GpuResourceRegistry::MAX_VERSIONS];
@@ -446,10 +459,17 @@ void Xbox360Vulkan4xenonGpuDevice::collect_retired_resources() {
         reference.handle.slot = retired[i].handle.slot;
         reference.handle.generation = retired[i].handle.generation;
         reference.revision = retired[i].revision;
-        const int native_index = find_native_vertex_buffer(reference);
-        if (native_index >= 0)
-            destroy_native_vertex_buffer(state->device,
-                    &state->persistent_vertex_buffers[(uint32_t)native_index]);
+        if (retired[i].kind == Xbox360GpuResourceRegistry::RESOURCE_VERTEX_BUFFER) {
+            const int native_index = find_native_vertex_buffer(reference);
+            if (native_index >= 0)
+                destroy_native_vertex_buffer(state->device,
+                        &state->persistent_vertex_buffers[(uint32_t)native_index]);
+        } else if (retired[i].kind == Xbox360GpuResourceRegistry::RESOURCE_INDEX_BUFFER) {
+            const int native_index = find_native_index_buffer(reference);
+            if (native_index >= 0)
+                destroy_native_index_buffer(state->device,
+                        &state->persistent_index_buffers[(uint32_t)native_index]);
+        }
     }
 }
 
@@ -459,6 +479,15 @@ void Xbox360Vulkan4xenonGpuDevice::cancel_frame_resource_pin() {
     state->frame_uses_persistent_vertex_buffer = false;
     state->persistent_vertex_count = 0;
     state->frame_resource_reference = Xbox360GpuResourceRegistry::Reference();
+    collect_retired_resources();
+}
+
+void Xbox360Vulkan4xenonGpuDevice::cancel_frame_index_pin() {
+    if (!state || !state->frame_uses_index_buffer) return;
+    (void)state->resource_registry.cancel_recording(state->frame_index_resource_reference);
+    state->frame_uses_index_buffer = false;
+    state->persistent_index_count = 0;
+    state->frame_index_resource_reference = Xbox360GpuResourceRegistry::Reference();
     collect_retired_resources();
 }
 
