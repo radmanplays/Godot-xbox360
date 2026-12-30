@@ -243,6 +243,14 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::query_capabilities() {
     memset(&memory, 0, sizeof(memory));
     vkGetPhysicalDeviceMemoryProperties(state->physical_device, &memory);
     if (memory.memoryHeapCount == 0 || memory.memoryTypeCount == 0) return RESULT_UNSUPPORTED;
+    if (properties.limits.maxColorAttachments == 0 ||
+            properties.limits.maxVertexInputBindings < 1 ||
+            properties.limits.maxVertexInputAttributes < 2 ||
+            properties.limits.maxVertexInputBindingStride < sizeof(Vertex) ||
+            properties.limits.maxVertexInputAttributeOffset < 16) {
+        xsdk_log_write("vulkan4xenon adapter: device limits do not fit the two-attribute vertex layout");
+        return RESULT_UNSUPPORTED;
+    }
 
     VkPhysicalDeviceQueueFamilyProperties queue_families[4];
     uint32_t queue_family_count = 4;
@@ -293,6 +301,12 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::query_capabilities() {
             state->physical_device, state->surface, &surface_caps);
     if (result != VK_SUCCESS) return from_vk(result);
     if ((surface_caps.supportedUsageFlags & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) == 0 ||
+            (surface_caps.supportedTransforms & VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR) == 0 ||
+            (surface_caps.supportedCompositeAlpha & VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR) == 0 ||
+            config.width < surface_caps.minImageExtent.width ||
+            config.width > surface_caps.maxImageExtent.width ||
+            config.height < surface_caps.minImageExtent.height ||
+            config.height > surface_caps.maxImageExtent.height ||
             (surface_caps.currentExtent.width != UINT32_MAX &&
              surface_caps.currentExtent.width != config.width) ||
             (surface_caps.currentExtent.height != UINT32_MAX &&
@@ -499,7 +513,7 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::create_render_resources()
     attachments[1].samples = VK_SAMPLE_COUNT_1_BIT;
     attachments[1].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
     attachments[1].storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-    attachments[1].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+    attachments[1].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
     attachments[1].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
     attachments[1].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
     attachments[1].finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
