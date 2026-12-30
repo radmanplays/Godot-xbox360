@@ -30,7 +30,8 @@ public:
         FEATURE_ALPHA_BLEND = 1u << 3,
         FEATURE_OFFSCREEN_TARGETS = 1u << 4,
         FEATURE_PERSISTENT_VERTEX_BUFFERS = 1u << 5,
-        FEATURE_INDEXED_TRIANGLES = 1u << 6
+        FEATURE_INDEXED_TRIANGLES = 1u << 6,
+        FEATURE_TEXTURED_TRIANGLES = 1u << 7
     };
 
     struct Config {
@@ -61,6 +62,11 @@ public:
     struct Vertex {
         float position[4];
         float color[4];
+    };
+
+    struct TextureVertex {
+        float position[4];
+        float uv[2];
     };
 
     struct ResourceHandle {
@@ -182,6 +188,42 @@ public:
         (void)vertex_buffer;
         (void)index_buffer;
         (void)index_count;
+        return RESULT_UNSUPPORTED;
+    }
+
+    virtual Result create_texture_rgba8(uint32_t width, uint32_t height,
+            const uint8_t *rgba_pixels, uint32_t row_stride, bool linear_filter,
+            ResourceReference *out_reference) {
+        (void)width;
+        (void)height;
+        (void)rgba_pixels;
+        (void)row_stride;
+        (void)linear_filter;
+        if (out_reference) *out_reference = ResourceReference();
+        return RESULT_UNSUPPORTED;
+    }
+    virtual Result update_texture_rgba8(const ResourceHandle &handle,
+            uint32_t width, uint32_t height, const uint8_t *rgba_pixels,
+            uint32_t row_stride, bool linear_filter,
+            ResourceReference *out_reference) {
+        (void)handle;
+        (void)width;
+        (void)height;
+        (void)rgba_pixels;
+        (void)row_stride;
+        (void)linear_filter;
+        if (out_reference) *out_reference = ResourceReference();
+        return RESULT_UNSUPPORTED;
+    }
+    virtual Result destroy_texture(const ResourceHandle &handle) {
+        (void)handle;
+        return RESULT_UNSUPPORTED;
+    }
+    virtual Result draw_opaque_textured_triangles(const TextureVertex *vertices,
+            uint32_t vertex_count, const ResourceReference &texture) {
+        (void)vertices;
+        (void)vertex_count;
+        (void)texture;
         return RESULT_UNSUPPORTED;
     }
 
