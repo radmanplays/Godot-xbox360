@@ -63,6 +63,9 @@ public:
     virtual Result destroy_texture(const ResourceHandle &handle);
     virtual Result draw_opaque_textured_triangles(const TextureVertex *vertices,
             uint32_t vertex_count, const ResourceReference &texture);
+    virtual Result draw_affine_opaque_triangles(const TransformVertex *vertices,
+            uint32_t vertex_count, const float transform_rows[12],
+            const float color_rgba[4]);
     virtual Result submit_and_present();
     virtual void abort_frame();
     virtual Result wait_idle(uint32_t timeout_ms);
