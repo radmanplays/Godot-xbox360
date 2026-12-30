@@ -68,7 +68,7 @@ class Vulkan4xenonAdapterTests(unittest.TestCase):
             "frame_preflight.finish_preflight()",
             "frame_preflight.mark_submitted()",
             "fail_frame_preflight(state->frame_preflight)",
-            "frame_preflight.abort_frame()",
+            "(void)preflight.abort_frame();",
         ):
             self.assertIn(token, source)
         submit = source[source.index("Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::submit_and_present"):
