@@ -85,10 +85,10 @@ Do not try to call Godot 3.5's GLES renderer through a pretend GL implementation
 
 ### Step 4 — whole-frame preflight and fallback
 
-- Record all draws, clears, target changes, CanvasItems, blits and viewport composition before selecting the renderer.
-- Reject the whole GPU frame if any operation is unsupported, malformed or over budget.
-- Preserve the CPU path until preflight has completed; only skip CPU raster work for a fully accepted frame.
-- Test late unsupported operations, nested Viewports, transparent ordering, clears, and command/resource overflow.
+- [x] Add a host-testable API-neutral preflight state machine for the first-slice clear/opaque-triangle subset. It tracks operation, vertex and upload budgets; remembers the first rejection; blocks submission after a late unsupported operation; and keeps CPU fallback required until a successful full-frame submission.
+- [ ] Wire preflight into `RasterizerXbox360` and record every draw, clear, target change, CanvasItem, blit and viewport-composition operation before selecting a renderer.
+- [ ] Preserve the CPU path until engine-wide preflight has completed; only skip CPU raster work for a fully accepted and successfully submitted frame.
+- [ ] Test late unsupported operations, nested Viewports, transparent ordering, clears, and command/resource overflow through the actual Godot callback paths.
 
 **Exit gate:** no partially rendered GPU frame can replace a complete CPU frame.
 
@@ -112,6 +112,6 @@ Do not try to call Godot 3.5's GLES renderer through a pretend GL implementation
 
 The in-engine direct-Xenos backend remains a narrow opaque/untextured 3D bring-up path. Godot prepares candidate geometry on the CPU, but accepted frames defer CPU triangle rasterization and replay saved triangles after wired late rejection. No end-to-end speedup has been measured on a physical console.
 
-A standalone `Xbox360Vulkan4xenonGpuDevice` now implements the API-neutral device contract for one full-screen opaque BGRA8/D24S8 triangle-list pass. It creates a Vulkan4xenon instance/device, display surface, FIFO swapchain, depth target, pipeline, host-visible vertex buffer, command resources and synchronization objects. The pinned triangle SPIR-V and xost containers are bundled and verified by host tests. CI builds a dedicated `xbox360_vulkan4xenon_smoke.xex` against the pinned static library. A separate API-neutral resource registry now models revisioned resource metadata, frame-recording pins, memory accounting and fence-deferred retirement; it is host-tested but is not yet connected to native Vulkan allocations or Godot RIDs. This is a device-adapter smoke target, **not yet the Godot renderer**: the Godot rasterizer does not select or call this adapter, and Showcase/Basic3D continue through their existing renderer paths. The PowerPC build proves compilation/linking only; the smoke XEX still needs a physical-console run.
+A standalone `Xbox360Vulkan4xenonGpuDevice` now implements the API-neutral device contract for one full-screen opaque BGRA8/D24S8 triangle-list pass. It creates a Vulkan4xenon instance/device, display surface, FIFO swapchain, depth target, pipeline, host-visible vertex buffer, command resources and synchronization objects. The pinned triangle SPIR-V and xost containers are bundled and verified by host tests. CI builds a dedicated `xbox360_vulkan4xenon_smoke.xex` against the pinned static library. A separate API-neutral resource registry now models revisioned resource metadata, frame-recording pins, memory accounting and fence-deferred retirement; it is host-tested but is not yet connected to native Vulkan allocations or Godot RIDs. A host-tested frame-preflight state machine also enforces whole-frame acceptance for the first clear/opaque-triangle operation subset, but the rasterizer does not yet feed all engine operations through it and it does not capture replay payloads. This is a device-adapter smoke target, **not yet the Godot renderer**: the Godot rasterizer does not select or call this adapter, and Showcase/Basic3D continue through their existing renderer paths. The PowerPC build proves compilation/linking only; the smoke XEX still needs a physical-console run.
 
 The next gate is to run the adapter XEX on real hardware, verify pixels and repeated device teardown, then integrate the adapter behind an experimental setting while retaining whole-frame CPU fallback. No console visual correctness or performance result is claimed.
