@@ -123,6 +123,34 @@ static void test_command_vertex_and_upload_limits() {
     assert(upload_limited.get_reject_reason() == Preflight::REJECT_UPLOAD_BUDGET);
 }
 
+static void test_affine_triangle_operation_is_budgeted() {
+    Preflight::Config config;
+    config.max_vertices = 6;
+    config.max_upload_bytes = 192;
+    Preflight preflight(config);
+    assert(preflight.begin_frame() == Preflight::RESULT_OK);
+    assert(preflight.record(clear_op()) == Preflight::RESULT_OK);
+    Preflight::Operation affine;
+    affine.type = Preflight::OP_AFFINE_TRIANGLES;
+    affine.vertex_count = 3;
+    affine.upload_bytes = 3u * 20u;
+    assert(preflight.record(affine) == Preflight::RESULT_OK);
+    assert(preflight.finish_preflight() == Preflight::RESULT_OK);
+    assert(preflight.get_stats().vertex_count == 3);
+    assert(preflight.get_stats().upload_bytes == 60);
+    assert(preflight.requires_cpu_fallback());
+    assert(preflight.mark_submitted() == Preflight::RESULT_OK);
+    assert(!preflight.requires_cpu_fallback());
+
+    assert(preflight.begin_frame() == Preflight::RESULT_OK);
+    assert(preflight.record(clear_op()) == Preflight::RESULT_OK);
+    affine.vertex_count = 9;
+    affine.upload_bytes = 180;
+    assert(preflight.record(affine) == Preflight::RESULT_OUT_OF_MEMORY);
+    assert(preflight.get_reject_reason() == Preflight::REJECT_VERTEX_LIMIT);
+    assert(preflight.requires_cpu_fallback());
+}
+
 static void test_clear_is_single_and_must_precede_draws() {
     Preflight preflight;
     assert(preflight.begin_frame() == Preflight::RESULT_OK);
@@ -193,6 +221,7 @@ int main() {
     test_complete_frame_acceptance();
     test_late_unsupported_operation_rejects_whole_frame();
     test_command_vertex_and_upload_limits();
+    test_affine_triangle_operation_is_budgeted();
     test_clear_is_single_and_must_precede_draws();
     test_malformed_operations_and_recovery();
     test_invalid_configuration_and_states();
