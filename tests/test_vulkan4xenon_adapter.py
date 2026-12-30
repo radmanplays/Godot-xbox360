@@ -142,6 +142,8 @@ class Vulkan4xenonAdapterTests(unittest.TestCase):
             "return Xbox360GpuDevice::RESULT_DEVICE_LOST;",
             "result = vkQueueSubmit(queue, 1, &submit_info, VK_NULL_HANDLE)",
             "result = vkQueueWaitIdle(queue)",
+            "pending_texture_upload = native",
+            "pending_texture_upload_active = true",
         ):
             self.assertIn(token, source)
         upload = source[source.index("static Xbox360GpuDevice::Result allocate_native_texture_rgba8"):
@@ -168,6 +170,9 @@ class Vulkan4xenonAdapterTests(unittest.TestCase):
         self.assertNotIn("destroy_native_texture_upload", queue_drain_failure)
         self.assertNotIn("vkDestroyBuffer", queue_drain_failure)
         self.assertNotIn("vkFreeMemory", queue_drain_failure)
+        shutdown = source[source.index("void Xbox360Vulkan4xenonGpuDevice::shutdown()"):]
+        self.assertIn("destroy_native_texture(state->device, state->command_pool,", shutdown)
+        self.assertIn("&state->pending_texture_upload", shutdown)
         self.assertIn("device.create_texture_rgba8(2, 2", smoke)
         self.assertIn("device.draw_opaque_textured_triangles(textured_triangle, 3, texture)", smoke)
         self.assertIn("device.update_texture_rgba8(texture.handle", smoke)
