@@ -140,8 +140,8 @@ class Vulkan4xenonAdapterTests(unittest.TestCase):
             "destroy_native_texture",
             "row[(size_t)x * 4u + 3u] != 255u",
             "return Xbox360GpuDevice::RESULT_DEVICE_LOST;",
-            "pending_texture_upload = native",
-            "pending_texture_upload_active = true",
+            "result = vkQueueSubmit(queue, 1, &submit_info, VK_NULL_HANDLE)",
+            "result = vkQueueWaitIdle(queue)",
         ):
             self.assertIn(token, source)
         upload = source[source.index("static Xbox360GpuDevice::Result allocate_native_texture_rgba8"):
@@ -161,9 +161,11 @@ class Vulkan4xenonAdapterTests(unittest.TestCase):
         successful_upload_cleanup = upload[upload.index("destroy_native_texture_upload(device, command_pool, out_resource)"):
                                            upload.index("if (result != VK_SUCCESS)", upload.index("destroy_native_texture_upload(device, command_pool, out_resource)"))]
         self.assertIn("destroy_native_texture_upload", successful_upload_cleanup)
-        queue_drain_failure = upload[upload.index("result = vkQueueWaitIdle(queue)"):
-                                     upload.index("vkFreeCommandBuffers(device, command_pool")]
+        queue_wait = upload.index("result = vkQueueWaitIdle(queue)")
+        queue_drain_failure = upload[queue_wait:
+                                     upload.index("destroy_native_texture_upload(device, command_pool, out_resource)", queue_wait)]
         self.assertIn("RESULT_DEVICE_LOST", queue_drain_failure)
+        self.assertNotIn("destroy_native_texture_upload", queue_drain_failure)
         self.assertNotIn("vkDestroyBuffer", queue_drain_failure)
         self.assertNotIn("vkFreeMemory", queue_drain_failure)
         self.assertIn("device.create_texture_rgba8(2, 2", smoke)
