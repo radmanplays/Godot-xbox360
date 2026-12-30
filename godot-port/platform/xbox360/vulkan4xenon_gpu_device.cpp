@@ -2111,7 +2111,10 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::create_texture_rgba8(
     Result result = allocate_native_texture_rgba8(state->physical_device, state->device,
             state->queue, state->command_pool, state->texture_descriptor_set_layout,
             width, height, rgba_pixels, row_stride, linear_filter, &native);
-    if (result != RESULT_OK) return result;
+    if (result != RESULT_OK) {
+        if (result == RESULT_DEVICE_LOST) state->initialized = false;
+        return result;
+    }
 
     Xbox360GpuResourceRegistry::Handle handle;
     const Xbox360GpuResourceRegistry::Result registry_result =
