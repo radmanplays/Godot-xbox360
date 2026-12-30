@@ -84,6 +84,107 @@ struct NativeVertexBufferResource {
             memory(VK_NULL_HANDLE), mapped(NULL), allocation_size(0), vertex_count(0) {}
 };
 
+struct NativeIndexBufferResource {
+    bool occupied;
+    Xbox360GpuResourceRegistry::Reference reference;
+    VkBuffer buffer;
+    VkDeviceMemory memory;
+    void *mapped;
+    VkDeviceSize allocation_size;
+    uint32_t index_count;
+
+    NativeIndexBufferResource() : occupied(false), buffer(VK_NULL_HANDLE),
+            memory(VK_NULL_HANDLE), mapped(NULL), allocation_size(0), index_count(0) {}
+};
+
+static bool valid_index_payload(const uint32_t *indices, uint32_t count,
+        uint32_t max_vertex_count) {
+    if (!indices || count == 0 || count % 3u != 0u || max_vertex_count == 0) return false;
+    for (uint32_t i = 0; i < count; ++i) {
+        if (indices[i] >= max_vertex_count) return false;
+    }
+    return true;
+}
+
+static Xbox360GpuDevice::Result allocate_native_index_buffer(
+        VkPhysicalDevice physical_device, VkDevice device,
+        const uint32_t *indices, uint32_t index_count, uint32_t max_vertex_count,
+        NativeIndexBufferResource *out_resource) {
+    if (!out_resource || !valid_index_payload(indices, index_count, max_vertex_count))
+        return Xbox360GpuDevice::RESULT_INVALID_ARGUMENT;
+    *out_resource = NativeIndexBufferResource();
+
+    VkBufferCreateInfo buffer_info;
+    memset(&buffer_info, 0, sizeof(buffer_info));
+    buffer_info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+    buffer_info.size = (VkDeviceSize)index_count * sizeof(uint32_t);
+    buffer_info.usage = VK_BUFFER_USAGE_INDEX_BUFFER_BIT;
+    buffer_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    VkResult result = vkCreateBuffer(device, &buffer_info, NULL, &out_resource->buffer);
+    if (result != VK_SUCCESS) return from_vk(result);
+
+    VkMemoryRequirements requirements;
+    memset(&requirements, 0, sizeof(requirements));
+    vkGetBufferMemoryRequirements(device, out_resource->buffer, &requirements);
+    VkPhysicalDeviceMemoryProperties memory;
+    memset(&memory, 0, sizeof(memory));
+    vkGetPhysicalDeviceMemoryProperties(physical_device, &memory);
+    const VkMemoryPropertyFlags required =
+            VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT |
+            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+            VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+    const uint32_t memory_type = find_memory_type(memory, requirements.memoryTypeBits, required);
+    if (memory_type == UINT32_MAX) {
+        vkDestroyBuffer(device, out_resource->buffer, NULL);
+        *out_resource = NativeIndexBufferResource();
+        return Xbox360GpuDevice::RESULT_UNSUPPORTED;
+    }
+
+    VkMemoryAllocateInfo allocation;
+    memset(&allocation, 0, sizeof(allocation));
+    allocation.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+    allocation.allocationSize = requirements.size;
+    allocation.memoryTypeIndex = memory_type;
+    result = vkAllocateMemory(device, &allocation, NULL, &out_resource->memory);
+    if (result != VK_SUCCESS) {
+        vkDestroyBuffer(device, out_resource->buffer, NULL);
+        *out_resource = NativeIndexBufferResource();
+        return from_vk(result);
+    }
+    result = vkBindBufferMemory(device, out_resource->buffer, out_resource->memory, 0);
+    if (result != VK_SUCCESS) {
+        vkDestroyBuffer(device, out_resource->buffer, NULL);
+        vkFreeMemory(device, out_resource->memory, NULL);
+        *out_resource = NativeIndexBufferResource();
+        return from_vk(result);
+    }
+    result = vkMapMemory(device, out_resource->memory, 0, requirements.size,
+            0, &out_resource->mapped);
+    if (result != VK_SUCCESS) {
+        vkDestroyBuffer(device, out_resource->buffer, NULL);
+        vkFreeMemory(device, out_resource->memory, NULL);
+        *out_resource = NativeIndexBufferResource();
+        return from_vk(result);
+    }
+
+    memcpy(out_resource->mapped, indices, (size_t)index_count * sizeof(uint32_t));
+    out_resource->allocation_size = requirements.size;
+    out_resource->index_count = index_count;
+    out_resource->occupied = true;
+    return Xbox360GpuDevice::RESULT_OK;
+}
+
+static void destroy_native_index_buffer(VkDevice device, NativeIndexBufferResource *resource) {
+    if (!resource || !resource->occupied) return;
+    if (resource->mapped && resource->memory != VK_NULL_HANDLE)
+        vkUnmapMemory(device, resource->memory);
+    if (resource->buffer != VK_NULL_HANDLE)
+        vkDestroyBuffer(device, resource->buffer, NULL);
+    if (resource->memory != VK_NULL_HANDLE)
+        vkFreeMemory(device, resource->memory, NULL);
+    *resource = NativeIndexBufferResource();
+}
+
 static bool valid_vertex_payload(const Xbox360GpuDevice::Vertex *vertices, uint32_t count) {
     if (!vertices || count == 0 || count % 3u != 0u) return false;
     for (uint32_t i = 0; i < count; ++i) {
@@ -281,9 +382,13 @@ struct Xbox360Vulkan4xenonGpuDevice::State {
     bool frame_uses_persistent_vertex_buffer;
     uint32_t persistent_vertex_count;
     Xbox360GpuResourceRegistry::Reference frame_resource_reference;
+    bool frame_uses_index_buffer;
+    uint32_t persistent_index_count;
+    Xbox360GpuResourceRegistry::Reference frame_index_resource_reference;
     Xbox360GpuResourceRegistry resource_registry;
     Xbox360GpuFramePreflight frame_preflight;
     NativeVertexBufferResource persistent_vertex_buffers[Xbox360GpuResourceRegistry::MAX_VERSIONS];
+    NativeIndexBufferResource persistent_index_buffers[Xbox360GpuResourceRegistry::MAX_VERSIONS];
 
     State() :
             instance(VK_NULL_HANDLE), physical_device(VK_NULL_HANDLE),
@@ -302,6 +407,7 @@ struct Xbox360Vulkan4xenonGpuDevice::State {
             clear_set(false), frame_rejected(false), submission_pending(false),
             submitted_fence_value(0), completed_fence_value(0),
             frame_uses_persistent_vertex_buffer(false), persistent_vertex_count(0),
+            frame_uses_index_buffer(false), persistent_index_count(0),
             resource_registry(0) {
         memset(images, 0, sizeof(images));
         memset(color_views, 0, sizeof(color_views));
