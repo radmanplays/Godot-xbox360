@@ -81,15 +81,18 @@ The separate `Xbox360Vulkan4xenonGpuDevice` implementation now covers the first 
 | Device lifecycle | Creates one Vulkan instance, physical/logical device and graphics queue; owns teardown | Selection or lifecycle integration in `RasterizerXbox360` |
 | Display | Selects a matching full-screen display mode, creates an opaque display surface and a three-image BGRA8 FIFO swapchain | Resize, hot-plug and swapchain recreation |
 | Frame target | Creates BGRA8 colour attachments and one D24S8 depth attachment | Multiple render targets, Viewports and eDRAM-aware pass transitions |
-| Pipeline | Bundled pinned triangle vertex/fragment SPIR-V and xost containers; opaque colour interpolation and depth test/write | Godot shader translation, textures, material variants and alpha blending |
-| Geometry | One bounded, host-visible/coherent vertex buffer with 16-byte clip position and 16-byte RGBA colour | Persistent RID/revision mesh buffers, index buffers and GPU transforms |
-| Submission | One graphics command buffer, acquire/render semaphores, a fence and FIFO presentation | Multi-frame resource ring and measured asynchronous overlap |
+| Pipeline | Bundled pinned triangle and sampled-texture SPIR-V/xost variants; opaque colour/depth and one combined-image-sampler pipeline | Godot shader translation, material variants, alpha blending and shader feature parity |
+| Geometry | Transient triangle lists plus persistent revisioned vertex/index buffers; indexed and non-indexed triangle draws | Godot RID mapping, GPU transforms, staging rings and native resource sharing |
+| Textures | RGBA8 sampled 2D images; staged upload, one mip, nearest/linear filtering, clamp-to-edge, opaque alpha only | BC formats, mip generation, repeat/mirror wrap, transparent sampling, texture arrays and texture RID mapping |
+| Submission | One graphics command buffer, acquire/render semaphores, a fence and FIFO presentation; one frame in flight, queue-idle serialized | Multi-frame resource ring and measured asynchronous overlap |
 
-The adapter's runtime capability gate checks the selected display mode and presentation support, BGRA8 colour-attachment support, D24S8 depth-attachment support, graphics queue availability, and a device-local/host-visible/coherent memory type. It rejects configurations whose staging, depth and estimated swapchain allocation do not fit the configured budget. The first implementation intentionally serializes one frame at a time and waits for queue idle after presentation so its semaphore pair cannot be reused while presentation owns it.
+The adapter's runtime capability gate checks the selected display mode and presentation support, BGRA8 colour-attachment support, D24S8 depth-attachment support, graphics queue availability and the coherent vertex-upload memory type. It separately queries RGBA8 sampled-image format features, descriptor limits and image-format support before advertising textured triangles. It rejects configurations whose staging, depth and estimated swapchain allocation do not fit the configured budget; persistent vertex/index/image allocations are charged against the remaining registry budget.
+
+The RGBA8 texture path accepts only opaque-alpha pixels because the initial pipeline has blending disabled. It exposes one mip level, clamp-to-edge addressing and nearest or linear filtering; upload uses a temporary coherent staging buffer and explicit UNDEFINED → TRANSFER_DST → SHADER_READ_ONLY transitions. Texture revision updates create a new image/view/sampler/descriptor set; a recorded frame pins the exact old revision until its submission serial completes. The first implementation intentionally serializes one frame at a time and waits for queue idle after presentation, and texture upload also waits for its queue copy to complete. This is a conservative correctness-first slice, not an asynchronous renderer.
 
 The pinned GLSL/SPIR-V/xost fixture is copied from the upstream triangle test at the exact Vulkan4xenon pin. Host tests validate its SPIR-V sizes and FNV keys. The PowerPC workflow builds and packages `xbox360_vulkan4xenon_smoke.xex` against the pinned static library.
 
-**Important boundary:** this XEX is a standalone adapter smoke test. The adapter is not yet included in the Godot platform `SCsub`, selected by a project setting, or called by the Godot rasterizer. The XEX build proves compile/link/package only. Visible triangle output, device ownership, repeated startup/shutdown and hardware performance still require a physical Xbox 360 run.
+**Important boundary:** this XEX is a standalone adapter smoke test. It now exercises transient opaque triangles, persistent vertex/index buffer revisions, indexed draws and RGBA8 sampled-texture revisions, including an update while the old texture revision is pinned by a recorded frame. The adapter is not yet included in the Godot platform `SCsub`, selected by a project setting, or called by the Godot rasterizer. The XEX build proves compile/link/package only. Visible output, actual texture sampling, device ownership coexistence, repeated startup/shutdown and hardware performance still require a physical Xbox 360 run.
 
 ## 5. Resource and lifetime rules
 
@@ -106,7 +109,7 @@ The pinned GLSL/SPIR-V/xost fixture is copied from the upstream triangle test at
 
 A frame resolves a stable `Reference` and pins it while recording. A successful submission converts that pin into a monotonically increasing last-use fence; an aborted frame cancels the pin. Updating or destroying a resource retires its previous revision without reusing its byte budget until all recording pins are released and its last-use fence is complete. `collect()` returns the exact resource handle, generation, revision, kind and byte count for each version that the backend may now destroy. Handle generations do not wrap and alias stale handles.
 
-Host tests cover update while recorded/in flight, fence ordering, aborted recording, destroy while in flight, stale-handle reuse, memory-budget failure and registry capacity. This is bookkeeping only: it does not allocate Vulkan objects, upload GPU data, or connect Godot RIDs to native resources. Those integrations remain Step 3 work.
+Host tests cover update while recorded/in flight, fence ordering, aborted recording, destroy while in flight, stale-handle reuse, memory-budget failure and registry capacity. The standalone adapter now connects this bookkeeping to native vertex, index and texture allocations; its host source tests cover typed resource checks and fence-retired native cleanup. The registry still does not map Godot RIDs or receive storage callback updates; that integration remains Step 3 work.
 
 
 ## 6. Whole-frame fallback contract
@@ -123,9 +126,9 @@ The Vulkan-backed renderer must preserve that property:
 
 ### 6.1 Host-testable frame preflight groundwork
 
-`xbox360_gpu_frame_preflight.h` implements a small state machine for the initial clear/opaque-triangle subset. It tracks operation count, vertex count and upload-byte limits; accepts only clear and opaque triangle-list operations; remembers the first unsupported or malformed operation; and refuses frame submission until preflight has completed successfully. A late CanvasItem, target change, blit, transparent draw, viewport composite or post-process operation rejects the whole frame. CPU fallback remains required until the caller marks a successful GPU submission.
+`xbox360_gpu_frame_preflight.h` implements a host-testable state machine for clear, transient opaque triangles, persistent vertex/index buffers and sampled-texture triangle lists. It tracks operation count, vertices and upload bytes; requires exactly one clear before the draw sequence; remembers the first unsupported or malformed operation; and refuses submission until preflight succeeds. A late CanvasItem, target change, blit, transparent draw, viewport composite or post-process still rejects the entire frame. The Vulkan adapter uses this state machine and marks a frame submitted only after queue submission, presentation and queue-idle completion. Failure and abort paths keep CPU fallback authoritative and release recording pins.
 
-The host fixture covers late unsupported operations, malformed commands, command/vertex/upload overflow, abort/restart and post-preflight submission failure. This module records operation metadata and accounting only: it does not preserve draw payloads or CPU replay commands, and it is not wired into the Godot rasterizer. Engine-wide operation capture and the Step 4 exit gate remain open.
+The module records operation metadata/accounting only: it does not preserve draw payloads or CPU replay commands, and it is not wired into the Godot rasterizer callbacks. Engine-wide operation capture and the Step 4 exit gate remain open.
 
 
 ## 7. Required test gates
