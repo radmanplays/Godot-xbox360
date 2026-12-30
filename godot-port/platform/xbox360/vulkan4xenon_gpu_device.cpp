@@ -1076,7 +1076,8 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::query_capabilities() {
     uint64_t heap_bytes = memory.memoryHeaps[0].size;
     if (heap_bytes > UINT32_MAX) heap_bytes = UINT32_MAX;
     capabilities.feature_mask = FEATURE_OPAQUE_TRIANGLES | FEATURE_DEPTH_TEST |
-            FEATURE_PERSISTENT_VERTEX_BUFFERS | FEATURE_INDEXED_TRIANGLES;
+            FEATURE_PERSISTENT_VERTEX_BUFFERS | FEATURE_INDEXED_TRIANGLES |
+            FEATURE_RGBA8_TEXTURES | FEATURE_TEXTURED_TRIANGLES;
     capabilities.max_width = properties.limits.maxImageDimension2D;
     capabilities.max_height = properties.limits.maxImageDimension2D;
     capabilities.max_frame_vertices = VULKAN4XENON_FRAME_VERTEX_LIMIT;
@@ -1599,6 +1600,7 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::begin_frame() {
     if (!state || !state->initialized || state->frame_open) return RESULT_INVALID_STATE;
     if (state->frame_uses_persistent_vertex_buffer) cancel_frame_resource_pin();
     if (state->frame_uses_index_buffer) cancel_frame_index_pin();
+    if (state->frame_uses_texture) cancel_frame_texture_pin();
     state->vertex_count = 0;
     state->persistent_vertex_count = 0;
     state->frame_uses_persistent_vertex_buffer = false;
@@ -1606,6 +1608,9 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::begin_frame() {
     state->frame_uses_index_buffer = false;
     state->persistent_index_count = 0;
     state->frame_index_resource_reference = Xbox360GpuResourceRegistry::Reference();
+    state->frame_uses_texture = false;
+    state->textured_vertex_count = 0;
+    state->frame_texture_reference = Xbox360GpuResourceRegistry::Reference();
     state->clear_set = false;
     state->frame_rejected = false;
     if (state->frame_preflight.begin_frame() != Xbox360GpuFramePreflight::RESULT_OK)
@@ -1617,7 +1622,8 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::begin_frame() {
 Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::clear(uint32_t argb8) {
     if (!state || !state->frame_open || state->frame_rejected ||
             state->clear_set || state->vertex_count != 0 ||
-            state->frame_uses_persistent_vertex_buffer || state->frame_uses_index_buffer) {
+            state->frame_uses_persistent_vertex_buffer || state->frame_uses_index_buffer ||
+            state->frame_uses_texture) {
         if (state) state->frame_rejected = true;
         return RESULT_INVALID_STATE;
     }
@@ -1953,7 +1959,8 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::draw_opaque_indexed_trian
         uint32_t index_count) {
     if (!state || !state->initialized || !state->frame_open || !state->clear_set ||
             state->frame_rejected || state->vertex_count != 0 ||
-            state->frame_uses_persistent_vertex_buffer || state->frame_uses_index_buffer) {
+            state->frame_uses_persistent_vertex_buffer || state->frame_uses_index_buffer ||
+            state->frame_uses_texture) {
         if (state) state->frame_rejected = true;
         return RESULT_INVALID_STATE;
     }
@@ -2018,7 +2025,7 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::draw_opaque_indexed_trian
 Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::create_texture_rgba8(
         uint32_t width, uint32_t height, const uint8_t *rgba_pixels,
         uint32_t row_stride, bool linear_filter, ResourceReference *out_reference) {
-    if (!state || !state->initialized || state->frame_open || !out_reference)
+    if (!state || !state->initialized || !out_reference)
         return RESULT_INVALID_STATE;
     *out_reference = ResourceReference();
     if (!rgba_pixels || width == 0 || height == 0 || width > UINT32_MAX / 4u ||
@@ -2068,8 +2075,8 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::update_texture_rgba8(
         const ResourceHandle &handle, uint32_t width, uint32_t height,
         const uint8_t *rgba_pixels, uint32_t row_stride, bool linear_filter,
         ResourceReference *out_reference) {
-    if (!state || !state->initialized || state->frame_open || !out_reference ||
-            !handle.is_valid()) return RESULT_INVALID_ARGUMENT;
+    if (!state || !state->initialized || !out_reference || !handle.is_valid())
+        return RESULT_INVALID_ARGUMENT;
     *out_reference = ResourceReference();
     if (!rgba_pixels || width == 0 || height == 0 || width > UINT32_MAX / 4u ||
             row_stride < width * 4u) return RESULT_INVALID_ARGUMENT;
@@ -2117,7 +2124,7 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::update_texture_rgba8(
 
 Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::destroy_texture(
         const ResourceHandle &handle) {
-    if (!state || !state->initialized || state->frame_open || !handle.is_valid())
+    if (!state || !state->initialized || !handle.is_valid())
         return RESULT_INVALID_ARGUMENT;
     Xbox360GpuResourceRegistry::Reference current_reference;
     Xbox360GpuResourceRegistry::Result result =
