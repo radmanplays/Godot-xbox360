@@ -29,6 +29,7 @@ public:
         OP_PERSISTENT_VERTEX_BUFFER,
         OP_PERSISTENT_INDEXED_TRIANGLES,
         OP_TEXTURED_TRIANGLES,
+        OP_AFFINE_TRIANGLES,
         OP_TARGET_CHANGE,
         OP_CANVAS_ITEMS,
         OP_BLIT,
@@ -148,8 +149,9 @@ public:
         if (!clear_seen)
             return reject(REJECT_MALFORMED_OPERATION, operation.type, RESULT_INVALID_STATE);
         const bool textured_triangles = operation.type == OP_TEXTURED_TRIANGLES;
+        const bool affine_triangles = operation.type == OP_AFFINE_TRIANGLES;
         if (operation.type != OP_OPAQUE_TRIANGLES && !textured_triangles &&
-                !persistent_vertex_buffer && !persistent_indexed_triangles)
+                !affine_triangles && !persistent_vertex_buffer && !persistent_indexed_triangles)
             return reject(REJECT_UNSUPPORTED_OPERATION, operation.type, RESULT_UNSUPPORTED);
 
         if (operation.vertex_count == 0 || operation.vertex_count % 3u != 0 ||
