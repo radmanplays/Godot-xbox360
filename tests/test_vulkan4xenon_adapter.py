@@ -49,7 +49,36 @@ class Vulkan4xenonAdapterTests(unittest.TestCase):
         self.assertIn("0x58184EA43D98582Cull", source)
         self.assertIn("V4X_RESOURCE_INSTANCE", source)
         self.assertIn("const V4xShaderBundle v4x_shader_bundle", source)
-        self.assertEqual(len(re.findall(r"static const uint32_t xbox360_v4x_triangle_.*?\[\] =", source)), 3)
+        for name in (
+            "xbox360_v4x_triangle_vert_spirv",
+            "xbox360_v4x_triangle_vert_container",
+            "xbox360_v4x_triangle_vert_instanced_container",
+            "xbox360_v4x_triangle_frag_spirv",
+            "xbox360_v4x_triangle_frag_container",
+        ):
+            self.assertIn(name + "[] = {", source)
+
+        def spirv_words(name):
+            match = re.search(
+                r"(?:const|static const) uint32_t " + re.escape(name) + r"\[\] = \{(.*?)\};",
+                source,
+                re.S,
+            )
+            self.assertIsNotNone(match, name)
+            return [int(word, 16) for word in re.findall(r"0x([0-9A-Fa-f]+)", match.group(1))]
+
+        def fnv1a64(words):
+            value = 0xCBF29CE484222325
+            for word in words:
+                for shift in (0, 8, 16, 24):
+                    value ^= (word >> shift) & 0xFF
+                    value = (value * 0x100000001B3) & 0xFFFFFFFFFFFFFFFF
+            return value
+
+        self.assertEqual(len(spirv_words("xbox360_v4x_triangle_vert_spirv")) * 4, 840)
+        self.assertEqual(len(spirv_words("xbox360_v4x_triangle_frag_spirv")) * 4, 372)
+        self.assertEqual(fnv1a64(spirv_words("xbox360_v4x_triangle_vert_spirv")), 0x1497DA5509A7A8C3)
+        self.assertEqual(fnv1a64(spirv_words("xbox360_v4x_triangle_frag_spirv")), 0x58184EA43D98582C)
 
     def test_console_smoke_build_is_part_of_pinned_vulkan_workflow(self):
         script = (ROOT / "scripts/build_vulkan4xenon_smoke.sh").read_text(encoding="utf-8")
