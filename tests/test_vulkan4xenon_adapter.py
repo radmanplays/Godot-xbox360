@@ -44,8 +44,10 @@ class Vulkan4xenonAdapterTests(unittest.TestCase):
         source = (PORT / "vulkan4xenon_gpu_device.cpp").read_text(encoding="utf-8")
         submit = source[source.index("Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::submit_and_present"):
                         source.index("void Xbox360Vulkan4xenonGpuDevice::abort_frame")]
-        self.assertLess(submit.index("vkEndCommandBuffer"), submit.index("vkAcquireNextImageKHR"))
-        self.assertLess(submit.index("vkAcquireNextImageKHR"), submit.index("vkResetFences"))
+        # The recorded framebuffer must belong to the image acquired for this frame.
+        self.assertLess(submit.index("vkAcquireNextImageKHR"),
+                        submit.index("framebuffers[state->image_index]"))
+        self.assertLess(submit.index("vkEndCommandBuffer"), submit.index("vkResetFences"))
         self.assertLess(submit.index("vkResetFences"), submit.index("vkQueueSubmit"))
         self.assertIn("state->initialized = false;", submit)
         self.assertIn("state->submission_pending = true;", submit)

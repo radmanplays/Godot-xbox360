@@ -2,9 +2,8 @@
 
 #include "xsdk/log.h"
 
-int main() {
-    xsdk_log_write("Godot Vulkan4xenon device-adapter smoke test");
-
+// One full device lifetime: initialize, show the triangle, shut down.
+static bool run_cycle() {
     Xbox360GpuDevice::Config config;
     config.width = 1280;
     config.height = 720;
@@ -17,19 +16,13 @@ int main() {
     if (result != Xbox360GpuDevice::RESULT_OK) {
         xsdk_log_write("Vulkan4xenon adapter smoke: initialize failed (%u)", (unsigned)result);
         device.shutdown();
-        return 1;
+        return false;
     }
     device.get_capabilities(capabilities);
     xsdk_log_write("Vulkan4xenon capabilities: %ux%u, vertices=%u, memory=%u",
             (unsigned)capabilities.max_width, (unsigned)capabilities.max_height,
             (unsigned)capabilities.max_frame_vertices,
             (unsigned)capabilities.max_memory_budget_bytes);
-
-    result = device.begin_frame();
-    if (result == Xbox360GpuDevice::RESULT_OK) {
-        /* Xbox360GpuDevice::clear accepts packed AARRGGBB. */
-        result = device.clear(0xFF202040u);
-    }
 
     /* The same pinned triangle used by Vulkan4xenon's console test suite:
      * interpolated red at top, green at bottom-left, blue at bottom-right. */
@@ -55,15 +48,31 @@ int main() {
     triangle[2].color[2] = 1.0f;
     triangle[2].color[3] = 1.0f;
 
-    if (result == Xbox360GpuDevice::RESULT_OK)
-        result = device.draw_opaque_triangles(triangle, 3);
-    if (result == Xbox360GpuDevice::RESULT_OK)
-        result = device.submit_and_present();
+    // About 3 s at 60 Hz: long enough to see, and rotates every swapchain image.
+    for (int frame = 0; frame < 180 && result == Xbox360GpuDevice::RESULT_OK; ++frame) {
+        result = device.begin_frame();
+        /* Xbox360GpuDevice::clear accepts packed AARRGGBB. */
+        if (result == Xbox360GpuDevice::RESULT_OK)
+            result = device.clear(0xFF202040u);
+        if (result == Xbox360GpuDevice::RESULT_OK)
+            result = device.draw_opaque_triangles(triangle, 3);
+        if (result == Xbox360GpuDevice::RESULT_OK)
+            result = device.submit_and_present();
+    }
     if (result == Xbox360GpuDevice::RESULT_OK)
         result = device.wait_idle(10000);
 
-    xsdk_log_write("Vulkan4xenon adapter smoke: %s (%u)",
+    xsdk_log_write("Vulkan4xenon adapter smoke: cycle %s (%u)",
             result == Xbox360GpuDevice::RESULT_OK ? "PASS" : "FAIL", (unsigned)result);
     device.shutdown();
-    return result == Xbox360GpuDevice::RESULT_OK ? 0 : 1;
+    return result == Xbox360GpuDevice::RESULT_OK;
+}
+
+int main() {
+    xsdk_log_write("Godot Vulkan4xenon device-adapter smoke test");
+    for (int cycle = 0; cycle < 3; ++cycle) {
+        if (!run_cycle()) return 1;
+    }
+    xsdk_log_write("Vulkan4xenon adapter smoke: PASS");
+    return 0;
 }

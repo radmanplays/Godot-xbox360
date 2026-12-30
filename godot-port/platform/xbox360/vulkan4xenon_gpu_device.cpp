@@ -252,7 +252,7 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::query_capabilities() {
         return RESULT_UNSUPPORTED;
     }
 
-    VkPhysicalDeviceQueueFamilyProperties queue_families[4];
+    VkQueueFamilyProperties queue_families[4];
     uint32_t queue_family_count = 4;
     vkGetPhysicalDeviceQueueFamilyProperties(
             state->physical_device, &queue_family_count, queue_families);
@@ -855,6 +855,15 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::submit_and_present() {
         return from_vk(result);
     }
 
+    /* The framebuffer depends on the image index, so acquire before recording.
+     * Any later failure strands the signaled semaphore: disable the adapter. */
+    result = vkAcquireNextImageKHR(state->device, state->swapchain,
+            10000000000ull, state->image_acquired, VK_NULL_HANDLE, &state->image_index);
+    if (result != VK_SUCCESS && result != VK_SUBOPTIMAL_KHR) {
+        state->initialized = false;
+        state->frame_open = false;
+        return from_vk(result);
+    }
     result = vkResetCommandBuffer(state->command_buffer, 0);
     if (result != VK_SUCCESS) {
         state->initialized = false;
@@ -868,6 +877,7 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::submit_and_present() {
     begin_info.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     result = vkBeginCommandBuffer(state->command_buffer, &begin_info);
     if (result != VK_SUCCESS) {
+        state->initialized = false;
         state->frame_open = false;
         return from_vk(result);
     }
@@ -907,16 +917,6 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::submit_and_present() {
         return from_vk(result);
     }
 
-    /* Acquire only after all fallible command recording has completed. Once
-     * acquisition signals its semaphore, any submit failure is fatal to this
-     * single-semaphore adapter; disable reuse and tear down the device. */
-    result = vkAcquireNextImageKHR(state->device, state->swapchain,
-            10000000000ull, state->image_acquired, VK_NULL_HANDLE, &state->image_index);
-    if (result != VK_SUCCESS && result != VK_SUBOPTIMAL_KHR) {
-        state->initialized = false;
-        state->frame_open = false;
-        return from_vk(result);
-    }
     result = vkResetFences(state->device, 1, &state->frame_fence);
     if (result != VK_SUCCESS) {
         state->initialized = false;
