@@ -174,6 +174,34 @@ static bool run_cycle() {
         result = device.submit_and_present();
     if (result == Xbox360GpuDevice::RESULT_OK)
         result = device.destroy_texture(updated_texture.handle);
+
+    /* Exercise the pinned matrix-index vertex shader. This is a 3x4 affine
+     * transform (orthographic/model-space slice), not perspective MVP. */
+    const Xbox360GpuDevice::TransformVertex affine_triangle[3] = {
+        { { 0.0f, -0.75f, 0.1f, 1.0f }, 0.0f },
+        { { -0.75f, 0.75f, 0.1f, 1.0f }, 0.0f },
+        { { 0.75f, 0.75f, 0.1f, 1.0f }, 0.0f }
+    };
+    const float affine_rows[12] = {
+        0.7f, 0.0f, 0.0f, 0.0f,
+        0.0f, 0.7f, 0.0f, 0.0f,
+        0.0f, 0.0f, 1.0f, 0.0f
+    };
+    const float affine_color[4] = { 1.0f, 0.55f, 0.1f, 1.0f };
+    if ((capabilities.feature_mask & Xbox360GpuDevice::FEATURE_AFFINE_TRANSFORMS) != 0) {
+        if (result == Xbox360GpuDevice::RESULT_OK)
+            result = device.begin_frame();
+        if (result == Xbox360GpuDevice::RESULT_OK)
+            result = device.clear(0xFF202040u);
+        if (result == Xbox360GpuDevice::RESULT_OK)
+            result = device.draw_affine_opaque_triangles(
+                    affine_triangle, 3, affine_rows, affine_color);
+        if (result == Xbox360GpuDevice::RESULT_OK)
+            result = device.submit_and_present();
+    } else {
+        xsdk_log_write("Vulkan4xenon affine transform capability unavailable; smoke slice skipped");
+    }
+
     if (result == Xbox360GpuDevice::RESULT_OK)
         result = device.wait_idle(10000);
 
