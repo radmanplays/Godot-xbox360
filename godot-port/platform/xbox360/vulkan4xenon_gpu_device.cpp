@@ -119,7 +119,7 @@ struct NativeTextureResource {
 };
 
 static void destroy_native_texture(VkDevice device, NativeTextureResource *resource) {
-    if (!resource || !resource->occupied) return;
+    if (!resource) return;
     if (resource->descriptor_pool != VK_NULL_HANDLE)
         vkDestroyDescriptorPool(device, resource->descriptor_pool, NULL);
     if (resource->sampler != VK_NULL_HANDLE)
