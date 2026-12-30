@@ -60,6 +60,33 @@ class Vulkan4xenonAdapterTests(unittest.TestCase):
                       source.index("void Xbox360Vulkan4xenonGpuDevice::shutdown")]
         self.assertIn("state->submission_pending = false;", idle)
 
+    def test_adapter_preflight_covers_operations_and_submission_failure_paths(self):
+        source = (PORT / "vulkan4xenon_gpu_device.cpp").read_text(encoding="utf-8")
+        for token in (
+            "frame_preflight.begin_frame()",
+            "frame_preflight.record(operation)",
+            "frame_preflight.finish_preflight()",
+            "frame_preflight.mark_submitted()",
+            "fail_frame_preflight(state->frame_preflight)",
+            "frame_preflight.abort_frame()",
+        ):
+            self.assertIn(token, source)
+        submit = source[source.index("Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::submit_and_present"):
+                        source.index("void Xbox360Vulkan4xenonGpuDevice::abort_frame")]
+        for failed_call in (
+            "vkWaitForFences",
+            "vkAcquireNextImageKHR",
+            "vkResetCommandBuffer",
+            "vkBeginCommandBuffer",
+            "vkEndCommandBuffer",
+            "vkResetFences",
+            "vkQueueSubmit",
+            "vkQueuePresentKHR",
+            "vkQueueWaitIdle",
+        ):
+            self.assertIn(failed_call, submit)
+        self.assertIn("fail_frame_preflight(state->frame_preflight)", submit)
+
     def test_persistent_vertex_buffers_are_revisioned_and_fence_retired(self):
         source = (PORT / "vulkan4xenon_gpu_device.cpp").read_text(encoding="utf-8")
         public = (PORT / "xbox360_gpu_device.h").read_text(encoding="utf-8")
@@ -87,7 +114,8 @@ class Vulkan4xenonAdapterTests(unittest.TestCase):
         submit = source[source.index("Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::submit_and_present"):]
         self.assertLess(submit.index("mark_submitted"), submit.index("vkQueueSubmit"))
         self.assertIn("completed_fence_value = state->submitted_fence_value", source)
-        self.assertIn("device_idle", source)
+        self.assertIn("idle_result = vkDeviceWaitIdle(state->device)", source)
+        self.assertIn("destroy_native_vertex_buffer(state->device", source)
         self.assertIn("create_vertex_buffer(triangle, 3", smoke)
         self.assertIn("update_vertex_buffer(vertex_buffer.handle", smoke)
         self.assertIn("draw_opaque_vertex_buffer", smoke)
