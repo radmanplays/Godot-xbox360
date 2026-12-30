@@ -280,6 +280,7 @@ static Xbox360GpuDevice::Result allocate_native_texture_rgba8(
     VkCommandBuffer command_buffer = VK_NULL_HANDLE;
     result = vkAllocateCommandBuffers(device, &command_allocate, &command_buffer);
     if (result != VK_SUCCESS) {
+        vkUnmapMemory(device, staging_memory);
         vkDestroyBuffer(device, staging_buffer, NULL);
         if (staging_memory != VK_NULL_HANDLE) vkFreeMemory(device, staging_memory, NULL);
         destroy_native_texture(device, out_resource);
