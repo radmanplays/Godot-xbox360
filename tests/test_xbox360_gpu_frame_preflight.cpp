@@ -135,6 +135,7 @@ static void test_clear_is_single_and_must_precede_draws() {
 static void test_malformed_operations_and_recovery() {
     Preflight preflight;
     assert(preflight.begin_frame() == Preflight::RESULT_OK);
+    assert(preflight.record(clear_op()) == Preflight::RESULT_OK);
     assert(preflight.record(triangle_op(4, 128)) == Preflight::RESULT_INVALID_ARGUMENT);
     assert(preflight.get_reject_reason() == Preflight::REJECT_MALFORMED_OPERATION);
     assert(preflight.record(clear_op()) == Preflight::RESULT_FRAME_REJECTED);
