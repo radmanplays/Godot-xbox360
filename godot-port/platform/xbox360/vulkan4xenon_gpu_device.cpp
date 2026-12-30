@@ -272,7 +272,6 @@ static Xbox360GpuDevice::Result allocate_native_texture_rgba8(
             staging_requirements.memoryTypeBits,
             VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
     if (upload_memory_type == UINT32_MAX) {
-        vkDestroyBuffer(device, out_resource->upload_buffer, NULL);
         destroy_native_texture(device, command_pool, out_resource);
         return Xbox360GpuDevice::RESULT_UNSUPPORTED;
     }
