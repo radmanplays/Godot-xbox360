@@ -60,7 +60,9 @@ class Vulkan4xenonAdapterTests(unittest.TestCase):
                       source.index("void Xbox360Vulkan4xenonGpuDevice::shutdown")]
         self.assertIn("vkWaitForFences", idle)
         self.assertIn("return RESULT_SUBMISSION_FAILED;", idle)
-        self.assertNotIn("vkDeviceWaitIdle(state->device)", idle)
+        self.assertIn("vkDeviceWaitIdle(state->device)", idle)
+        self.assertLess(idle.index("vkWaitForFences"), idle.index("return RESULT_SUBMISSION_FAILED;"))
+        self.assertLess(idle.index("return RESULT_SUBMISSION_FAILED;"), idle.index("vkDeviceWaitIdle"))
 
     def test_adapter_preflight_covers_operations_and_submission_failure_paths(self):
         source = (PORT / "vulkan4xenon_gpu_device.cpp").read_text(encoding="utf-8")
