@@ -793,6 +793,19 @@ int Xbox360Vulkan4xenonGpuDevice::find_native_index_buffer(
     return -1;
 }
 
+int Xbox360Vulkan4xenonGpuDevice::find_native_texture(
+        const ResourceReference &reference) const {
+    if (!state || !reference.is_valid()) return -1;
+    for (uint32_t i = 0; i < Xbox360GpuResourceRegistry::MAX_VERSIONS; ++i) {
+        const NativeTextureResource &native = state->persistent_textures[i];
+        if (native.occupied &&
+                native.reference.handle.slot == reference.handle.slot &&
+                native.reference.handle.generation == reference.handle.generation &&
+                native.reference.revision == reference.revision) return (int)i;
+    }
+    return -1;
+}
+
 void Xbox360Vulkan4xenonGpuDevice::collect_retired_resources() {
     if (!state || state->device == VK_NULL_HANDLE) return;
     Xbox360GpuResourceRegistry::RetiredVersion retired[Xbox360GpuResourceRegistry::MAX_VERSIONS];
@@ -813,6 +826,11 @@ void Xbox360Vulkan4xenonGpuDevice::collect_retired_resources() {
             if (native_index >= 0)
                 destroy_native_index_buffer(state->device,
                         &state->persistent_index_buffers[(uint32_t)native_index]);
+        } else if (retired[i].kind == Xbox360GpuResourceRegistry::RESOURCE_TEXTURE) {
+            const int native_index = find_native_texture(reference);
+            if (native_index >= 0)
+                destroy_native_texture(state->device,
+                        &state->persistent_textures[(uint32_t)native_index]);
         }
     }
 }
@@ -832,6 +850,15 @@ void Xbox360Vulkan4xenonGpuDevice::cancel_frame_index_pin() {
     state->frame_uses_index_buffer = false;
     state->persistent_index_count = 0;
     state->frame_index_resource_reference = Xbox360GpuResourceRegistry::Reference();
+    collect_retired_resources();
+}
+
+void Xbox360Vulkan4xenonGpuDevice::cancel_frame_texture_pin() {
+    if (!state || !state->frame_uses_texture) return;
+    (void)state->resource_registry.cancel_recording(state->frame_texture_reference);
+    state->frame_uses_texture = false;
+    state->textured_vertex_count = 0;
+    state->frame_texture_reference = Xbox360GpuResourceRegistry::Reference();
     collect_retired_resources();
 }
 
