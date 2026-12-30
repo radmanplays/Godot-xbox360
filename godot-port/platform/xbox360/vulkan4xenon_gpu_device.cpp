@@ -1790,11 +1790,18 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::update_vertex_buffer(
         ResourceReference *out_reference) {
     if (!state || !state->initialized || !out_reference || !handle.is_valid())
         return RESULT_INVALID_ARGUMENT;
-    if ((capabilities.feature_mask & FEATURE_TEXTURED_TRIANGLES) == 0)
-        return RESULT_UNSUPPORTED;
     *out_reference = ResourceReference();
     if (vertex_count > config.max_frame_vertices ||
             !valid_vertex_payload(vertices, vertex_count)) return RESULT_INVALID_ARGUMENT;
+    Xbox360GpuResourceRegistry::Reference current_reference;
+    Xbox360GpuResourceRegistry::Result validation =
+            state->resource_registry.resolve(to_registry_handle(handle), &current_reference);
+    if (validation != Xbox360GpuResourceRegistry::RESULT_OK) return from_registry(validation);
+    Xbox360GpuResourceRegistry::Info current_info;
+    validation = state->resource_registry.inspect(current_reference, &current_info);
+    if (validation != Xbox360GpuResourceRegistry::RESULT_OK) return from_registry(validation);
+    if (current_info.kind != Xbox360GpuResourceRegistry::RESOURCE_VERTEX_BUFFER)
+        return RESULT_INVALID_ARGUMENT;
 
     uint32_t native_index = Xbox360GpuResourceRegistry::MAX_VERSIONS;
     for (uint32_t i = 0; i < Xbox360GpuResourceRegistry::MAX_VERSIONS; ++i) {
@@ -1944,6 +1951,15 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::update_index_buffer(
         return RESULT_INVALID_ARGUMENT;
     *out_reference = ResourceReference();
     if (!valid_index_payload(indices, index_count, config.max_frame_vertices))
+        return RESULT_INVALID_ARGUMENT;
+    Xbox360GpuResourceRegistry::Reference current_reference;
+    Xbox360GpuResourceRegistry::Result validation =
+            state->resource_registry.resolve(to_registry_handle(handle), &current_reference);
+    if (validation != Xbox360GpuResourceRegistry::RESULT_OK) return from_registry(validation);
+    Xbox360GpuResourceRegistry::Info current_info;
+    validation = state->resource_registry.inspect(current_reference, &current_info);
+    if (validation != Xbox360GpuResourceRegistry::RESULT_OK) return from_registry(validation);
+    if (current_info.kind != Xbox360GpuResourceRegistry::RESOURCE_INDEX_BUFFER)
         return RESULT_INVALID_ARGUMENT;
 
     uint32_t native_index = Xbox360GpuResourceRegistry::MAX_VERSIONS;
@@ -2120,6 +2136,8 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::update_texture_rgba8(
         ResourceReference *out_reference) {
     if (!state || !state->initialized || !out_reference || !handle.is_valid())
         return RESULT_INVALID_ARGUMENT;
+    if ((capabilities.feature_mask & FEATURE_TEXTURED_TRIANGLES) == 0)
+        return RESULT_UNSUPPORTED;
     *out_reference = ResourceReference();
     if (!rgba_pixels || width == 0 || height == 0 || width > UINT32_MAX / 4u ||
             row_stride < width * 4u) return RESULT_INVALID_ARGUMENT;
@@ -2188,6 +2206,7 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::draw_opaque_textured_tria
         const TextureVertex *vertices, uint32_t vertex_count,
         const ResourceReference &texture_reference) {
     if (!state || !state->initialized || !state->frame_open || !state->clear_set ||
+            (capabilities.feature_mask & FEATURE_TEXTURED_TRIANGLES) == 0 ||
             state->frame_rejected || state->vertex_count != 0 ||
             state->frame_uses_persistent_vertex_buffer || state->frame_uses_index_buffer ||
             state->frame_uses_texture) {
