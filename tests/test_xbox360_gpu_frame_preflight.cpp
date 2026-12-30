@@ -109,6 +109,24 @@ static void test_command_vertex_and_upload_limits() {
     assert(upload_limited.get_reject_reason() == Preflight::REJECT_UPLOAD_BUDGET);
 }
 
+static void test_clear_is_single_and_must_precede_draws() {
+    Preflight preflight;
+    assert(preflight.begin_frame() == Preflight::RESULT_OK);
+    assert(preflight.record(triangle_op(3, 96)) == Preflight::RESULT_INVALID_STATE);
+    assert(preflight.get_reject_reason() == Preflight::REJECT_MALFORMED_OPERATION);
+    assert(preflight.abort_frame() == Preflight::RESULT_OK);
+
+    assert(preflight.begin_frame() == Preflight::RESULT_OK);
+    assert(preflight.record(clear_op()) == Preflight::RESULT_OK);
+    assert(preflight.record(clear_op()) == Preflight::RESULT_INVALID_ARGUMENT);
+    assert(preflight.get_reject_reason() == Preflight::REJECT_MALFORMED_OPERATION);
+    assert(preflight.abort_frame() == Preflight::RESULT_OK);
+
+    assert(preflight.begin_frame() == Preflight::RESULT_OK);
+    assert(preflight.finish_preflight() == Preflight::RESULT_INVALID_STATE);
+    assert(preflight.get_reject_reason() == Preflight::REJECT_MALFORMED_OPERATION);
+}
+
 static void test_malformed_operations_and_recovery() {
     Preflight preflight;
     assert(preflight.begin_frame() == Preflight::RESULT_OK);
@@ -155,6 +173,7 @@ int main() {
     test_complete_frame_acceptance();
     test_late_unsupported_operation_rejects_whole_frame();
     test_command_vertex_and_upload_limits();
+    test_clear_is_single_and_must_precede_draws();
     test_malformed_operations_and_recovery();
     test_invalid_configuration_and_states();
     return 0;
