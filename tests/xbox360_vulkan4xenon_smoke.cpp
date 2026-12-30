@@ -48,17 +48,51 @@ static bool run_cycle() {
     triangle[2].color[2] = 1.0f;
     triangle[2].color[3] = 1.0f;
 
-    // About 3 s at 60 Hz: long enough to see, and rotates every swapchain image.
-    for (int frame = 0; frame < 180 && result == Xbox360GpuDevice::RESULT_OK; ++frame) {
+    /* Exercise the original frame-local upload path once before using a
+     * revisioned, persistent GPU vertex resource for the visible loop. */
+    result = device.begin_frame();
+    if (result == Xbox360GpuDevice::RESULT_OK)
+        result = device.clear(0xFF202040u);
+    if (result == Xbox360GpuDevice::RESULT_OK)
+        result = device.draw_opaque_triangles(triangle, 3);
+    if (result == Xbox360GpuDevice::RESULT_OK)
+        result = device.submit_and_present();
+
+    Xbox360GpuDevice::ResourceReference vertex_buffer;
+    if (result == Xbox360GpuDevice::RESULT_OK)
+        result = device.create_vertex_buffer(triangle, 3, &vertex_buffer);
+
+    // Approximately 3 s of visible frames, now drawing from one persistent
+    // vertex buffer revision whose lifetime is tracked by submission fences.
+    for (int frame = 0; frame < 179 && result == Xbox360GpuDevice::RESULT_OK; ++frame) {
         result = device.begin_frame();
-        /* Xbox360GpuDevice::clear accepts packed AARRGGBB. */
         if (result == Xbox360GpuDevice::RESULT_OK)
             result = device.clear(0xFF202040u);
         if (result == Xbox360GpuDevice::RESULT_OK)
-            result = device.draw_opaque_triangles(triangle, 3);
+            result = device.draw_opaque_vertex_buffer(vertex_buffer, 3);
         if (result == Xbox360GpuDevice::RESULT_OK)
             result = device.submit_and_present();
     }
+
+    /* Replace the buffer revision, draw the replacement, then retire it. */
+    Xbox360GpuDevice::ResourceReference updated_vertex_buffer;
+    if (result == Xbox360GpuDevice::RESULT_OK) {
+        Xbox360GpuDevice::Vertex updated_triangle[3];
+        for (int i = 0; i < 3; ++i) updated_triangle[i] = triangle[i];
+        updated_triangle[0].position[1] = -0.65f;
+        result = device.update_vertex_buffer(vertex_buffer.handle, updated_triangle, 3,
+                &updated_vertex_buffer);
+    }
+    if (result == Xbox360GpuDevice::RESULT_OK)
+        result = device.begin_frame();
+    if (result == Xbox360GpuDevice::RESULT_OK)
+        result = device.clear(0xFF202040u);
+    if (result == Xbox360GpuDevice::RESULT_OK)
+        result = device.draw_opaque_vertex_buffer(updated_vertex_buffer, 3);
+    if (result == Xbox360GpuDevice::RESULT_OK)
+        result = device.submit_and_present();
+    if (result == Xbox360GpuDevice::RESULT_OK)
+        result = device.destroy_vertex_buffer(updated_vertex_buffer.handle);
     if (result == Xbox360GpuDevice::RESULT_OK)
         result = device.wait_idle(10000);
 
