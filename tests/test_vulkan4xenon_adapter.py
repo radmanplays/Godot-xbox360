@@ -87,6 +87,40 @@ class Vulkan4xenonAdapterTests(unittest.TestCase):
             self.assertIn(failed_call, submit)
         self.assertIn("fail_frame_preflight(state->frame_preflight)", submit)
 
+    def test_persistent_indexed_meshes_pin_both_buffers_and_draw_indexed(self):
+        source = (PORT / "vulkan4xenon_gpu_device.cpp").read_text(encoding="utf-8")
+        public = (PORT / "xbox360_gpu_device.h").read_text(encoding="utf-8")
+        smoke = (ROOT / "tests/xbox360_vulkan4xenon_smoke.cpp").read_text(encoding="utf-8")
+        for token in (
+            "FEATURE_INDEXED_TRIANGLES",
+            "create_index_buffer",
+            "update_index_buffer",
+            "destroy_index_buffer",
+            "draw_opaque_indexed_triangles",
+        ):
+            self.assertIn(token, public)
+        for token in (
+            "VK_BUFFER_USAGE_INDEX_BUFFER_BIT",
+            "VkIndexType",
+            "vkCmdBindIndexBuffer",
+            "vkCmdDrawIndexed",
+            "resource_registry.pin(to_registry_reference(vertex_reference))",
+            "resource_registry.pin(to_registry_reference(index_reference))",
+            "resource_registry.mark_submitted(state->frame_index_resource_reference",
+            "destroy_native_index_buffer",
+            "RESOURCE_INDEX_BUFFER",
+        ):
+            self.assertIn(token, source)
+        submit = source[source.index("Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::submit_and_present"):
+                        source.index("void Xbox360Vulkan4xenonGpuDevice::abort_frame")]
+        self.assertIn("frame_uses_index_buffer", submit)
+        self.assertIn("frame_index_count", submit)
+        self.assertIn("vkCmdDrawIndexed", submit)
+        self.assertIn("device.create_index_buffer(triangle_indices, 3", smoke)
+        self.assertIn("device.update_index_buffer(index_buffer.handle", smoke)
+        self.assertIn("draw_opaque_indexed_triangles", smoke)
+        self.assertIn("destroy_index_buffer(updated_index_buffer.handle)", smoke)
+
     def test_persistent_vertex_buffers_are_revisioned_and_fence_retired(self):
         source = (PORT / "vulkan4xenon_gpu_device.cpp").read_text(encoding="utf-8")
         public = (PORT / "xbox360_gpu_device.h").read_text(encoding="utf-8")
