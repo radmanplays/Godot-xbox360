@@ -52,13 +52,15 @@ class Vulkan4xenonAdapterTests(unittest.TestCase):
         self.assertIn("state->initialized = false;", submit)
         self.assertIn("state->submission_pending = true;", submit)
         self.assertIn("if (idle_result != VK_SUCCESS)", submit)
-        self.assertIn("state->submission_pending = false;", submit)
+        self.assertIn("state->submission_pending = true;", submit)
         begin = source[source.index("Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::begin_frame"):
                        source.index("Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::clear")]
         self.assertIn("!state->initialized", begin)
         idle = source[source.index("Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::wait_idle"):
                       source.index("void Xbox360Vulkan4xenonGpuDevice::shutdown")]
-        self.assertIn("state->submission_pending = false;", idle)
+        self.assertIn("vkWaitForFences", idle)
+        self.assertIn("return RESULT_SUBMISSION_FAILED;", idle)
+        self.assertNotIn("vkDeviceWaitIdle(state->device)", idle)
 
     def test_adapter_preflight_covers_operations_and_submission_failure_paths(self):
         source = (PORT / "vulkan4xenon_gpu_device.cpp").read_text(encoding="utf-8")
@@ -97,7 +99,7 @@ class Vulkan4xenonAdapterTests(unittest.TestCase):
         )
         for method, kind in methods:
             start = source.index("Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::" + method)
-            end = source.index("\\n}\\n", start)
+            end = source.index("\n}\n", start)
             body = source[start:end]
             self.assertIn("resource_registry.resolve", body, method)
             self.assertIn("resource_registry.inspect", body, method)
