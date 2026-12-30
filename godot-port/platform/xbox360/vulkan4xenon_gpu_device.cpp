@@ -1442,6 +1442,85 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::create_render_resources()
     result = vkCreateGraphicsPipelines(
             state->device, VK_NULL_HANDLE, 1, &pipeline_info, NULL, &state->pipeline);
     if (result != VK_SUCCESS) return from_vk(result);
+
+    VkDescriptorSetLayoutBinding texture_binding_layout;
+    memset(&texture_binding_layout, 0, sizeof(texture_binding_layout));
+    texture_binding_layout.binding = 0;
+    texture_binding_layout.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    texture_binding_layout.descriptorCount = 1;
+    texture_binding_layout.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    VkDescriptorSetLayoutCreateInfo texture_set_layout_info;
+    memset(&texture_set_layout_info, 0, sizeof(texture_set_layout_info));
+    texture_set_layout_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+    texture_set_layout_info.bindingCount = 1;
+    texture_set_layout_info.pBindings = &texture_binding_layout;
+    result = vkCreateDescriptorSetLayout(state->device, &texture_set_layout_info,
+            NULL, &state->texture_descriptor_set_layout);
+    if (result != VK_SUCCESS) return from_vk(result);
+
+    VkPipelineLayoutCreateInfo texture_layout_info;
+    memset(&texture_layout_info, 0, sizeof(texture_layout_info));
+    texture_layout_info.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+    texture_layout_info.setLayoutCount = 1;
+    texture_layout_info.pSetLayouts = &state->texture_descriptor_set_layout;
+    result = vkCreatePipelineLayout(state->device, &texture_layout_info,
+            NULL, &state->texture_pipeline_layout);
+    if (result != VK_SUCCESS) return from_vk(result);
+
+    VkShaderModuleCreateInfo texture_shader_info;
+    memset(&texture_shader_info, 0, sizeof(texture_shader_info));
+    texture_shader_info.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
+    texture_shader_info.codeSize = XBOX360_V4X_TEXTURE_VERT_SPIRV_BYTES;
+    texture_shader_info.pCode = xbox360_v4x_texture_vert_spirv;
+    result = vkCreateShaderModule(state->device, &texture_shader_info,
+            NULL, &state->texture_vertex_shader);
+    if (result != VK_SUCCESS) return from_vk(result);
+    texture_shader_info.codeSize = XBOX360_V4X_TEXTURE_FRAG_SPIRV_BYTES;
+    texture_shader_info.pCode = xbox360_v4x_texture_frag_spirv;
+    result = vkCreateShaderModule(state->device, &texture_shader_info,
+            NULL, &state->texture_fragment_shader);
+    if (result != VK_SUCCESS) return from_vk(result);
+
+    VkPipelineShaderStageCreateInfo texture_stages[2];
+    memset(texture_stages, 0, sizeof(texture_stages));
+    texture_stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    texture_stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
+    texture_stages[0].module = state->texture_vertex_shader;
+    texture_stages[0].pName = "main";
+    texture_stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    texture_stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
+    texture_stages[1].module = state->texture_fragment_shader;
+    texture_stages[1].pName = "main";
+
+    VkVertexInputBindingDescription texture_vertex_binding;
+    texture_vertex_binding.binding = 0;
+    texture_vertex_binding.stride = sizeof(TextureVertex);
+    texture_vertex_binding.inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
+    VkVertexInputAttributeDescription texture_attributes[2];
+    memset(texture_attributes, 0, sizeof(texture_attributes));
+    texture_attributes[0].location = 0;
+    texture_attributes[0].binding = 0;
+    texture_attributes[0].format = VK_FORMAT_R32G32B32A32_SFLOAT;
+    texture_attributes[0].offset = (uint32_t)offsetof(TextureVertex, position);
+    texture_attributes[1].location = 1;
+    texture_attributes[1].binding = 0;
+    texture_attributes[1].format = VK_FORMAT_R32G32_SFLOAT;
+    texture_attributes[1].offset = (uint32_t)offsetof(TextureVertex, uv);
+    VkPipelineVertexInputStateCreateInfo texture_vertex_input;
+    memset(&texture_vertex_input, 0, sizeof(texture_vertex_input));
+    texture_vertex_input.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
+    texture_vertex_input.vertexBindingDescriptionCount = 1;
+    texture_vertex_input.pVertexBindingDescriptions = &texture_vertex_binding;
+    texture_vertex_input.vertexAttributeDescriptionCount = 2;
+    texture_vertex_input.pVertexAttributeDescriptions = texture_attributes;
+
+    VkGraphicsPipelineCreateInfo texture_pipeline_info = pipeline_info;
+    texture_pipeline_info.pStages = texture_stages;
+    texture_pipeline_info.pVertexInputState = &texture_vertex_input;
+    texture_pipeline_info.layout = state->texture_pipeline_layout;
+    result = vkCreateGraphicsPipelines(state->device, VK_NULL_HANDLE, 1,
+            &texture_pipeline_info, NULL, &state->texture_pipeline);
+    if (result != VK_SUCCESS) return from_vk(result);
     return RESULT_OK;
 }
 
