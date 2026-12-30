@@ -2015,6 +2015,181 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::draw_opaque_indexed_trian
     return RESULT_OK;
 }
 
+Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::create_texture_rgba8(
+        uint32_t width, uint32_t height, const uint8_t *rgba_pixels,
+        uint32_t row_stride, bool linear_filter, ResourceReference *out_reference) {
+    if (!state || !state->initialized || state->frame_open || !out_reference)
+        return RESULT_INVALID_STATE;
+    *out_reference = ResourceReference();
+    if (!rgba_pixels || width == 0 || height == 0 || width > UINT32_MAX / 4u ||
+            row_stride < width * 4u) return RESULT_INVALID_ARGUMENT;
+
+    uint32_t native_index = Xbox360GpuResourceRegistry::MAX_VERSIONS;
+    for (uint32_t i = 0; i < Xbox360GpuResourceRegistry::MAX_VERSIONS; ++i) {
+        if (!state->persistent_textures[i].occupied) {
+            native_index = i;
+            break;
+        }
+    }
+    if (native_index == Xbox360GpuResourceRegistry::MAX_VERSIONS)
+        return RESULT_OUT_OF_MEMORY;
+
+    NativeTextureResource native;
+    Result result = allocate_native_texture_rgba8(state->physical_device, state->device,
+            state->queue, state->command_pool, state->texture_descriptor_set_layout,
+            width, height, rgba_pixels, row_stride, linear_filter, &native);
+    if (result != RESULT_OK) return result;
+
+    Xbox360GpuResourceRegistry::Handle handle;
+    const Xbox360GpuResourceRegistry::Result registry_result =
+            state->resource_registry.create(Xbox360GpuResourceRegistry::RESOURCE_TEXTURE,
+                    native.allocation_size, &handle);
+    if (registry_result != Xbox360GpuResourceRegistry::RESULT_OK) {
+        destroy_native_texture(state->device, &native);
+        return from_registry(registry_result);
+    }
+    Xbox360GpuResourceRegistry::Reference reference;
+    const Xbox360GpuResourceRegistry::Result resolve_result =
+            state->resource_registry.resolve(handle, &reference);
+    if (resolve_result != Xbox360GpuResourceRegistry::RESULT_OK) {
+        (void)state->resource_registry.destroy(handle);
+        state->completed_fence_value = state->submitted_fence_value;
+        collect_retired_resources();
+        destroy_native_texture(state->device, &native);
+        return from_registry(resolve_result);
+    }
+    native.reference = reference;
+    state->persistent_textures[native_index] = native;
+    *out_reference = from_registry_reference(reference);
+    return RESULT_OK;
+}
+
+Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::update_texture_rgba8(
+        const ResourceHandle &handle, uint32_t width, uint32_t height,
+        const uint8_t *rgba_pixels, uint32_t row_stride, bool linear_filter,
+        ResourceReference *out_reference) {
+    if (!state || !state->initialized || state->frame_open || !out_reference ||
+            !handle.is_valid()) return RESULT_INVALID_ARGUMENT;
+    *out_reference = ResourceReference();
+    if (!rgba_pixels || width == 0 || height == 0 || width > UINT32_MAX / 4u ||
+            row_stride < width * 4u) return RESULT_INVALID_ARGUMENT;
+
+    Xbox360GpuResourceRegistry::Reference current_reference;
+    Xbox360GpuResourceRegistry::Result validation =
+            state->resource_registry.resolve(to_registry_handle(handle), &current_reference);
+    if (validation != Xbox360GpuResourceRegistry::RESULT_OK) return from_registry(validation);
+    Xbox360GpuResourceRegistry::Info current_info;
+    validation = state->resource_registry.inspect(current_reference, &current_info);
+    if (validation != Xbox360GpuResourceRegistry::RESULT_OK) return from_registry(validation);
+    if (current_info.kind != Xbox360GpuResourceRegistry::RESOURCE_TEXTURE)
+        return RESULT_INVALID_ARGUMENT;
+
+    uint32_t native_index = Xbox360GpuResourceRegistry::MAX_VERSIONS;
+    for (uint32_t i = 0; i < Xbox360GpuResourceRegistry::MAX_VERSIONS; ++i) {
+        if (!state->persistent_textures[i].occupied) {
+            native_index = i;
+            break;
+        }
+    }
+    if (native_index == Xbox360GpuResourceRegistry::MAX_VERSIONS)
+        return RESULT_OUT_OF_MEMORY;
+
+    NativeTextureResource native;
+    Result result = allocate_native_texture_rgba8(state->physical_device, state->device,
+            state->queue, state->command_pool, state->texture_descriptor_set_layout,
+            width, height, rgba_pixels, row_stride, linear_filter, &native);
+    if (result != RESULT_OK) return result;
+
+    Xbox360GpuResourceRegistry::Reference next_reference;
+    const Xbox360GpuResourceRegistry::Result registry_result =
+            state->resource_registry.update(to_registry_handle(handle),
+                    native.allocation_size, &next_reference);
+    if (registry_result != Xbox360GpuResourceRegistry::RESULT_OK) {
+        destroy_native_texture(state->device, &native);
+        return from_registry(registry_result);
+    }
+    native.reference = next_reference;
+    state->persistent_textures[native_index] = native;
+    *out_reference = from_registry_reference(next_reference);
+    collect_retired_resources();
+    return RESULT_OK;
+}
+
+Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::destroy_texture(
+        const ResourceHandle &handle) {
+    if (!state || !state->initialized || state->frame_open || !handle.is_valid())
+        return RESULT_INVALID_ARGUMENT;
+    Xbox360GpuResourceRegistry::Reference current_reference;
+    Xbox360GpuResourceRegistry::Result result =
+            state->resource_registry.resolve(to_registry_handle(handle), &current_reference);
+    if (result != Xbox360GpuResourceRegistry::RESULT_OK) return from_registry(result);
+    Xbox360GpuResourceRegistry::Info current_info;
+    result = state->resource_registry.inspect(current_reference, &current_info);
+    if (result != Xbox360GpuResourceRegistry::RESULT_OK) return from_registry(result);
+    if (current_info.kind != Xbox360GpuResourceRegistry::RESOURCE_TEXTURE)
+        return RESULT_INVALID_ARGUMENT;
+    result = state->resource_registry.destroy(to_registry_handle(handle));
+    if (result != Xbox360GpuResourceRegistry::RESULT_OK) return from_registry(result);
+    collect_retired_resources();
+    return RESULT_OK;
+}
+
+Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::draw_opaque_textured_triangles(
+        const TextureVertex *vertices, uint32_t vertex_count,
+        const ResourceReference &texture_reference) {
+    if (!state || !state->initialized || !state->frame_open || !state->clear_set ||
+            state->frame_rejected || state->vertex_count != 0 ||
+            state->frame_uses_persistent_vertex_buffer || state->frame_uses_index_buffer ||
+            state->frame_uses_texture) {
+        if (state) state->frame_rejected = true;
+        return RESULT_INVALID_STATE;
+    }
+    if (!vertices || vertex_count == 0 || vertex_count % 3u != 0u ||
+            vertex_count > state->vertex_capacity || !texture_reference.is_valid()) {
+        state->frame_rejected = true;
+        return RESULT_INVALID_ARGUMENT;
+    }
+    for (uint32_t i = 0; i < vertex_count; ++i) {
+        if (!finite_float(vertices[i].position[0]) ||
+                !finite_float(vertices[i].position[1]) ||
+                !finite_float(vertices[i].position[2]) ||
+                !finite_float(vertices[i].position[3]) ||
+                !finite_float(vertices[i].uv[0]) || !finite_float(vertices[i].uv[1]) ||
+                vertices[i].position[3] <= 0.0f ||
+                vertices[i].uv[0] < 0.0f || vertices[i].uv[0] > 1.0f ||
+                vertices[i].uv[1] < 0.0f || vertices[i].uv[1] > 1.0f) {
+            state->frame_rejected = true;
+            return RESULT_INVALID_ARGUMENT;
+        }
+    }
+    const int native_index = find_native_texture(texture_reference);
+    if (native_index < 0) {
+        state->frame_rejected = true;
+        return RESULT_INVALID_ARGUMENT;
+    }
+
+    Xbox360GpuFramePreflight::Operation operation;
+    operation.type = Xbox360GpuFramePreflight::OP_TEXTURED_TRIANGLES;
+    operation.vertex_count = vertex_count;
+    operation.upload_bytes = (uint64_t)vertex_count * sizeof(TextureVertex);
+    if (state->frame_preflight.record(operation) != Xbox360GpuFramePreflight::RESULT_OK) {
+        state->frame_rejected = true;
+        return RESULT_OUT_OF_MEMORY;
+    }
+    const Xbox360GpuResourceRegistry::Result pin_result =
+            state->resource_registry.pin(to_registry_reference(texture_reference));
+    if (pin_result != Xbox360GpuResourceRegistry::RESULT_OK) {
+        state->frame_rejected = true;
+        return from_registry(pin_result);
+    }
+    memcpy(state->mapped_vertices, vertices,
+            (size_t)vertex_count * sizeof(TextureVertex));
+    state->frame_uses_texture = true;
+    state->textured_vertex_count = vertex_count;
+    state->frame_texture_reference = to_registry_reference(texture_reference);
+    return RESULT_OK;
+}
+
 Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::submit_and_present() {
     if (!state) return RESULT_INVALID_STATE;
     if (!state->initialized || !state->frame_open ||
