@@ -19,6 +19,7 @@ for required in \
   "$XSDK_ROOT/tools/elf2xex.py" \
   "$XSDK_TOOLCHAIN/bin/powerpc-xsdk-elf-g++" \
   "$XSDK_TOOLCHAIN/bin/powerpc-xsdk-elf-gcc" \
+  "$XSDK_TOOLCHAIN/bin/powerpc-xsdk-elf-objdump" \
   "$V4X_ROOT/include/vulkan4xenon.h" \
   "$V4X_ROOT/third_party/vulkan-headers/include/vulkan/vulkan.h" \
   "$V4X_ROOT/build/libvulkan4xenon.a"; do
@@ -35,6 +36,7 @@ INCLUDES=(
   -I"$V4X_ROOT/third_party/vulkan-headers/include"
   -I"$XSDK_ROOT/include"
 )
+"$CXX" -dumpmachine | grep -Fx powerpc-xsdk-elf
 mkdir -p "$BUILD_DIR"
 
 "$CXX" $ARFLAGS -std=gnu++11 "${INCLUDES[@]}" \
@@ -64,7 +66,7 @@ mkdir -p "$BUILD_DIR"
 python3 "$XSDK_ROOT/tools/elf2xex.py" \
   --title-id 474F4433 \
   --title-name "Godot Vulkan4xenon Smoke" \
-  --title-version 0.1.0.0 \
+  --version 0.1.0.0 \
   "$BUILD_DIR/xbox360_vulkan4xenon_smoke.elf" \
   "$BUILD_DIR/xbox360_vulkan4xenon_smoke.xex"
 
