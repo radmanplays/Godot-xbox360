@@ -844,26 +844,20 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::submit_and_present() {
     if (!state || !state->initialized || !state->frame_open ||
             !state->clear_set || state->frame_rejected) return RESULT_INVALID_STATE;
 
+    /* Do not let the CPU overwrite the single mapped vertex buffer while
+     * an earlier submission may still be reading it. Any wait failure makes
+     * this one-buffer adapter unavailable until full device teardown. */
     VkResult result = vkWaitForFences(
             state->device, 1, &state->frame_fence, VK_TRUE, 10000000000ull);
     if (result != VK_SUCCESS) {
+        state->initialized = false;
         state->frame_open = false;
         return from_vk(result);
     }
 
-    result = vkAcquireNextImageKHR(state->device, state->swapchain,
-            10000000000ull, state->image_acquired, VK_NULL_HANDLE, &state->image_index);
-    if (result != VK_SUCCESS && result != VK_SUBOPTIMAL_KHR) {
-        state->frame_open = false;
-        return from_vk(result);
-    }
-    result = vkResetFences(state->device, 1, &state->frame_fence);
-    if (result != VK_SUCCESS) {
-        state->frame_open = false;
-        return from_vk(result);
-    }
     result = vkResetCommandBuffer(state->command_buffer, 0);
     if (result != VK_SUCCESS) {
+        state->initialized = false;
         state->frame_open = false;
         return from_vk(result);
     }
@@ -908,6 +902,24 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::submit_and_present() {
     vkCmdEndRenderPass(state->command_buffer);
     result = vkEndCommandBuffer(state->command_buffer);
     if (result != VK_SUCCESS) {
+        state->initialized = false;
+        state->frame_open = false;
+        return from_vk(result);
+    }
+
+    /* Acquire only after all fallible command recording has completed. Once
+     * acquisition signals its semaphore, any submit failure is fatal to this
+     * single-semaphore adapter; disable reuse and tear down the device. */
+    result = vkAcquireNextImageKHR(state->device, state->swapchain,
+            10000000000ull, state->image_acquired, VK_NULL_HANDLE, &state->image_index);
+    if (result != VK_SUCCESS && result != VK_SUBOPTIMAL_KHR) {
+        state->initialized = false;
+        state->frame_open = false;
+        return from_vk(result);
+    }
+    result = vkResetFences(state->device, 1, &state->frame_fence);
+    if (result != VK_SUCCESS) {
+        state->initialized = false;
         state->frame_open = false;
         return from_vk(result);
     }
@@ -925,6 +937,7 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::submit_and_present() {
     submit.pSignalSemaphores = &state->render_complete;
     result = vkQueueSubmit(state->queue, 1, &submit, state->frame_fence);
     if (result != VK_SUCCESS) {
+        state->initialized = false;
         state->frame_open = false;
         return from_vk(result);
     }
@@ -945,11 +958,17 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::submit_and_present() {
          * while presentation still owns it; a later ring-buffer milestone
          * can relax this without changing the neutral interface. */
         const VkResult idle_result = vkQueueWaitIdle(state->queue);
-        state->submission_pending = false;
         state->frame_open = false;
-        if (idle_result != VK_SUCCESS) return from_vk(idle_result);
+        if (idle_result != VK_SUCCESS) {
+            state->initialized = false;
+            return from_vk(idle_result);
+        }
+        state->submission_pending = false;
         return RESULT_OK;
     }
+    /* A failed present may leave the render-complete semaphore signaled and
+     * the submitted vertex buffer in use. Never reuse either until shutdown. */
+    state->initialized = false;
     state->frame_open = false;
     return from_vk(result);
 }
@@ -963,14 +982,16 @@ void Xbox360Vulkan4xenonGpuDevice::abort_frame() {
 }
 
 Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::wait_idle(uint32_t timeout_ms) {
-    if (!state || !state->initialized) return RESULT_INVALID_STATE;
+    if (!state || state->device == VK_NULL_HANDLE) return RESULT_INVALID_STATE;
     if (state->submission_pending && timeout_ms != 0) {
         const uint64_t timeout_ns = (uint64_t)timeout_ms * 1000000ull;
         const VkResult fence_result = vkWaitForFences(
                 state->device, 1, &state->frame_fence, VK_TRUE, timeout_ns);
         if (fence_result != VK_SUCCESS) return from_vk(fence_result);
     }
-    return from_vk(vkDeviceWaitIdle(state->device));
+    const VkResult idle_result = vkDeviceWaitIdle(state->device);
+    if (idle_result == VK_SUCCESS) state->submission_pending = false;
+    return from_vk(idle_result);
 }
 
 void Xbox360Vulkan4xenonGpuDevice::shutdown() {
