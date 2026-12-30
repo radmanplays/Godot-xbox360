@@ -2560,6 +2560,7 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::submit_and_present() {
     uint32_t frame_vertex_count = state->vertex_count;
     uint32_t frame_index_count = 0;
     bool textured_frame = false;
+    bool affine_frame = false;
 
     if (state->frame_uses_persistent_vertex_buffer) {
         const int native_index = find_native_vertex_buffer(
@@ -2609,6 +2610,18 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::submit_and_present() {
         frame_vertex_buffer = state->vertex_buffer;
         frame_vertex_count = state->textured_vertex_count;
         textured_frame = true;
+    }
+
+    if (state->frame_uses_affine) {
+        if (!state->transform_pipeline_ready ||
+                state->transform_descriptor_set == VK_NULL_HANDLE) {
+            state->frame_rejected = true;
+            fail_frame_preflight(state->frame_preflight);
+            return RESULT_INVALID_STATE;
+        }
+        frame_vertex_buffer = state->vertex_buffer;
+        frame_vertex_count = state->affine_vertex_count;
+        affine_frame = true;
     }
 
     /* This adapter deliberately runs one frame at a time. Any failure while
@@ -2688,8 +2701,8 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::submit_and_present() {
 
     if (frame_vertex_count > 0) {
         const VkDeviceSize offset = 0;
-        const VkPipeline selected_pipeline = textured_frame ?
-                state->texture_pipeline : state->pipeline;
+        const VkPipeline selected_pipeline = textured_frame ? state->texture_pipeline :
+                (affine_frame ? state->transform_pipeline : state->pipeline);
         vkCmdBindPipeline(state->command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
                 selected_pipeline);
         vkCmdBindVertexBuffers(state->command_buffer, 0, 1, &frame_vertex_buffer, &offset);
@@ -2698,6 +2711,11 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::submit_and_present() {
             vkCmdBindDescriptorSets(state->command_buffer,
                     VK_PIPELINE_BIND_POINT_GRAPHICS, state->texture_pipeline_layout,
                     0, 1, &frame_texture_descriptor, 0, NULL);
+            vkCmdDraw(state->command_buffer, frame_vertex_count, 1, 0, 0);
+        } else if (affine_frame) {
+            vkCmdBindDescriptorSets(state->command_buffer,
+                    VK_PIPELINE_BIND_POINT_GRAPHICS, state->transform_pipeline_layout,
+                    0, 1, &state->transform_descriptor_set, 0, NULL);
             vkCmdDraw(state->command_buffer, frame_vertex_count, 1, 0, 0);
         } else if (frame_index_count > 0) {
             vkCmdBindIndexBuffer(state->command_buffer, frame_index_buffer,
