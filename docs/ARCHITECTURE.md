@@ -54,13 +54,13 @@ The CPU renderer remains the reference and correctness fallback. The experimenta
 
 ## Vulkan4xenon adapter prototype
 
-The Vulkan4xenon work currently lives beside the live Godot renderer, not inside it. `Xbox360GpuDevice` is the API-neutral lifecycle/frame boundary; `Xbox360Vulkan4xenonGpuDevice` privately owns the Vulkan4xenon instance, device, swapchain, render resources and submission objects for a standalone clear/opaque-triangle smoke title. The pinned shader fixtures are bundled with that test executable, and CI builds a separate `xbox360_vulkan4xenon_smoke.xex`.
+The Vulkan4xenon work currently lives beside the live Godot renderer, not inside it. `Xbox360GpuDevice` is the API-neutral lifecycle/frame boundary; `Xbox360Vulkan4xenonGpuDevice` privately owns the Vulkan4xenon instance, device, display surface/swapchain, render resources and submission objects for a standalone smoke title. It supports transient opaque triangles, revisioned persistent vertex/index buffers (including indexed draws), and a restricted RGBA8 sampled-texture path with one mip, opaque alpha, nearest/linear filtering and clamp-to-edge. The pinned triangle and textured-triangle SPIR-V/xost fixtures are bundled with the executable, and CI builds a separate `xbox360_vulkan4xenon_smoke.xex`.
 
-Two host-testable building blocks describe the future renderer contract without making the live rasterizer depend on Vulkan:
-- `Xbox360GpuResourceRegistry` tracks resource handles, revisions, memory accounting and fence-deferred retirement. It returns retired revision identities for the backend to destroy after the last-use fence.
-- `Xbox360GpuFramePreflight` models whole-frame acceptance for the first clear/opaque-triangle subset and rejects frames containing unsupported operations or capacity overflow.
+Two API-neutral building blocks describe the renderer contract without exposing Vulkan types to Godot:
+- `Xbox360GpuResourceRegistry` tracks typed handles/revisions, byte budgets, recording pins and fence-deferred retirement. The standalone adapter connects this bookkeeping to native vertex, index and image allocations and destroys exact retired revisions after their last-use serial completes.
+- `Xbox360GpuFramePreflight` accepts the supported clear/triangle operations, accounts command/vertex/upload budgets, rejects late unsupported operations and reaches its submitted state only after adapter submission, presentation and queue-idle completion.
 
-Neither component is wired into all `RasterizerXbox360` callbacks. The registry does not allocate native Vulkan resources or map Godot RIDs, and preflight does not retain draw payloads or CPU replay commands. The adapter is not compiled into the Godot platform target or selected at runtime. Physical-console smoke, ownership coexistence with the current xSDK presenter, and repeated clean teardown remain prerequisites before integration. See `GPU_RENDERER_BACKEND_DECISION.md` and `GPU_RENDERER_COMPATIBILITY.md`.
+Neither component is wired into all `RasterizerXbox360` callbacks. The registry does not map Godot RIDs/storage callbacks, and preflight does not retain draw payloads or CPU replay commands. The adapter is not compiled into the Godot platform target or selected at runtime. Physical-console smoke, ownership coexistence with the current xSDK presenter, visible texture sampling, repeated clean teardown, pixel parity and performance remain prerequisites before integration. See `GPU_RENDERER_BACKEND_DECISION.md` and `GPU_RENDERER_COMPATIBILITY.md`.
 
 ## Why a CPU renderer first?
 
