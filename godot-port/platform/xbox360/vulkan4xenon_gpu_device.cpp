@@ -1181,7 +1181,24 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::draw_opaque_vertex_buffer
 
 Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::submit_and_present() {
     if (!state || !state->initialized || !state->frame_open ||
-            !state->clear_set || state->frame_rejected) return RESULT_INVALID_STATE;
+            !state->clear_set || state->frame_rejected) {
+        cancel_frame_resource_pin();
+        return RESULT_INVALID_STATE;
+    }
+
+    VkBuffer frame_vertex_buffer = state->vertex_buffer;
+    uint32_t frame_vertex_count = state->vertex_count;
+    if (state->frame_uses_persistent_vertex_buffer) {
+        const int native_index = find_native_vertex_buffer(
+                from_registry_reference(state->frame_resource_reference));
+        if (native_index < 0) {
+            state->frame_rejected = true;
+            cancel_frame_resource_pin();
+            return RESULT_INVALID_STATE;
+        }
+        frame_vertex_buffer = state->persistent_vertex_buffers[(uint32_t)native_index].buffer;
+        frame_vertex_count = state->persistent_vertex_count;
+    }
 
     /* Do not let the CPU overwrite the single mapped vertex buffer while
      * an earlier submission may still be reading it. Any wait failure makes
@@ -1189,6 +1206,7 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::submit_and_present() {
     VkResult result = vkWaitForFences(
             state->device, 1, &state->frame_fence, VK_TRUE, 10000000000ull);
     if (result != VK_SUCCESS) {
+        cancel_frame_resource_pin();
         state->initialized = false;
         state->frame_open = false;
         return from_vk(result);
@@ -1242,11 +1260,11 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::submit_and_present() {
     pass.clearValueCount = 2;
     pass.pClearValues = clears;
     vkCmdBeginRenderPass(state->command_buffer, &pass, VK_SUBPASS_CONTENTS_INLINE);
-    if (state->vertex_count > 0) {
+    if (frame_vertex_count > 0) {
         const VkDeviceSize offset = 0;
         vkCmdBindPipeline(state->command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, state->pipeline);
-        vkCmdBindVertexBuffers(state->command_buffer, 0, 1, &state->vertex_buffer, &offset);
-        vkCmdDraw(state->command_buffer, state->vertex_count, 1, 0, 0);
+        vkCmdBindVertexBuffers(state->command_buffer, 0, 1, &frame_vertex_buffer, &offset);
+        vkCmdDraw(state->command_buffer, frame_vertex_count, 1, 0, 0);
     }
     vkCmdEndRenderPass(state->command_buffer);
     result = vkEndCommandBuffer(state->command_buffer);
@@ -1263,6 +1281,25 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::submit_and_present() {
         return from_vk(result);
     }
 
+    uint64_t resource_fence_value = 0;
+    if (state->frame_uses_persistent_vertex_buffer) {
+        if (state->submitted_fence_value == UINT64_MAX) {
+            cancel_frame_resource_pin();
+            state->initialized = false;
+            state->frame_open = false;
+            return RESULT_INVALID_STATE;
+        }
+        resource_fence_value = state->submitted_fence_value + 1u;
+        const Xbox360GpuResourceRegistry::Result pin_result =
+                state->resource_registry.mark_submitted(
+                        state->frame_resource_reference, resource_fence_value);
+        if (pin_result != Xbox360GpuResourceRegistry::RESULT_OK) {
+            state->initialized = false;
+            state->frame_open = false;
+            return from_registry(pin_result);
+        }
+    }
+
     const VkPipelineStageFlags wait_stage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
     VkSubmitInfo submit;
     memset(&submit, 0, sizeof(submit));
@@ -1276,9 +1313,22 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::submit_and_present() {
     submit.pSignalSemaphores = &state->render_complete;
     result = vkQueueSubmit(state->queue, 1, &submit, state->frame_fence);
     if (result != VK_SUCCESS) {
+        if (resource_fence_value != 0) {
+            /* Queue submission failed, so this fence value has no GPU use. */
+            state->completed_fence_value = resource_fence_value;
+            collect_retired_resources();
+        } else {
+            cancel_frame_resource_pin();
+        }
         state->initialized = false;
         state->frame_open = false;
         return from_vk(result);
+    }
+    if (resource_fence_value != 0) {
+        state->submitted_fence_value = resource_fence_value;
+        state->frame_uses_persistent_vertex_buffer = false;
+        state->persistent_vertex_count = 0;
+        state->frame_resource_reference = Xbox360GpuResourceRegistry::Reference();
     }
     state->submission_pending = true;
 
@@ -1303,6 +1353,8 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::submit_and_present() {
             return from_vk(idle_result);
         }
         state->submission_pending = false;
+        state->completed_fence_value = state->submitted_fence_value;
+        collect_retired_resources();
         return RESULT_OK;
     }
     /* A failed present may leave the render-complete semaphore signaled and
@@ -1314,7 +1366,9 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::submit_and_present() {
 
 void Xbox360Vulkan4xenonGpuDevice::abort_frame() {
     if (!state) return;
+    cancel_frame_resource_pin();
     state->vertex_count = 0;
+    state->persistent_vertex_count = 0;
     state->clear_set = false;
     state->frame_rejected = true;
     state->frame_open = false;
@@ -1329,7 +1383,11 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::wait_idle(uint32_t timeou
         if (fence_result != VK_SUCCESS) return from_vk(fence_result);
     }
     const VkResult idle_result = vkDeviceWaitIdle(state->device);
-    if (idle_result == VK_SUCCESS) state->submission_pending = false;
+    if (idle_result == VK_SUCCESS) {
+        state->submission_pending = false;
+        state->completed_fence_value = state->submitted_fence_value;
+        collect_retired_resources();
+    }
     return from_vk(idle_result);
 }
 
