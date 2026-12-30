@@ -12,6 +12,7 @@
 
 #include "vulkan4xenon_smoke_shaders.h"
 #include "xbox360_gpu_resource_registry.h"
+#include "xbox360_gpu_frame_preflight.h"
 #include "xsdk/log.h"
 
 namespace {
@@ -273,6 +274,7 @@ struct Xbox360Vulkan4xenonGpuDevice::State {
     uint32_t persistent_vertex_count;
     Xbox360GpuResourceRegistry::Reference frame_resource_reference;
     Xbox360GpuResourceRegistry resource_registry;
+    Xbox360GpuFramePreflight frame_preflight;
     NativeVertexBufferResource persistent_vertex_buffers[Xbox360GpuResourceRegistry::MAX_VERSIONS];
 
     State() :
@@ -970,6 +972,11 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::initialize(const Config &
     state = new (std::nothrow) State();
     if (!state) return RESULT_OUT_OF_MEMORY;
 
+    Xbox360GpuFramePreflight::Config preflight_config;
+    preflight_config.max_vertices = config.max_frame_vertices;
+    preflight_config.max_upload_bytes = required_vertex_bytes(config.max_frame_vertices);
+    state->frame_preflight = Xbox360GpuFramePreflight(preflight_config);
+
     Result result = create_instance_and_surface();
     if (result == RESULT_OK) result = query_capabilities();
     if (result == RESULT_OK)
@@ -1004,14 +1011,29 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::begin_frame() {
     state->frame_resource_reference = Xbox360GpuResourceRegistry::Reference();
     state->clear_set = false;
     state->frame_rejected = false;
+    if (state->frame_preflight.begin_frame() != Xbox360GpuFramePreflight::RESULT_OK)
+        return RESULT_INVALID_STATE;
     state->frame_open = true;
     return RESULT_OK;
 }
 
 Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::clear(uint32_t argb8) {
-    if (!state || !state->frame_open || state->frame_rejected || state->vertex_count != 0)
+    if (!state || !state->frame_open || state->frame_rejected ||
+            state->vertex_count != 0 || state->frame_uses_persistent_vertex_buffer)
         return RESULT_INVALID_STATE;
-    if ((argb8 >> 24) != 0xFFu) return RESULT_UNSUPPORTED;
+    if ((argb8 >> 24) != 0xFFu) {
+        Xbox360GpuFramePreflight::Operation unsupported;
+        unsupported.type = Xbox360GpuFramePreflight::OP_UNKNOWN;
+        (void)state->frame_preflight.record(unsupported);
+        state->frame_rejected = true;
+        return RESULT_UNSUPPORTED;
+    }
+    Xbox360GpuFramePreflight::Operation operation;
+    operation.type = Xbox360GpuFramePreflight::OP_CLEAR;
+    if (state->frame_preflight.record(operation) != Xbox360GpuFramePreflight::RESULT_OK) {
+        state->frame_rejected = true;
+        return RESULT_UNSUPPORTED;
+    }
     state->clear_argb = argb8;
     state->clear_set = true;
     return RESULT_OK;
@@ -1030,6 +1052,14 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::draw_opaque_triangles(
     }
     if (state->vertex_count > state->vertex_capacity ||
             vertex_count > state->vertex_capacity - state->vertex_count) {
+        state->frame_rejected = true;
+        return RESULT_OUT_OF_MEMORY;
+    }
+    Xbox360GpuFramePreflight::Operation operation;
+    operation.type = Xbox360GpuFramePreflight::OP_OPAQUE_TRIANGLES;
+    operation.vertex_count = vertex_count;
+    operation.upload_bytes = required_vertex_bytes(vertex_count);
+    if (state->frame_preflight.record(operation) != Xbox360GpuFramePreflight::RESULT_OK) {
         state->frame_rejected = true;
         return RESULT_OUT_OF_MEMORY;
     }
@@ -1169,6 +1199,13 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::draw_opaque_vertex_buffer
         return RESULT_INVALID_ARGUMENT;
     }
 
+    Xbox360GpuFramePreflight::Operation operation;
+    operation.type = Xbox360GpuFramePreflight::OP_PERSISTENT_VERTEX_BUFFER;
+    operation.vertex_count = vertex_count;
+    if (state->frame_preflight.record(operation) != Xbox360GpuFramePreflight::RESULT_OK) {
+        state->frame_rejected = true;
+        return RESULT_OUT_OF_MEMORY;
+    }
     const Xbox360GpuResourceRegistry::Result result =
             state->resource_registry.pin(to_registry_reference(reference));
     if (result != Xbox360GpuResourceRegistry::RESULT_OK) {
@@ -1186,6 +1223,13 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::submit_and_present() {
             !state->clear_set || state->frame_rejected) {
         cancel_frame_resource_pin();
         return RESULT_INVALID_STATE;
+    }
+
+    if (state->frame_preflight.finish_preflight() !=
+            Xbox360GpuFramePreflight::RESULT_OK) {
+        state->frame_rejected = true;
+        cancel_frame_resource_pin();
+        return RESULT_UNSUPPORTED;
     }
 
     VkBuffer frame_vertex_buffer = state->vertex_buffer;
