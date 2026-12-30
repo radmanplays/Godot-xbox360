@@ -4,6 +4,7 @@
 
 #include "xenos_gpu_backend.h"
 #include "xenos_triangle_shaders.h"
+#include "xenos_vertex_format.h"
 
 #include "xsdk/log.h"
 
@@ -13,22 +14,22 @@
 
 namespace {
 
-static const uint32_t XENOS_VERTEX_STRIDE = 8u * sizeof(float);
+static const uint32_t XENOS_VERTEX_STRIDE = 5u * sizeof(uint32_t);
 static const uint32_t XENOS_VERTEX_BUFFER_BYTES =
         (uint32_t)Xbox360XenosGpuBackend::GPU_VERTEX_CAPACITY * XENOS_VERTEX_STRIDE;
+static const uint32_t XENOS_INDEX_BUFFER_BYTES =
+        (uint32_t)Xbox360XenosGpuBackend::GPU_INDEX_BUFFER_BYTES;
 
 static const XsdkVertexElement xenos_vertex_layout[] = {
     { XSDK_USAGE_POSITION, 0, XSDK_VERTEX_FLOAT4, 0, 0, { 0, 0, 0, 0 }, false },
-    { XSDK_USAGE_COLOR, 0, XSDK_VERTEX_FLOAT4, 0, 4u * sizeof(float), { 0, 0, 0, 0 }, false },
+    /* xSDK's tested big-endian byte layout: RGBA bytes plus W,Z,Y,X picks. */
+    { XSDK_USAGE_COLOR, 0, XSDK_VERTEX_UBYTE4N, 0, 4u * sizeof(float),
+            { XSDK_COMPONENT_W, XSDK_COMPONENT_Z, XSDK_COMPONENT_Y, XSDK_COMPONENT_X }, false },
 };
 static const uint32_t xenos_vertex_strides[] = { XENOS_VERTEX_STRIDE };
 
 static bool xenos_float_is_finite(float p_value) {
     return p_value == p_value && p_value <= FLT_MAX && p_value >= -FLT_MAX;
-}
-
-static float xenos_color_channel(uint32_t p_argb, uint32_t p_shift) {
-    return (float)((p_argb >> p_shift) & 0xFFu) * (1.0f / 255.0f);
 }
 
 } // namespace
@@ -40,11 +41,29 @@ Xbox360XenosGpuBackend::Xbox360XenosGpuBackend() {
     memset(&scene_depth_state, 0, sizeof(scene_depth_state));
     memset(&raster_state, 0, sizeof(raster_state));
     memset(&blend_state, 0, sizeof(blend_state));
-    vertex_buffer = NULL;
+    for (uint32_t i = 0; i < GPU_FRAME_SLOTS; ++i) {
+        vertex_buffers[i] = NULL;
+        index_buffers[i] = NULL;
+    }
+    pending_index = 0;
+    pending_index_valid = false;
+    frame_slot = GPU_FRAME_SLOTS - 1;
+    frame_slot_ready = false;
     width = 0;
     height = 0;
     clear_color = 0xFF000000u;
     initialized = false;
+    stats_frames = 0;
+    memset(&previous_stats, 0, sizeof(previous_stats));
+    last_system_draws = 0;
+    last_resolve_clear_color = 0xFF000000u;
+    frame_background_vertices = 0;
+    background_quads_drawn = 0;
+    background_quads_reused = 0;
+    previous_background_quads_drawn = 0;
+    previous_background_quads_reused = 0;
+    previous_frame_resolved = false;
+    reuse_edram_clear_candidate = false;
     vertex_shader_loaded = false;
     pixel_shader_loaded = false;
 }
@@ -92,12 +111,22 @@ bool Xbox360XenosGpuBackend::initialize(uint32_t p_width, uint32_t p_height) {
         return false;
     }
 
-    vertex_buffer = xsdk_gpu_alloc(XENOS_VERTEX_BUFFER_BYTES);
-    if (!vertex_buffer) {
-        xsdk_log_write("godot xenos: unable to allocate %u bytes for scene vertices",
-                (unsigned)XENOS_VERTEX_BUFFER_BYTES);
+    if (!vertex_indexer.initialize(GPU_VERTEX_CAPACITY, GPU_HASH_CAPACITY)) {
+        xsdk_log_write("godot xenos: unable to allocate the frame-local vertex indexer");
         finalize();
         return false;
+    }
+
+    for (uint32_t i = 0; i < GPU_FRAME_SLOTS; ++i) {
+        vertex_buffers[i] = (volatile uint32_t *)xsdk_gpu_alloc(XENOS_VERTEX_BUFFER_BYTES);
+        index_buffers[i] = (volatile uint32_t *)xsdk_gpu_alloc(XENOS_INDEX_BUFFER_BYTES);
+        if (!vertex_buffers[i] || !index_buffers[i]) {
+            xsdk_log_write("godot xenos: unable to allocate frame slot %u (vertex %u, index %u bytes)",
+                    (unsigned)i, (unsigned)XENOS_VERTEX_BUFFER_BYTES,
+                    (unsigned)XENOS_INDEX_BUFFER_BYTES);
+            finalize();
+            return false;
+        }
     }
 
     XsdkDepthStencil background_depth;
@@ -141,7 +170,59 @@ bool Xbox360XenosGpuBackend::initialize(uint32_t p_width, uint32_t p_height) {
 }
 
 void Xbox360XenosGpuBackend::begin_frame() {
-    frame_plan.begin_frame(initialized, GPU_VERTEX_CAPACITY);
+    frame_slot = (frame_slot + 1u) % GPU_FRAME_SLOTS;
+    frame_slot_ready = initialized;
+    Xbox360XenosFenceGuard &slot_fence = frame_fences[frame_slot];
+    if (frame_slot_ready && slot_fence.is_pending()) {
+        const uint32_t fence = slot_fence.fence();
+        if (!xsdk_gpu_fence_done(fence)) {
+            const NTSTATUS status = xsdk_gpu_wait(fence, GPU_FRAME_WAIT_MS);
+            if (!NT_SUCCESS(status)) {
+                xsdk_log_write("godot xenos: frame slot %u fence %u timed out: 0x%08X; disabling GPU draws",
+                        (unsigned)frame_slot, (unsigned)fence, (unsigned)status);
+                initialized = false;
+                frame_slot_ready = false;
+            }
+        }
+        if (frame_slot_ready) slot_fence.complete();
+    }
+    /* Snapshot the xSDK counters each frame. This is a CPU-side window
+     * close/reopen, not a GPU wait. XSDK_GPU_STATS.system_draws increments when
+     * XAM submits Guide commands that overwrite eDRAM between title frames. */
+    reuse_edram_clear_candidate = false;
+    if (initialized) {
+        XsdkGpuStats current_stats;
+        memset(&current_stats, 0, sizeof(current_stats));
+        xsdk_gpu_stats(&current_stats);
+        reuse_edram_clear_candidate = previous_frame_resolved &&
+                current_stats.system_draws == last_system_draws;
+        last_system_draws = current_stats.system_draws;
+        if (++stats_frames >= 300u) {
+            xsdk_log_write("XENOS PERF: frames=300 swaps=%u system_draws=%u waits=%u waited_us=%llu kicks=%u dwords=%llu bg_drawn=%u bg_reused=%u swap_fence=%u landed=%u",
+                    (unsigned)(current_stats.swaps - previous_stats.swaps),
+                    (unsigned)(current_stats.system_draws - previous_stats.system_draws),
+                    (unsigned)(current_stats.waits - previous_stats.waits),
+                    (unsigned long long)(current_stats.waited_us - previous_stats.waited_us),
+                    (unsigned)(current_stats.kicks - previous_stats.kicks),
+                    (unsigned long long)(current_stats.dwords - previous_stats.dwords),
+                    (unsigned)(background_quads_drawn - previous_background_quads_drawn),
+                    (unsigned)(background_quads_reused - previous_background_quads_reused),
+                    (unsigned)current_stats.swap_fence,
+                    (unsigned)current_stats.swap_fence_landed);
+            previous_stats = current_stats;
+            previous_background_quads_drawn = background_quads_drawn;
+            previous_background_quads_reused = background_quads_reused;
+            stats_frames = 0;
+        }
+    }
+    frame_background_vertices = 0;
+    /* Three vertex buffers match the three display buffers. The GPU can keep
+     * up to two resolves queued while the CPU prepares later frames; wait only
+     * when a slot is about to be reused, never immediately after submission. */
+    frame_plan.begin_frame(frame_slot_ready, GPU_VERTEX_CAPACITY);
+    vertex_indexer.reset();
+    pending_index = 0;
+    pending_index_valid = false;
     clear_color = 0xFF000000u;
 }
 
@@ -172,9 +253,41 @@ void Xbox360XenosGpuBackend::reject_transparent_draw() {
     (void)frame_plan.record_transparent_draw();
 }
 
+bool Xbox360XenosGpuBackend::append_index(uint32_t p_index) {
+    if (p_index >= GPU_VERTEX_CAPACITY || !index_buffers[frame_slot] || !frame_slot_ready) {
+        frame_plan.reject(XBOX360_XENOS_REJECT_VERTEX_CAPACITY);
+        return false;
+    }
+
+    /* The plan's bounded stream count is the number of 16-bit index entries.
+     * Two indices are written together as one volatile big-endian 32-bit word
+     * because xsdk GPU memory must not receive ordinary 16-bit stores. */
+    const uint32_t index_offset = frame_plan.vertex_count();
+    if (!frame_plan.record_vertices(1)) return false;
+    volatile uint32_t *indices = index_buffers[frame_slot];
+    if ((index_offset & 1u) == 0u) {
+        pending_index = p_index;
+        pending_index_valid = true;
+    } else {
+        if (!pending_index_valid) {
+            frame_plan.reject(XBOX360_XENOS_REJECT_INVALID_ORDER);
+            return false;
+        }
+        indices[index_offset >> 1] = xbox360_xenos_pack_indices_be(
+                (uint16_t)pending_index, (uint16_t)p_index);
+        pending_index_valid = false;
+    }
+    return true;
+}
+
 bool Xbox360XenosGpuBackend::append_vertex(
         float p_x, float p_y, float p_z, float p_w, uint32_t p_argb) {
-    if (!vertex_buffer || fence_guard.blocks_gpu_buffer_writes() || !frame_plan.can_append(1)) {
+    static_assert(sizeof(GpuVertex) == XENOS_VERTEX_STRIDE,
+            "Xenos vertex layout and upload stride must agree");
+    static_assert(sizeof(Xbox360XenosVertexKey) == XENOS_VERTEX_STRIDE,
+            "Xenos vertex key and GPU vertex layouts must agree");
+    if (!vertex_buffers[frame_slot] || !index_buffers[frame_slot] || !frame_slot_ready ||
+            frame_fences[frame_slot].blocks_gpu_buffer_writes() || !frame_plan.can_append(1)) {
         frame_plan.reject(XBOX360_XENOS_REJECT_VERTEX_CAPACITY);
         return false;
     }
@@ -193,19 +306,31 @@ bool Xbox360XenosGpuBackend::append_vertex(
         return false;
     }
 
-    const uint32_t vertex_index = frame_plan.vertex_count();
-    if (!frame_plan.record_vertices(1)) return false;
-    volatile GpuVertex *vertices = (volatile GpuVertex *)vertex_buffer;
-    volatile GpuVertex &vertex = vertices[vertex_index];
-    vertex.position[0] = clip_x;
-    vertex.position[1] = clip_y;
-    vertex.position[2] = clip_z;
-    vertex.position[3] = p_w;
-    vertex.color[0] = xenos_color_channel(p_argb, 16);
-    vertex.color[1] = xenos_color_channel(p_argb, 8);
-    vertex.color[2] = xenos_color_channel(p_argb, 0);
-    vertex.color[3] = xenos_color_channel(p_argb, 24);
-    return true;
+    GpuVertex candidate;
+    candidate.position[0] = clip_x;
+    candidate.position[1] = clip_y;
+    candidate.position[2] = clip_z;
+    candidate.position[3] = p_w;
+    candidate.color_rgba = xbox360_xenos_pack_argb_ubyte4n(p_argb);
+    Xbox360XenosVertexKey key;
+    memcpy(key.words, &candidate, sizeof(candidate));
+
+    uint32_t vertex_index = 0;
+    bool inserted = false;
+    if (!vertex_indexer.find_or_insert(key, vertex_index, inserted)) {
+        frame_plan.reject(XBOX360_XENOS_REJECT_VERTEX_CAPACITY);
+        return false;
+    }
+    if (inserted) {
+        volatile GpuVertex *vertices = (volatile GpuVertex *)vertex_buffers[frame_slot];
+        volatile GpuVertex &vertex = vertices[vertex_index];
+        vertex.position[0] = clip_x;
+        vertex.position[1] = clip_y;
+        vertex.position[2] = clip_z;
+        vertex.position[3] = p_w;
+        vertex.color_rgba = candidate.color_rgba;
+    }
+    return append_index(vertex_index);
 }
 
 bool Xbox360XenosGpuBackend::append_background(uint32_t p_argb) {
@@ -227,7 +352,16 @@ bool Xbox360XenosGpuBackend::append_background(uint32_t p_argb) {
 bool Xbox360XenosGpuBackend::begin_scene(uint32_t p_background_argb, bool p_supported) {
     const bool opaque_background = (p_background_argb >> 24) == 0xFFu;
     if (!frame_plan.begin_scene(p_supported && opaque_background)) return false;
-    return append_background(p_background_argb);
+
+    /* Every successful resolve copies the frame and clears eDRAM colour and
+     * depth. Reuse that clear when XAM did not draw since the previous swap
+     * and both the scene and resolve clear colours are unchanged. Otherwise
+     * redraw the full-screen quad to establish known colour/depth contents. */
+    const bool can_reuse_clear = xbox360_xenos_can_reuse_resolved_clear(
+            reuse_edram_clear_candidate, last_resolve_clear_color,
+            p_background_argb, clear_color);
+    frame_background_vertices = can_reuse_clear ? 0u : GPU_BACKGROUND_VERTICES;
+    return frame_background_vertices == 0u || append_background(p_background_argb);
 }
 
 bool Xbox360XenosGpuBackend::append_screen_vertex(
@@ -291,25 +425,32 @@ bool Xbox360XenosGpuBackend::present(uint32_t p_front_buffer_address) {
     /* Seal the high-level operation trace only after the scene/canvas/target
      * callbacks have completed for this Godot frame. */
     (void)frame_plan.seal_frame();
-    /* A previous resolve may have timed out without stopping the GPU. Do not
-     * let the CPU fallback write a possibly shared present surface until its
-     * exact submission fence has completed. */
-    if (fence_guard.is_pending()) {
-        const NTSTATUS pending_status = xsdk_gpu_wait(fence_guard.fence(), GPU_FRAME_WAIT_MS);
-        if (!NT_SUCCESS(pending_status)) {
-            /* The previous resolve may still own the present buffer. */
-            return fence_guard.blocks_cpu_fallback_upload();
-        }
-        fence_guard.complete();
-    }
-    if (!initialized || !frame_plan.can_submit(GPU_BACKGROUND_VERTICES) || !vertex_buffer) {
+    if (!initialized || !frame_slot_ready ||
+            !frame_plan.can_submit(frame_background_vertices) || !vertex_buffers[frame_slot]) {
         return false;
     }
 
-    const uint32_t vertex_count = frame_plan.vertex_count();
+    const uint32_t index_count = frame_plan.vertex_count();
+    const uint32_t vertex_count = vertex_indexer.get_vertex_count();
     const uint32_t vertex_bytes = vertex_count * XENOS_VERTEX_STRIDE;
-    __asm__ volatile("sync" ::: "memory");
-    xsdk_gpu_invalidate(xsdk_gpu_address(vertex_buffer), vertex_bytes);
+    const uint32_t index_bytes = ((index_count + 1u) & ~1u) * sizeof(uint16_t);
+    if (pending_index_valid) {
+        /* Pad the final odd index to a complete write-combined dword. The draw
+         * count excludes this pad and remains bounded by the frame plan. */
+        volatile uint32_t *indices = index_buffers[frame_slot];
+        indices[index_count >> 1] = xbox360_xenos_pack_indices_be(
+                (uint16_t)pending_index, 0u);
+        pending_index_valid = false;
+    }
+    if (vertex_bytes > 0 || index_bytes > 0) {
+        __asm__ volatile("sync" ::: "memory");
+        if (vertex_bytes > 0) {
+            xsdk_gpu_invalidate(xsdk_gpu_address(vertex_buffers[frame_slot]), vertex_bytes);
+        }
+        if (index_bytes > 0) {
+            xsdk_gpu_invalidate(xsdk_gpu_address(index_buffers[frame_slot]), index_bytes);
+        }
+    }
 
     xsdk_gpu_set_resolve_clears(true, true);
     xsdk_gpu_set_depth_clear(1.0f, 0);
@@ -319,79 +460,113 @@ bool Xbox360XenosGpuBackend::present(uint32_t p_front_buffer_address) {
     xsdk_gpu_set_raster(&raster_state);
     xsdk_gpu_set_blend(&blend_state);
     xsdk_gpu_set_shaders(&vertex_shader, &pixel_shader);
-    xsdk_gpu_set_vertices(0, xsdk_gpu_address(vertex_buffer), vertex_bytes);
+    if (vertex_count > 0) {
+        xsdk_gpu_set_vertices(0, xsdk_gpu_address(vertex_buffers[frame_slot]), vertex_bytes);
+    }
 
-    xsdk_gpu_set_depth_stencil(&background_depth_state);
-    xsdk_gpu_draw(XSDK_PRIMITIVE_TRIANGLE_LIST, GPU_BACKGROUND_VERTICES);
-    if (vertex_count > GPU_BACKGROUND_VERTICES) {
-        /* xSDK auto-indexed draws always begin at the currently bound stream
-         * address. Advance stream 0 past the full-screen clear quad so the
-         * scene draw consumes only the submitted mesh vertices. */
-        const uint32_t scene_vertex_offset = GPU_BACKGROUND_VERTICES * XENOS_VERTEX_STRIDE;
-        xsdk_gpu_set_vertices(0,
-                xsdk_gpu_address(vertex_buffer) + scene_vertex_offset,
-                vertex_bytes - scene_vertex_offset);
+    const uint32_t index_address = xsdk_gpu_address(index_buffers[frame_slot]);
+    if (frame_background_vertices > 0) {
+        xsdk_gpu_set_depth_stencil(&background_depth_state);
+        xsdk_gpu_draw_indexed(XSDK_PRIMITIVE_TRIANGLE_LIST, index_address,
+                frame_background_vertices, false);
+    }
+    if (index_count > frame_background_vertices) {
+        /* The frame background is six indices (12 bytes), so the scene index
+         * list still begins on xSDK's required four-byte boundary. Vertex
+         * indices continue to address the same deduplicated stream. */
+        const uint32_t scene_index_address =
+                index_address + frame_background_vertices * sizeof(uint16_t);
         xsdk_gpu_set_depth_stencil(&scene_depth_state);
-        xsdk_gpu_draw(XSDK_PRIMITIVE_TRIANGLE_LIST, vertex_count - GPU_BACKGROUND_VERTICES);
+        xsdk_gpu_draw_indexed(XSDK_PRIMITIVE_TRIANGLE_LIST, scene_index_address,
+                index_count - frame_background_vertices, false);
     }
 
     xsdk_gpu_resolve(p_front_buffer_address, width, height, clear_color);
+    if (frame_background_vertices == 0u) {
+        ++background_quads_reused;
+    } else {
+        ++background_quads_drawn;
+    }
+    last_resolve_clear_color = clear_color;
+    previous_frame_resolved = true;
     const uint32_t submitted_fence = xsdk_gpu_fence();
-    if (!fence_guard.begin(submitted_fence)) {
-        xsdk_log_write("godot xenos: could not track submitted frame fence %u", (unsigned)submitted_fence);
+    if (!frame_fences[frame_slot].begin(submitted_fence)) {
+        /* The frame has already been resolved. Without a usable fence,
+         * no later wait can prove that its buffers are no longer in use. */
+        resource_lifetime_guard.mark_untracked_submission();
+        xsdk_log_write("godot xenos: frame slot %u has no usable fence; retaining GPU allocations until device close",
+                (unsigned)frame_slot);
         initialized = false;
-        frame_plan.reject(XBOX360_XENOS_REJECT_SUBMISSION_FAILURE);
         return true;
     }
-    const NTSTATUS status = xsdk_gpu_wait(fence_guard.fence(), GPU_FRAME_WAIT_MS);
-    if (NT_SUCCESS(status)) {
-        fence_guard.complete();
-    } else {
-        xsdk_log_write("godot xenos: frame resolve fence failed: 0x%08X; disabling GPU draws",
-                (unsigned)status);
-        /* Keep allocations alive until device teardown, but stop writing into
-         * a vertex buffer that the GPU may still be reading. Future frames
-         * take the software path. */
-        initialized = false;
-        frame_plan.reject(XBOX360_XENOS_REJECT_SUBMISSION_FAILURE);
-    }
-    /* A submitted frame must not be overwritten by the CPU fallback while a
-     * timed-out resolve may still be writing to the same display buffer. */
+    /* xsdk_present_end() queues the resolved front buffer and its own display
+     * fence. Keep this submission asynchronous; the slot fence is waited only
+     * when this vertex buffer is selected again. */
     return true;
 }
 
 void Xbox360XenosGpuBackend::finalize() {
     bool can_release_resources = true;
-    if (fence_guard.is_pending()) {
-        /* A frame wait may have timed out while resolve was still in flight.
-         * Drain the command stream before releasing memory referenced by it. */
-        const NTSTATUS drain_status = xsdk_gpu_wait(fence_guard.fence(),
-                GPU_FRAME_WAIT_MS * 5u);
-        can_release_resources = NT_SUCCESS(drain_status);
-        if (can_release_resources) {
-            fence_guard.complete();
+    for (uint32_t i = 0; i < GPU_FRAME_SLOTS; ++i) {
+        Xbox360XenosFenceGuard &slot_fence = frame_fences[i];
+        if (!slot_fence.is_pending()) continue;
+        const uint32_t fence = slot_fence.fence();
+        bool drained = xsdk_gpu_fence_done(fence);
+        NTSTATUS status = 0;
+        if (!drained) {
+            status = xsdk_gpu_wait(fence, GPU_FRAME_WAIT_MS * 5u);
+            drained = NT_SUCCESS(status);
+        }
+        if (drained) {
+            slot_fence.complete();
         } else {
-            xsdk_log_write("godot xenos: final GPU drain failed: 0x%08X; leaving allocations for device close",
-                    (unsigned)drain_status);
+            xsdk_log_write("godot xenos: final frame slot %u drain failed: 0x%08X; leaving allocations for device close",
+                    (unsigned)i, (unsigned)status);
+            can_release_resources = false;
         }
     }
 
+    can_release_resources = resource_lifetime_guard.can_release_resources(can_release_resources);
     if (can_release_resources) {
-        if (vertex_buffer) xsdk_gpu_free(vertex_buffer);
+        for (uint32_t i = 0; i < GPU_FRAME_SLOTS; ++i) {
+            if (vertex_buffers[i]) xsdk_gpu_free(vertex_buffers[i]);
+            if (index_buffers[i]) xsdk_gpu_free(index_buffers[i]);
+        }
         if (pixel_shader_loaded) xsdk_shader_free(&pixel_shader);
         if (vertex_shader_loaded) xsdk_shader_free(&vertex_shader);
+    } else if (resource_lifetime_guard.has_untracked_submission()) {
+        xsdk_log_write("godot xenos: retaining GPU allocations after an untracked submission until device close");
     }
-    /* If the drain failed, xsdk_gpu_close() owns final device teardown. Clear
-     * local handles so a repeated finalize cannot free them after close. */
-    vertex_buffer = NULL;
+    /* If any drain failed or a submission had no usable fence, xsdk_gpu_close()
+     * local handles so a repeated finalize cannot free them after close. CPU
+     * indexer storage is independent of queued GPU reads and can always go. */
+    for (uint32_t i = 0; i < GPU_FRAME_SLOTS; ++i) {
+        vertex_buffers[i] = NULL;
+        index_buffers[i] = NULL;
+    }
+    vertex_indexer.finalize();
+    pending_index = 0;
+    pending_index_valid = false;
     pixel_shader_loaded = false;
     vertex_shader_loaded = false;
     initialized = false;
+    frame_slot_ready = false;
+    frame_background_vertices = 0;
+    previous_frame_resolved = false;
+    reuse_edram_clear_candidate = false;
+    background_quads_drawn = 0;
+    background_quads_reused = 0;
+    previous_background_quads_drawn = 0;
+    previous_background_quads_reused = 0;
+    stats_frames = 0;
+    memset(&previous_stats, 0, sizeof(previous_stats));
     frame_plan.begin_frame(false, 0);
     width = 0;
     height = 0;
 }
 
 void Xbox360XenosGpuBackend::device_closed() {
-    fence_guard.reset_after_device_close();
+    for (uint32_t i = 0; i < GPU_FRAME_SLOTS; ++i)
+        frame_fences[i].reset_after_device_close();
+    resource_lifetime_guard.reset_after_device_close();
 }

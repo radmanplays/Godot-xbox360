@@ -9,7 +9,97 @@ static uint32_t pixel_at(const uint32_t *pixels, int width, int x, int y) {
     return pixels[(size_t)y * (size_t)width + (size_t)x];
 }
 
+/* Span clipping may skip only uncovered columns: every pixel centre clearly
+ * inside a triangle is drawn, and nothing clearly outside it is. */
+static void check_span_coverage() {
+    const int size = 48;
+    uint32_t pixels[size * size];
+    float depth[size * size];
+    Xbox360Software3D renderer;
+    renderer.configure(pixels, depth, size, size);
+    unsigned seed = 7;
+    for (int n = 0; n < 400; ++n) {
+        float p[6];
+        for (int i = 0; i < 6; ++i) {
+            seed = seed * 1103515245u + 12345u;
+            p[i] = (float)((seed >> 16) % 960) / 10.0f - 24.0f;
+        }
+        for (int i = 0; i < size * size; ++i) pixels[i] = 0;
+        renderer.clear_depth();
+        renderer.draw_triangle(Xbox360Software3DVertex(p[0], p[1], 1, 0xFF112233u),
+                Xbox360Software3DVertex(p[2], p[3], 1, 0xFF112233u),
+                Xbox360Software3DVertex(p[4], p[5], 1, 0xFF112233u));
+        const double area = (p[2] - p[0]) * (double)(p[5] - p[1]) - (p[3] - p[1]) * (double)(p[4] - p[0]);
+        if (area > -1.0 && area < 1.0) continue;
+        for (int y = 0; y < size; ++y) {
+            for (int x = 0; x < size; ++x) {
+                bool inside = true, outside = false;
+                for (int e = 0; e < 3; ++e) {
+                    const float *from = p + 2 * e, *to = p + 2 * ((e + 1) % 3);
+                    double side = (to[0] - from[0]) * (y + 0.5 - from[1]) -
+                            (to[1] - from[1]) * (x + 0.5 - from[0]);
+                    if (area < 0.0) side = -side;
+                    inside = inside && side > 0.001;
+                    outside = outside || side < -0.001;
+                }
+                if (inside) assert(pixels[y * size + x] == 0xFF112233u);
+                if (outside) assert(pixels[y * size + x] == 0u);
+            }
+        }
+    }
+}
+
+static void check_flat_opaque_fast_path() {
+    const int width = 96;
+    const int height = 64;
+    uint32_t fast_pixels[width * height];
+    uint32_t reference_pixels[width * height];
+    float fast_depth[width * height];
+    float reference_depth[width * height];
+    Xbox360Software3D fast;
+    Xbox360Software3D reference;
+    fast.configure(fast_pixels, fast_depth, width, height);
+    reference.configure(reference_pixels, reference_depth, width, height);
+
+    unsigned seed = 0xC001D00Du;
+    for (int frame = 0; frame < 5; ++frame) {
+        for (int i = 0; i < width * height; ++i) {
+            fast_pixels[i] = reference_pixels[i] = 0xFF182028u;
+        }
+        fast.clear_depth();
+        reference.clear_depth();
+        for (int triangle = 0; triangle < 180; ++triangle) {
+            float p[6];
+            for (int i = 0; i < 6; ++i) {
+                seed = seed * 1664525u + 1013904223u;
+                p[i] = (float)((seed >> 8) % 1280u) / 10.0f - 16.0f;
+            }
+            seed = seed * 1664525u + 1013904223u;
+            const float depth = 0.5f + (float)((seed >> 8) % 700u) / 100.0f;
+            const uint32_t color = 0xFF000000u | ((seed >> 8) & 0x00FFFFFFu);
+            const Xbox360Software3DVertex a(p[0], p[1], depth, color);
+            const Xbox360Software3DVertex b(p[2], p[3], depth + 0.125f, color);
+            const Xbox360Software3DVertex c(p[4], p[5], depth + 0.25f, color);
+            const bool perspective = (triangle & 1) != 0;
+            const bool fast_wrote = fast.draw_triangle(a, b, c, perspective);
+            /* alpha_scissor=0 forces the general fragment path without rejecting
+             * any opaque fragment, providing a pixel/depth reference. */
+            const bool reference_wrote = reference.draw_triangle(a, b, c, perspective,
+                    NULL, 0, 0, true, false, false, 0.0f);
+            assert(fast_wrote == reference_wrote);
+        }
+        assert(memcmp(fast_pixels, reference_pixels, sizeof(fast_pixels)) == 0);
+        for (int i = 0; i < width * height; ++i) {
+            const float difference = fabsf(fast_depth[i] - reference_depth[i]);
+            const float tolerance = 0.0001f * (1.0f + fabsf(reference_depth[i]));
+            assert(difference <= tolerance);
+        }
+    }
+}
+
 int main() {
+    check_span_coverage();
+    check_flat_opaque_fast_path();
     assert(!xbox360_software_3d_should_cull(1.0, XBOX360_SOFTWARE_3D_CULL_BACK));
     assert(xbox360_software_3d_should_cull(-1.0, XBOX360_SOFTWARE_3D_CULL_BACK));
     assert(xbox360_software_3d_should_cull(1.0, XBOX360_SOFTWARE_3D_CULL_FRONT));

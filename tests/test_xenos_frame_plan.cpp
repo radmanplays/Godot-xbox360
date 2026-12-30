@@ -3,7 +3,46 @@
 #include <assert.h>
 #include <stdint.h>
 
+static void count_rejection(void *p_count) {
+    ++*static_cast<int *>(p_count);
+}
+
 int main() {
+    /* Resolved eDRAM is reusable only when the previous frame actually
+     * resolved, XAM did not invalidate the clear, and both clear colours stay
+     * unchanged. */
+    assert(xbox360_xenos_can_reuse_resolved_clear(true,
+            0xFF202020u, 0xFF202020u, 0xFF202020u));
+    assert(!xbox360_xenos_can_reuse_resolved_clear(false,
+            0xFF202020u, 0xFF202020u, 0xFF202020u));
+    assert(!xbox360_xenos_can_reuse_resolved_clear(true,
+            0xFF202020u, 0xFF404040u, 0xFF202020u));
+    assert(!xbox360_xenos_can_reuse_resolved_clear(true,
+            0xFF202020u, 0xFF202020u, 0xFF404040u));
+
+    /* The direct Xenos path only supports single-sample scene targets. */
+    assert(xbox360_xenos_sample_count_supported(1));
+    assert(!xbox360_xenos_sample_count_supported(0));
+    assert(!xbox360_xenos_sample_count_supported(2));
+    assert(!xbox360_xenos_sample_count_supported(4));
+
+    /* The listener fires while the frame can still fall back, not after seal. */
+    {
+        Xbox360XenosFramePlan listened;
+        int rejections = 0;
+        listened.set_reject_listener(&count_rejection, &rejections);
+        listened.begin_frame(true, 12);
+        assert(listened.record_clear());
+        assert(listened.begin_scene(true));
+        assert(rejections == 0);
+        listened.record_canvas_item();
+        listened.record_canvas_item();
+        assert(rejections == 1);
+        listened.seal_frame();
+        listened.record_screen_blit();
+        assert(rejections == 1);
+    }
+
     Xbox360XenosFramePlan plan;
     Xbox360XenosFrameCommand command;
 
@@ -47,6 +86,25 @@ int main() {
     assert(plan.can_submit(6));
     assert(plan.vertex_count() == 12);
 
+    /* A successfully resolved previous frame may leave the same clear in
+     * eDRAM. In that case the next frame can record only scene triangles;
+     * a zero-vertex background is a valid, sealed submission plan. */
+    plan.begin_frame(true, 12);
+    assert(plan.record_clear(0xFF202020u));
+    assert(plan.begin_scene(true));
+    assert(plan.seal_frame());
+    assert(plan.can_submit(0));
+    assert(plan.vertex_count() == 0);
+
+    plan.begin_frame(true, 12);
+    assert(plan.record_clear(0xFF202020u));
+    assert(plan.begin_scene(true));
+    assert(plan.record_vertices(3));
+    assert(plan.record_opaque_triangles(0, 3));
+    assert(plan.seal_frame());
+    assert(plan.can_submit(0));
+    assert(plan.vertex_count() == 3);
+
     /* A non-triangle tail cannot be submitted, even after the frame is sealed. */
     plan.begin_frame(true, 16);
     assert(plan.record_clear());
@@ -55,6 +113,20 @@ int main() {
     assert(plan.record_vertices(1));
     assert(plan.seal_frame());
     assert(!plan.can_submit(6));
+
+    /* The Xenos backend's expanded 49,152-vertex slot can hold the full
+     * clear quad plus 16,382 opaque triangles without exceeding the 16-bit
+     * vertex-count ceiling used by the current auto-indexed draw path. */
+    plan.begin_frame(true, 49152);
+    assert(plan.record_clear());
+    assert(plan.begin_scene(true));
+    assert(plan.record_vertices(6));
+    assert(plan.can_append(49146));
+    assert(plan.record_vertices(49146));
+    assert(!plan.can_append(1));
+    assert(plan.vertex_count() == 49152);
+    assert(plan.seal_frame());
+    assert(plan.can_submit(6));
 
     /* Capacity exhaustion rejects the whole frame without wrapping counters. */
     plan.begin_frame(true, 9);

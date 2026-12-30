@@ -6,6 +6,7 @@
 #include "software_3d.h"
 #include "xenos_frame_plan.h"
 #include "xenos_fence_guard.h"
+#include "xenos_index_stream.h"
 #include "xsdk/gpu.h"
 #include "xsdk/shader.h"
 
@@ -20,28 +21,51 @@
 class Xbox360XenosGpuBackend {
 public:
     enum {
-        GPU_VERTEX_CAPACITY = 32768,
+        /* Each of three slots holds 960 KiB of vertices + 96 KiB of
+         * 16-bit indices. Index count stays below xSDK's 65,535 draw limit. */
+        GPU_VERTEX_CAPACITY = 49152,
+        GPU_HASH_CAPACITY = 131072,
+        GPU_INDEX_BUFFER_BYTES = GPU_VERTEX_CAPACITY * 2,
         GPU_BACKGROUND_VERTICES = 6,
-        GPU_FRAME_WAIT_MS = 1000
+        GPU_FRAME_WAIT_MS = 1000,
+        GPU_FRAME_SLOTS = XBOX360_XENOS_FRAME_SLOT_COUNT
     };
 
 private:
     struct GpuVertex {
         float position[4];
-        float color[4];
+        uint32_t color_rgba;
     };
 
     XsdkShader vertex_shader;
     XsdkShader pixel_shader;
-    volatile uint32_t *vertex_buffer;
+    volatile uint32_t *vertex_buffers[GPU_FRAME_SLOTS];
+    volatile uint32_t *index_buffers[GPU_FRAME_SLOTS];
+    Xbox360XenosVertexIndexer vertex_indexer;
+    uint32_t pending_index;
+    bool pending_index_valid;
+    Xbox360XenosFenceGuard frame_fences[GPU_FRAME_SLOTS];
+    Xbox360XenosResourceLifetimeGuard resource_lifetime_guard;
+    uint32_t frame_slot;
+    bool frame_slot_ready;
     uint32_t width;
     uint32_t height;
     uint32_t clear_color;
     bool initialized;
+    uint32_t stats_frames;
+    XsdkGpuStats previous_stats;
+    uint32_t last_system_draws;
+    uint32_t last_resolve_clear_color;
+    uint32_t frame_background_vertices;
+    uint32_t background_quads_drawn;
+    uint32_t background_quads_reused;
+    uint32_t previous_background_quads_drawn;
+    uint32_t previous_background_quads_reused;
+    bool previous_frame_resolved;
+    bool reuse_edram_clear_candidate;
     bool vertex_shader_loaded;
     bool pixel_shader_loaded;
     Xbox360XenosFramePlan frame_plan;
-    Xbox360XenosFenceGuard fence_guard;
 
     XsdkDepthStencilState background_depth_state;
     XsdkDepthStencilState scene_depth_state;
@@ -49,6 +73,7 @@ private:
     XsdkBlendState blend_state;
 
     bool append_vertex(float x, float y, float z, float w, uint32_t argb);
+    bool append_index(uint32_t index);
     bool append_background(uint32_t argb);
     bool append_screen_vertex(const Xbox360Software3DVertex &vertex,
             bool p_perspective, float p_near, float p_far);
@@ -78,6 +103,14 @@ public:
     void device_closed();
 
     bool is_initialized() const { return initialized; }
+    /* True while the CPU picture of this frame would be overwritten. */
+    bool will_present() const {
+        return initialized && frame_slot_ready &&
+                frame_plan.is_supported() && frame_plan.scene_started();
+    }
+    void set_reject_listener(void (*p_listener)(void *), void *p_data) {
+        frame_plan.set_reject_listener(p_listener, p_data);
+    }
     bool is_frame_supported() const { return frame_plan.is_supported(); }
     uint32_t get_frame_rejection_mask() const { return frame_plan.rejection_mask_value(); }
 };

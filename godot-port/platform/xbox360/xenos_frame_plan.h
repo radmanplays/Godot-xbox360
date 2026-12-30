@@ -21,6 +21,22 @@ enum Xbox360XenosFrameRejectReason {
     XBOX360_XENOS_REJECT_COMMAND_CAPACITY = 1u << 11
 };
 
+/* A resolve with both clears enabled leaves colour and depth ready for
+ * the next frame. Reuse is safe only when XAM did not draw since that resolve
+ * and both the scene and next resolve request the same clear colour. */
+static inline bool xbox360_xenos_can_reuse_resolved_clear(bool p_resolve_clear_valid,
+        uint32_t p_previous_resolve_clear, uint32_t p_scene_background,
+        uint32_t p_next_resolve_clear) {
+    return p_resolve_clear_valid &&
+            p_scene_background == p_previous_resolve_clear &&
+            p_next_resolve_clear == p_previous_resolve_clear;
+}
+
+/* The direct Xenos path has no multisample resolve implementation. */
+static inline bool xbox360_xenos_sample_count_supported(uint32_t p_sample_count) {
+    return p_sample_count == 1u;
+}
+
 /* Typed high-level operations observed while Godot renders a frame. The GPU
  * backend still emits one packed opaque triangle-list draw; this ledger is a
  * bounded preflight trace, not a replayable general-purpose command buffer. */
@@ -58,6 +74,9 @@ private:
     bool clear_requested;
     bool sealed;
 
+    void (*reject_listener)(void *) = 0;
+    void *reject_listener_data = 0;
+
     bool append_command(Xbox360XenosFrameCommandType p_type,
             uint32_t p_first_vertex, uint32_t p_vertex_count, uint32_t p_value) {
         if (sealed) {
@@ -94,6 +113,12 @@ public:
         sealed = false;
         if (p_gpu_ready && p_vertex_capacity == 0)
             rejection_mask |= XBOX360_XENOS_REJECT_VERTEX_CAPACITY;
+    }
+
+    /* Told as soon as an unsealed frame falls back to the CPU. */
+    void set_reject_listener(void (*p_listener)(void *), void *p_data) {
+        reject_listener = p_listener;
+        reject_listener_data = p_data;
     }
 
     bool record_clear(uint32_t p_argb = 0xFF000000u) {
@@ -140,6 +165,7 @@ public:
         rejection_mask |= p_reason;
         if (new_reasons != 0 && !sealed) {
             (void)append_command(XBOX360_XENOS_COMMAND_REJECTED_OPERATION, 0, 0, new_reasons);
+            if (reject_listener) reject_listener(reject_listener_data);
         } else if (sealed) {
             rejection_mask |= XBOX360_XENOS_REJECT_INVALID_ORDER;
         }
@@ -229,7 +255,6 @@ public:
         return gpu_ready && sealed && scene_started_value &&
                 rejection_mask == XBOX360_XENOS_REJECT_NONE &&
                 vertex_count_value >= p_background_vertex_count &&
-                p_background_vertex_count > 0 &&
                 ((vertex_count_value - p_background_vertex_count) % 3u) == 0u;
     }
 

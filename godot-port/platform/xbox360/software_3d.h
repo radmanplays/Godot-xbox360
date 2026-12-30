@@ -60,6 +60,22 @@ class Xbox360Software3D {
         return (color >> shift) & 255u;
     }
 
+    /* Narrow [first, last] to the columns where value + step * column can be
+     * non-negative. One column of slack: the edge test stays authoritative. */
+    static void clip_span(double value, double step, int &first, int &last) {
+        if (step == 0.0) {
+            if (value < 0.0) last = first - 1;
+            return;
+        }
+        const double crossing = -value / step;
+        if (step > 0.0) {
+            if (crossing - 1.0 > (double)first)
+                first = crossing - 1.0 > (double)last ? last + 1 : (int)(crossing - 1.0);
+        } else if (crossing + 1.0 < (double)last) {
+            last = crossing + 1.0 < (double)first ? first - 1 : (int)(crossing + 1.0);
+        }
+    }
+
     static uint32_t interpolate_color(const Xbox360Software3DVertex &a,
             const Xbox360Software3DVertex &b, const Xbox360Software3DVertex &c,
             float wa, float wb, float wc, bool perspective,
@@ -342,6 +358,18 @@ public:
         const int sample_total = multisampling() ? sample_count : 1;
         const size_t sample_stride = (size_t)sample_total;
         bool wrote_pixel = false;
+        /* Flat-lit faces need no per-pixel colour interpolation. */
+        const bool flat_color = a.color == b.color && b.color == c.color;
+        /* Opaque constant-colour triangles need no texture, interpolation or blend work. */
+        const bool flat_opaque = flat_color && !texture && (a.color >> 24) == 255u && alpha_scissor < 0.0f;
+        const bool constant_depth = a.depth == b.depth && b.depth == c.depth;
+        const float fast_depth_a = perspective_correct ? inverse_depth_a : a.depth;
+        const float fast_depth_b = perspective_correct ? inverse_depth_b : b.depth;
+        const float fast_depth_c = perspective_correct ? inverse_depth_c : c.depth;
+        const float fast_depth_step_x = (float)weight_step_x_a * fast_depth_a +
+                (float)weight_step_x_b * fast_depth_b + (float)weight_step_x_c * fast_depth_c;
+        const float fast_depth_step_y = (float)weight_step_y_a * fast_depth_a +
+                (float)weight_step_y_b * fast_depth_b + (float)weight_step_y_c * fast_depth_c;
 
         /* Edge functions are evaluated once per row and then stepped by
          * addition for each pixel. The former path recomputed three full
@@ -362,81 +390,115 @@ public:
         double row_weight_a = row_edge0 * inverse_area;
         double row_weight_b = row_edge1 * inverse_area;
         double row_weight_c = row_edge2 * inverse_area;
+        float row_fast_depth = (float)row_weight_a * fast_depth_a +
+                (float)row_weight_b * fast_depth_b + (float)row_weight_c * fast_depth_c;
         for (int y = top; y <= bottom; ++y) {
-            double e0 = row_edge0;
-            double e1 = row_edge1;
-            double e2 = row_edge2;
-            double weight_a = row_weight_a;
-            double weight_b = row_weight_b;
-            double weight_c = row_weight_c;
-            for (int x = left; x <= right; ++x) {
+            /* Skip straight to the covered columns: half or more of a
+             * triangle's bounding box is outside it. */
+            int first = 0;
+            int last = right - left;
+            clip_span(row_edge0, edge0_step_x, first, last);
+            clip_span(row_edge1, edge1_step_x, first, last);
+            clip_span(row_edge2, edge2_step_x, first, last);
+            double e0 = row_edge0 + edge0_step_x * first;
+            double e1 = row_edge1 + edge1_step_x * first;
+            double e2 = row_edge2 + edge2_step_x * first;
+            double weight_a = row_weight_a + weight_step_x_a * first;
+            double weight_b = row_weight_b + weight_step_x_b * first;
+            double weight_c = row_weight_c + weight_step_x_c * first;
+            float fast_depth = row_fast_depth + fast_depth_step_x * (float)first;
+            for (int x = left + first; x <= left + last; ++x) {
                 if (!((e0 < 0.0) || (e0 == 0.0 && !edge0_top_left) ||
                         (e1 < 0.0) || (e1 == 0.0 && !edge1_top_left) ||
                         (e2 < 0.0) || (e2 == 0.0 && !edge2_top_left))) {
-                    const float wa = (float)weight_a;
-                    const float wb = (float)weight_b;
-                    const float wc = (float)weight_c;
+                    float wa = 0.0f;
+                    float wb = 0.0f;
+                    float wc = 0.0f;
                     float depth;
                     float reciprocal_interpolated_inverse_depth = 0.0f;
-                    if (perspective_correct) {
-                        const float inverse_depth = wa * inverse_depth_a +
-                                wb * inverse_depth_b + wc * inverse_depth_c;
-                        if (inverse_depth > 0.0f && inverse_depth == inverse_depth) {
-                            reciprocal_interpolated_inverse_depth = 1.0f / inverse_depth;
-                            depth = reciprocal_interpolated_inverse_depth;
+                    if (flat_opaque) {
+                        if (constant_depth) {
+                            depth = a.depth;
+                        } else if (perspective_correct) {
+                            if (fast_depth > 0.0f && fast_depth == fast_depth) {
+                                reciprocal_interpolated_inverse_depth = 1.0f / fast_depth;
+                                depth = reciprocal_interpolated_inverse_depth;
+                            } else {
+                                depth = 0.0f;
+                            }
                         } else {
-                            depth = 0.0f;
+                            depth = fast_depth;
                         }
                     } else {
-                        depth = wa * a.depth + wb * b.depth + wc * c.depth;
+                        wa = (float)weight_a;
+                        wb = (float)weight_b;
+                        wc = (float)weight_c;
+                        if (perspective_correct) {
+                            const float inverse_depth = wa * inverse_depth_a +
+                                    wb * inverse_depth_b + wc * inverse_depth_c;
+                            if (inverse_depth > 0.0f && inverse_depth == inverse_depth) {
+                                reciprocal_interpolated_inverse_depth = 1.0f / inverse_depth;
+                                depth = reciprocal_interpolated_inverse_depth;
+                            } else {
+                                depth = 0.0f;
+                            }
+                        } else {
+                            depth = wa * a.depth + wb * b.depth + wc * c.depth;
+                        }
                     }
                     if (depth > 0.0f && depth == depth) {
                         const size_t offset = ((size_t)y * (size_t)width + (size_t)x) *
                                 sample_stride + sample_index;
                         if (depth < target_depth[offset]) {
-                            uint32_t color = interpolate_color(a, b, c, wa, wb, wc,
-                                    perspective_correct, inverse_depth_a, inverse_depth_b,
-                                    inverse_depth_c, reciprocal_interpolated_inverse_depth);
-                            if (texture) {
-                                double u;
-                                double v;
-                                if (perspective_correct) {
-                                    u = (wa * a.u * inverse_depth_a + wb * b.u * inverse_depth_b +
-                                            wc * c.u * inverse_depth_c) * reciprocal_interpolated_inverse_depth;
-                                    v = (wa * a.v * inverse_depth_a + wb * b.v * inverse_depth_b +
-                                            wc * c.v * inverse_depth_c) * reciprocal_interpolated_inverse_depth;
-                                } else {
-                                    u = (double)wa * a.u + (double)wb * b.u + (double)wc * c.u;
-                                    v = (double)wa * a.v + (double)wb * b.v + (double)wc * c.v;
+                            if (flat_opaque) {
+                                target_pixels[offset] = a.color;
+                                target_depth[offset] = depth;
+                                wrote_pixel = true;
+                            } else {
+                                uint32_t color = flat_color ? a.color : interpolate_color(a, b, c, wa, wb, wc,
+                                        perspective_correct, inverse_depth_a, inverse_depth_b,
+                                        inverse_depth_c, reciprocal_interpolated_inverse_depth);
+                                if (texture) {
+                                    double u;
+                                    double v;
+                                    if (perspective_correct) {
+                                        u = (wa * a.u * inverse_depth_a + wb * b.u * inverse_depth_b +
+                                                wc * c.u * inverse_depth_c) * reciprocal_interpolated_inverse_depth;
+                                        v = (wa * a.v * inverse_depth_a + wb * b.v * inverse_depth_b +
+                                                wc * c.v * inverse_depth_c) * reciprocal_interpolated_inverse_depth;
+                                    } else {
+                                        u = (double)wa * a.u + (double)wb * b.u + (double)wc * c.u;
+                                        v = (double)wa * a.v + (double)wb * b.v + (double)wc * c.v;
+                                    }
+                                    const uint32_t sampled = sampling ?
+                                            xbox360_sample_texture_rgba8(*sampling, u, v, triangle_lod) :
+                                            sample_rgba8(texture, texture_width, texture_height,
+                                                    u, v, texture_repeat, texture_mirrored_repeat, texture_filter);
+                                    color = modulate(color, sampled);
                                 }
-                                const uint32_t sampled = sampling ?
-                                        xbox360_sample_texture_rgba8(*sampling, u, v, triangle_lod) :
-                                        sample_rgba8(texture, texture_width, texture_height,
-                                                u, v, texture_repeat, texture_mirrored_repeat, texture_filter);
-                                color = modulate(color, sampled);
-                            }
-                            const uint32_t alpha = color >> 24;
-                            const bool scissor_active = alpha_scissor >= 0.0f &&
-                                    alpha_scissor == alpha_scissor;
-                            const bool scissor_rejected = scissor_active &&
-                                    (float)alpha / 255.0f < alpha_scissor;
-                            /* A rejected scissor fragment must fall through to the
-                             * incremental edge/weight steps at the end of the loop.
-                             * Skipping them with `continue` desynchronized the whole
-                             * row, so every later fragment used stale coverage. */
-                            /* Alpha-scissor cutouts are opaque: write an opaque
-                             * colour and depth regardless of the passing alpha.
-                             * Other translucent fragments blend without writing
-                             * depth; the scene adapter sorts them back-to-front. */
-                            if (!scissor_rejected) {
-                                if (scissor_active) {
-                                    target_pixels[offset] = (color & 0x00FFFFFFu) | 0xFF000000u;
-                                    target_depth[offset] = depth;
-                                    wrote_pixel = true;
-                                } else if (alpha != 0u) {
-                                    target_pixels[offset] = blend(color, target_pixels[offset]);
-                                    if (alpha == 255u) target_depth[offset] = depth;
-                                    wrote_pixel = true;
+                                const uint32_t alpha = color >> 24;
+                                const bool scissor_active = alpha_scissor >= 0.0f &&
+                                        alpha_scissor == alpha_scissor;
+                                const bool scissor_rejected = scissor_active &&
+                                        (float)alpha / 255.0f < alpha_scissor;
+                                /* A rejected scissor fragment must fall through to the
+                                 * incremental edge/weight steps at the end of the loop.
+                                 * Skipping them with `continue` desynchronized the whole
+                                 * row, so every later fragment used stale coverage. */
+                                /* Alpha-scissor cutouts are opaque: write an opaque
+                                 * colour and depth regardless of the passing alpha.
+                                 * Other translucent fragments blend without writing
+                                 * depth; the scene adapter sorts them back-to-front. */
+                                if (!scissor_rejected) {
+                                    if (scissor_active) {
+                                        target_pixels[offset] = (color & 0x00FFFFFFu) | 0xFF000000u;
+                                        target_depth[offset] = depth;
+                                        wrote_pixel = true;
+                                    } else if (alpha != 0u) {
+                                        target_pixels[offset] = blend(color, target_pixels[offset]);
+                                        if (alpha == 255u) target_depth[offset] = depth;
+                                        wrote_pixel = true;
+                                    }
                                 }
                             }
                         }
@@ -445,16 +507,24 @@ public:
                 e0 += edge0_step_x;
                 e1 += edge1_step_x;
                 e2 += edge2_step_x;
-                weight_a += weight_step_x_a;
-                weight_b += weight_step_x_b;
-                weight_c += weight_step_x_c;
+                if (flat_opaque) {
+                    fast_depth += fast_depth_step_x;
+                } else {
+                    weight_a += weight_step_x_a;
+                    weight_b += weight_step_x_b;
+                    weight_c += weight_step_x_c;
+                }
             }
             row_edge0 += edge0_step_y;
             row_edge1 += edge1_step_y;
             row_edge2 += edge2_step_y;
-            row_weight_a += weight_step_y_a;
-            row_weight_b += weight_step_y_b;
-            row_weight_c += weight_step_y_c;
+            if (flat_opaque) {
+                row_fast_depth += fast_depth_step_y;
+            } else {
+                row_weight_a += weight_step_y_a;
+                row_weight_b += weight_step_y_b;
+                row_weight_c += weight_step_y_c;
+            }
         }
         }
 

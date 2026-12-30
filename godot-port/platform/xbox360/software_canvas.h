@@ -156,8 +156,38 @@ class Xbox360SoftwareCanvas {
         return value < low ? low : (value > high ? high : value);
     }
 
+    /* Fill a contiguous ARGB span without routing every pixel through the
+     * per-pixel blend dispatcher. Repeated-byte colours use libc's tuned fill. */
+    static void fill_words(uint32_t *destination, size_t count, uint32_t color) {
+        if (!destination || count == 0) return;
+        const uint8_t byte = (uint8_t)color;
+        if (((color >> 8) & 255u) == byte &&
+                ((color >> 16) & 255u) == byte &&
+                ((color >> 24) & 255u) == byte) {
+            memset(destination, byte, count * sizeof(uint32_t));
+            return;
+        }
+        for (size_t i = 0; i < count; ++i) destination[i] = color;
+    }
+
     static bool finite_float(float value) {
         return value == value && value <= FLT_MAX && value >= -FLT_MAX;
+    }
+
+    /* Restrict a scanline to the interval where this edge can be non-negative.
+     * Keep one column of slack so edge_accept remains the coverage authority. */
+    static void clip_span(double value, double step, int &first, int &last) {
+        if (step == 0.0) {
+            if (value < 0.0) last = first - 1;
+            return;
+        }
+        const double crossing = -value / step;
+        if (step > 0.0) {
+            if (crossing - 1.0 > (double)first)
+                first = crossing - 1.0 > (double)last ? last + 1 : (int)(crossing - 1.0);
+        } else if (crossing + 1.0 < (double)last) {
+            last = crossing + 1.0 < (double)first ? first - 1 : (int)(crossing + 1.0);
+        }
     }
 
     static double edge(const Xbox360Point &a, const Xbox360Point &b, double x, double y) {
@@ -369,7 +399,7 @@ public:
     void clear(uint32_t argb) {
         if (!pixels || width <= 0 || height <= 0) return;
         const size_t count = (size_t)width * (size_t)height;
-        for (size_t i = 0; i < count; ++i) pixels[i] = argb;
+        fill_words(pixels, count, argb);
     }
 
     void put_pixel(int x, int y, uint32_t source) {
@@ -408,7 +438,12 @@ public:
             dest = source;
             return;
         }
-        if (active_blend == XBOX360_CANVAS_BLEND_MIX && source_alpha == 0) return;
+        if (active_blend == XBOX360_CANVAS_BLEND_MIX && source_alpha == 0) {
+            /* Preserve a non-transparent destination, but canonicalize the
+             * fully transparent result to transparent black like source-over. */
+            if (destination_alpha == 0) dest = 0;
+            return;
+        }
         if ((active_blend == XBOX360_CANVAS_BLEND_ADD ||
                 active_blend == XBOX360_CANVAS_BLEND_SUB ||
                 active_blend == XBOX360_CANVAS_BLEND_PREMULTIPLIED_ALPHA) && source_alpha == 0) return;
@@ -419,6 +454,25 @@ public:
         const uint32_t dest_r = (dest >> 16) & 255;
         const uint32_t dest_g = (dest >> 8) & 255;
         const uint32_t dest_b = dest & 255;
+        if (active_blend == XBOX360_CANVAS_BLEND_MIX) {
+            /* The common opaque-texture case is an exact replacement. On an
+             * opaque target, source-over reduces to three 8-bit multiplies
+             * and one divide by 255 instead of three 24-bit divisions. */
+            if (source_alpha == 255u) {
+                dest = source;
+                return;
+            }
+            if (destination_alpha == 255u) {
+                const uint32_t r = (source_r * source_alpha +
+                        dest_r * inverse + 127u) / 255u;
+                const uint32_t g = (source_g * source_alpha +
+                        dest_g * inverse + 127u) / 255u;
+                const uint32_t b = (source_b * source_alpha +
+                        dest_b * inverse + 127u) / 255u;
+                dest = 0xFF000000u | (r << 16) | (g << 8) | b;
+                return;
+            }
+        }
         uint32_t r = dest_r, g = dest_g, b = dest_b, out_alpha = destination_alpha;
 
         switch (active_blend) {
@@ -531,6 +585,19 @@ public:
         top = clamp_i64(top, clip_top, clip_bottom);
         right = clamp_i64(right, clip_left, clip_right);
         bottom = clamp_i64(bottom, clip_top, clip_bottom);
+        if (left >= right || top >= bottom) return;
+        const uint32_t alpha = color >> 24;
+        const bool replace_blend = blend_mode == XBOX360_CANVAS_BLEND_DISABLED &&
+                (transparent_target || alpha == 255u);
+        const bool opaque_mix = blend_mode == XBOX360_CANVAS_BLEND_MIX && alpha == 255u;
+        if (!active_light && (replace_blend || opaque_mix)) {
+            const size_t span = (size_t)(right - left);
+            for (int64_t py = top; py < bottom; ++py) {
+                uint32_t *row = pixels + (size_t)py * (size_t)width + (size_t)left;
+                fill_words(row, span, color);
+            }
+            return;
+        }
         for (int64_t py = top; py < bottom; ++py) {
             for (int64_t px = left; px < right; ++px) put_pixel((int)px, (int)py, color);
         }
@@ -622,11 +689,46 @@ public:
         const int top = (int)ceil(top_f < clip_top ? clip_top : top_f);
         const int bottom = (int)floor(bottom_f >= clip_bottom ? clip_bottom - 1 : bottom_f);
         const double radius_squared = r * r;
+        const uint32_t alpha = color >> 24;
+        const bool replace_blend = blend_mode == XBOX360_CANVAS_BLEND_DISABLED &&
+                (transparent_target || alpha == 255u);
+        const bool opaque_mix = blend_mode == XBOX360_CANVAS_BLEND_MIX && alpha == 255u;
+        const bool can_fill_row = !active_light && (replace_blend || opaque_mix);
         for (int y = top; y <= bottom; ++y) {
-            for (int x = left; x <= right; ++x) {
-                const double dx = (double)x - center_x;
-                const double dy = (double)y - center_y;
-                if (dx * dx + dy * dy <= radius_squared) put_pixel(x, y, color);
+            const double dy = (double)y - (double)center_y;
+            const double remaining = radius_squared - dy * dy;
+            if (!(remaining >= 0.0)) continue;
+            const double extent = sqrt(remaining);
+            /* Expand by one pixel, then test only the two boundary pixels
+             * with the original squared-distance equation. This keeps exact
+             * edge inclusion while doing one sqrt per scanline, not a pair
+             * of multiplies and a comparison for every pixel. */
+            const double raw_left = floor((double)center_x - extent) - 1.0;
+            const double raw_right = ceil((double)center_x + extent) + 1.0;
+            const double clipped_left = raw_left < (double)left ? (double)left :
+                    (raw_left > (double)right ? (double)right : raw_left);
+            const double clipped_right = raw_right < (double)left ? (double)left :
+                    (raw_right > (double)right ? (double)right : raw_right);
+            const int row_left = (int)clipped_left;
+            const int row_right = (int)clipped_right;
+            int span_left = row_left;
+            int span_right = row_right;
+            while (span_left <= span_right) {
+                const double dx = (double)span_left - (double)center_x;
+                if (dx * dx + dy * dy <= radius_squared) break;
+                ++span_left;
+            }
+            while (span_right >= span_left) {
+                const double dx = (double)span_right - (double)center_x;
+                if (dx * dx + dy * dy <= radius_squared) break;
+                --span_right;
+            }
+            if (span_left > span_right) continue;
+            if (can_fill_row) {
+                uint32_t *row = pixels + (size_t)y * (size_t)width + (size_t)span_left;
+                fill_words(row, (size_t)(span_right - span_left + 1), color);
+            } else {
+                for (int x = span_left; x <= span_right; ++x) put_pixel(x, y, color);
             }
         }
     }
@@ -678,6 +780,7 @@ public:
         const int max_y = (int)ceilf(max_y_f >= clip_bottom ? (float)(clip_bottom - 1) : max_y_f);
 
         const double inverse_area = 1.0 / area;
+        const bool flat_color = color_a == color_b && color_b == color_c;
         const double edge0_x_step = -((double)b.y - a.y);
         const double edge1_x_step = -((double)c.y - b.y);
         const double edge2_x_step = -((double)a.y - c.y);
@@ -688,17 +791,26 @@ public:
         double row_e1 = edge(b, c, (double)min_x + 0.5, (double)min_y + 0.5);
         double row_e2 = edge(c, a, (double)min_x + 0.5, (double)min_y + 0.5);
         for (int y = min_y; y <= max_y; ++y) {
-            double e0 = row_e0;
-            double e1 = row_e1;
-            double e2 = row_e2;
-            for (int x = min_x; x <= max_x; ++x,
+            int first = 0;
+            int last = max_x - min_x;
+            clip_span(row_e0, edge0_x_step, first, last);
+            clip_span(row_e1, edge1_x_step, first, last);
+            clip_span(row_e2, edge2_x_step, first, last);
+            double e0 = row_e0 + edge0_x_step * first;
+            double e1 = row_e1 + edge1_x_step * first;
+            double e2 = row_e2 + edge2_x_step * first;
+            for (int x = min_x + first; x <= min_x + last; ++x,
                     e0 += edge0_x_step, e1 += edge1_x_step, e2 += edge2_x_step) {
                 if (!edge_accept(e0, a, b) || !edge_accept(e1, b, c) || !edge_accept(e2, c, a)) continue;
-                const float weight_a = (float)(e1 * inverse_area);
-                const float weight_b = (float)(e2 * inverse_area);
-                const float weight_c = (float)(e0 * inverse_area);
-                put_pixel(x, y, interpolate_argb(color_a, color_b, color_c,
-                        weight_a, weight_b, weight_c));
+                if (flat_color) {
+                    put_pixel(x, y, color_a);
+                } else {
+                    const float weight_a = (float)(e1 * inverse_area);
+                    const float weight_b = (float)(e2 * inverse_area);
+                    const float weight_c = (float)(e0 * inverse_area);
+                    put_pixel(x, y, interpolate_argb(color_a, color_b, color_c,
+                            weight_a, weight_b, weight_c));
+                }
             }
             row_e0 += edge0_y_step;
             row_e1 += edge1_y_step;
@@ -778,11 +890,18 @@ public:
         double row_e0 = edge(a, b, (double)min_x + 0.5, (double)min_y + 0.5);
         double row_e1 = edge(b, c, (double)min_x + 0.5, (double)min_y + 0.5);
         double row_e2 = edge(c, a, (double)min_x + 0.5, (double)min_y + 0.5);
+        const bool flat_modulate = modulate_a == modulate_b && modulate_b == modulate_c;
+        const bool white_modulate = flat_modulate && modulate_a == 0xFFFFFFFFu;
         for (int y = min_y; y <= max_y; ++y) {
-            double e0 = row_e0;
-            double e1 = row_e1;
-            double e2 = row_e2;
-            for (int x = min_x; x <= max_x; ++x,
+            int first = 0;
+            int last = max_x - min_x;
+            clip_span(row_e0, edge0_x_step, first, last);
+            clip_span(row_e1, edge1_x_step, first, last);
+            clip_span(row_e2, edge2_x_step, first, last);
+            double e0 = row_e0 + edge0_x_step * first;
+            double e1 = row_e1 + edge1_x_step * first;
+            double e2 = row_e2 + edge2_x_step * first;
+            for (int x = min_x + first; x <= min_x + last; ++x,
                     e0 += edge0_x_step, e1 += edge1_x_step, e2 += edge2_x_step) {
                 if (!edge_accept(e0, a, b) || !edge_accept(e1, b, c) || !edge_accept(e2, c, a)) continue;
                 const float weight_a = (float)(e1 * inverse_area);
@@ -850,17 +969,25 @@ public:
                         }
                     }
                 }
-                const uint32_t modulate = interpolate_argb(modulate_a, modulate_b,
-                        modulate_c, weight_a, weight_b, weight_c);
-                const uint32_t ma = (modulate >> 24) & 255;
-                const uint32_t mr = (modulate >> 16) & 255;
-                const uint32_t mg = (modulate >> 8) & 255;
-                const uint32_t mb = modulate & 255;
-                const uint32_t r = ((uint32_t)sampled[0] * mr + 127) / 255;
-                const uint32_t g = ((uint32_t)sampled[1] * mg + 127) / 255;
-                const uint32_t bl = ((uint32_t)sampled[2] * mb + 127) / 255;
-                const uint32_t al = ((uint32_t)sampled[3] * ma + 127) / 255;
-                put_pixel(x, y, (al << 24) | (r << 16) | (g << 8) | bl);
+                if (white_modulate) {
+                    const uint32_t argb = ((uint32_t)sampled[3] << 24) |
+                            ((uint32_t)sampled[0] << 16) |
+                            ((uint32_t)sampled[1] << 8) | sampled[2];
+                    put_pixel(x, y, argb);
+                } else {
+                    const uint32_t modulate = flat_modulate ? modulate_a :
+                            interpolate_argb(modulate_a, modulate_b, modulate_c,
+                                    weight_a, weight_b, weight_c);
+                    const uint32_t ma = (modulate >> 24) & 255u;
+                    const uint32_t mr = (modulate >> 16) & 255u;
+                    const uint32_t mg = (modulate >> 8) & 255u;
+                    const uint32_t mb = modulate & 255u;
+                    const uint32_t r = ((uint32_t)sampled[0] * mr + 127u) / 255u;
+                    const uint32_t g = ((uint32_t)sampled[1] * mg + 127u) / 255u;
+                    const uint32_t bl = ((uint32_t)sampled[2] * mb + 127u) / 255u;
+                    const uint32_t al = ((uint32_t)sampled[3] * ma + 127u) / 255u;
+                    put_pixel(x, y, (al << 24) | (r << 16) | (g << 8) | bl);
+                }
             }
             row_e0 += edge0_y_step;
             row_e1 += edge1_y_step;

@@ -19,7 +19,6 @@ class BenchmarkSmokeTests(unittest.TestCase):
             ])
             output = subprocess.check_output([str(exe), frames], text=True, timeout=60)
             self.assertIn("ms/frame", output)
-            self.assertIn("FPS", output)
             return output
 
     def test_software_3d_benchmark_smoke(self):
@@ -30,6 +29,12 @@ class BenchmarkSmokeTests(unittest.TestCase):
         output = self.run_benchmark("bench_software_canvas.cpp")
         self.assertIn("1280x720", output)
         self.assertIn("framebuffer bytes", output)
+
+    def test_nearest_texture_sampler_benchmark_smoke(self):
+        output = self.run_benchmark("bench_texture_sampling.cpp")
+        self.assertIn("nearest RGBA8 sampler", output)
+        self.assertIn("generic", output)
+        self.assertIn("samples/s", output)
 
 
 if __name__ == "__main__":

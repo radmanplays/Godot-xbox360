@@ -265,6 +265,21 @@ static inline uint32_t xbox360_sample_texture_rgba8(const Xbox360TextureSampling
                 sampling.filter && sampling.trilinear);
         level1 = level0;
     }
+    /* Nearest, non-sRGB sampling needs no float channel decode/encode:
+     * a single RGBA8 texel already is the final ARGB framebuffer colour.
+     * Keep wrap and mip selection identical to the general sampler. */
+    if (!sampling.filter && !sampling.srgb_to_linear && level0 == level1) {
+        const Xbox360TextureMipLevel &level = sampling.mips[level0];
+        const int x = xbox360_wrap_mip_texel((int)floor(u * level.width),
+                level.width, sampling.repeat, sampling.mirrored_repeat);
+        const int y = xbox360_wrap_mip_texel((int)floor(v * level.height),
+                level.height, sampling.repeat, sampling.mirrored_repeat);
+        const uint8_t *texel = level.rgba +
+                ((size_t)y * (size_t)level.width + (size_t)x) * 4u;
+        return ((uint32_t)texel[3] << 24) | ((uint32_t)texel[0] << 16) |
+                ((uint32_t)texel[1] << 8) | (uint32_t)texel[2];
+    }
+
     float c0[4], c1[4];
     xbox360_sample_mip_level(sampling.mips[level0], u, v, sampling.repeat,
             sampling.mirrored_repeat, sampling.filter, sampling.srgb_to_linear, c0);

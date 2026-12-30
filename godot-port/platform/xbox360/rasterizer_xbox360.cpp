@@ -29,6 +29,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
+#include <time.h>
 
 namespace {
 static const uint32_t SCREEN_WIDTH = 1280;
@@ -54,6 +55,125 @@ static void set_global_gpu_ready(bool ready) {
     global_gpu_ready_mutex.lock();
     global_gpu_ready = ready;
     global_gpu_ready_mutex.unlock();
+}
+
+/* The pinned xsdk CLOCK_MONOTONIC uses the PowerPC time base (about 49.875
+ * MHz); unlike CLOCK_REALTIME it does not step in 1 ms increments. */
+static double xbox360_monotonic_ms() {
+    struct timespec now;
+    if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) return 0.0;
+    return (double)now.tv_sec * 1000.0 + (double)now.tv_nsec * 0.000001;
+}
+
+/* Once per second, report the presenter-side cost separately from Godot's
+ * whole-frame delta. xsdk's missed/late counters identify vblank starvation;
+ * they are cumulative, so log per-window deltas as well as the wait high-water. */
+static void xbox360_log_present_sample(double call_ms, double begin_wait_ms,
+        double convert_ms, double upload_ms, bool gpu_presented) {
+    static uint32_t frames = 0;
+    static uint32_t gpu_frames = 0;
+    static uint32_t cpu_frames = 0;
+    static double total_call_ms = 0.0;
+    static double worst_call_ms = 0.0;
+    static double total_wait_ms = 0.0;
+    static double total_convert_ms = 0.0;
+    static double total_upload_ms = 0.0;
+    static double window_start_ms = 0.0;
+    static XsdkPresentStats previous_stats = {};
+    const double now_ms = xbox360_monotonic_ms();
+    if (window_start_ms == 0.0) window_start_ms = now_ms;
+    ++frames;
+    if (gpu_presented) ++gpu_frames;
+    else ++cpu_frames;
+    total_call_ms += call_ms;
+    if (call_ms > worst_call_ms) worst_call_ms = call_ms;
+    total_wait_ms += begin_wait_ms;
+    total_convert_ms += convert_ms;
+    total_upload_ms += upload_ms;
+    /* Use elapsed time rather than frame count so a severely slow title still
+     * emits diagnostics every second instead of every thirty seconds. */
+    if (now_ms - window_start_ms < 1000.0) return;
+
+    XsdkPresentStats stats = {};
+    xsdk_present_stats(&stats);
+    const uint32_t missed_delta = stats.missed >= previous_stats.missed ?
+            stats.missed - previous_stats.missed : stats.missed;
+    const uint32_t late_delta = stats.late >= previous_stats.late ?
+            stats.late - previous_stats.late : stats.late;
+    const uint32_t flip_delta = stats.flips >= previous_stats.flips ?
+            stats.flips - previous_stats.flips : stats.flips;
+    const uint32_t system_delta = stats.system_frames >= previous_stats.system_frames ?
+            stats.system_frames - previous_stats.system_frames : stats.system_frames;
+    xsdk_log_write("XBOX360 PRESENT: gpu=%u cpu=%u avg_call_ms=%.2f worst_call_ms=%.2f "
+            "avg_begin_wait_ms=%.2f avg_convert_ms=%.2f avg_upload_ms=%.2f "
+            "missed=%u late=%u flips=%u system_frames=%u longest_wait_us=%u",
+            (unsigned)gpu_frames, (unsigned)cpu_frames,
+            total_call_ms / (double)frames, worst_call_ms,
+            total_wait_ms / (double)frames,
+            total_convert_ms / (double)frames, total_upload_ms / (double)frames,
+            (unsigned)missed_delta, (unsigned)late_delta, (unsigned)flip_delta,
+            (unsigned)system_delta, (unsigned)stats.longest_wait_us);
+    previous_stats = stats;
+    window_start_ms = now_ms;
+    frames = gpu_frames = cpu_frames = 0;
+    total_call_ms = worst_call_ms = total_wait_ms = 0.0;
+    total_convert_ms = total_upload_ms = 0.0;
+}
+
+/* Render-scene stages are logged separately from presenter timing so a
+ * console capture can distinguish scene traversal/vertex prep from raster,
+ * post-processing and vblank/present-queue stalls. */
+static void xbox360_log_scene_sample(double total_ms, double geometry_ms,
+        double transparent_ms, double resolve_ms, double post_ms,
+        uint32_t cull_instances, uint32_t transparent_triangles, bool gpu_presented) {
+    static uint32_t calls = 0;
+    static uint32_t gpu_calls = 0;
+    static uint32_t cpu_calls = 0;
+    static uint64_t total_instances = 0;
+    static uint64_t total_transparent = 0;
+    static double window_start_ms = 0.0;
+    static double total_scene_ms = 0.0;
+    static double worst_scene_ms = 0.0;
+    static double total_geometry_ms = 0.0;
+    static double worst_geometry_ms = 0.0;
+    static double total_transparent_ms = 0.0;
+    static double total_resolve_ms = 0.0;
+    static double total_post_ms = 0.0;
+    static double total_prep_ms = 0.0;
+    const double now_ms = xbox360_monotonic_ms();
+    if (window_start_ms == 0.0) window_start_ms = now_ms;
+    ++calls;
+    if (gpu_presented) ++gpu_calls;
+    else ++cpu_calls;
+    total_instances += cull_instances;
+    total_transparent += transparent_triangles;
+    total_scene_ms += total_ms;
+    if (total_ms > worst_scene_ms) worst_scene_ms = total_ms;
+    total_geometry_ms += geometry_ms;
+    if (geometry_ms > worst_geometry_ms) worst_geometry_ms = geometry_ms;
+    total_transparent_ms += transparent_ms;
+    total_resolve_ms += resolve_ms;
+    total_post_ms += post_ms;
+    const double prep_ms = total_ms - geometry_ms - transparent_ms - resolve_ms - post_ms;
+    total_prep_ms += prep_ms > 0.0 ? prep_ms : 0.0;
+    if (now_ms - window_start_ms < 1000.0) return;
+    const double inverse_calls = calls > 0 ? 1.0 / (double)calls : 0.0;
+    xsdk_log_write("XBOX360 SCENE: gpu=%u cpu=%u avg_total_ms=%.2f worst_total_ms=%.2f "
+            "avg_prep_ms=%.2f avg_geometry_ms=%.2f worst_geometry_ms=%.2f "
+            "avg_transparent_ms=%.2f avg_resolve_ms=%.2f avg_post_ms=%.2f "
+            "avg_cull_instances=%.1f avg_transparent_tris=%.1f",
+            (unsigned)gpu_calls, (unsigned)cpu_calls,
+            total_scene_ms * inverse_calls, worst_scene_ms,
+            total_prep_ms * inverse_calls, total_geometry_ms * inverse_calls, worst_geometry_ms,
+            total_transparent_ms * inverse_calls, total_resolve_ms * inverse_calls,
+            total_post_ms * inverse_calls,
+            (double)total_instances * inverse_calls, (double)total_transparent * inverse_calls);
+    calls = gpu_calls = cpu_calls = 0;
+    total_instances = total_transparent = 0;
+    window_start_ms = now_ms;
+    total_scene_ms = worst_scene_ms = 0.0;
+    total_geometry_ms = worst_geometry_ms = 0.0;
+    total_transparent_ms = total_resolve_ms = total_post_ms = total_prep_ms = 0.0;
 }
 
 static bool read_global_gpu_clock(uint64_t &r_ticks) {
@@ -1269,6 +1389,7 @@ struct Xbox360ClipVertex {
     Vector3 view_position;
     Color color;
     Vector2 uv;
+    int source_vertex;
 };
 
 static Color xbox360_lerp_color(const Color &a, const Color &b, float t) {
@@ -1298,6 +1419,7 @@ static int xbox360_clip_depth_plane(const Xbox360ClipVertex *input, int input_co
                 output[output_count].view_position = a.view_position + (b.view_position - a.view_position) * t;
                 output[output_count].color = xbox360_lerp_color(a.color, b.color, t);
                 output[output_count].uv = a.uv + (b.uv - a.uv) * t;
+                output[output_count].source_vertex = -1;
                 ++output_count;
             }
         } else if (!inside_a && inside_b) {
@@ -1307,6 +1429,7 @@ static int xbox360_clip_depth_plane(const Xbox360ClipVertex *input, int input_co
                 output[output_count].view_position = a.view_position + (b.view_position - a.view_position) * t;
                 output[output_count].color = xbox360_lerp_color(a.color, b.color, t);
                 output[output_count].uv = a.uv + (b.uv - a.uv) * t;
+                output[output_count].source_vertex = -1;
                 ++output_count;
             }
             if (output_count < 8) output[output_count++] = b;
@@ -3687,6 +3810,7 @@ RasterizerSceneXbox360::RasterizerSceneXbox360(RasterizerStorageXbox360 *p_stora
     width = 0;
     height = 0;
     cache_frame = 0;
+    depth_clear_provided = false;
     unsupported_material_shader_logged = false;
     unsupported_material_chain_logged = false;
     unsupported_shadows_logged = false;
@@ -4219,7 +4343,8 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
     /* Normals transform by the inverse transpose of the complete model-view
      * basis. Applying the camera basis directly is incorrect under rotated or
      * non-uniformly scaled meshes. */
-    const Basis normal_basis = model_view.basis.inverse().transposed();
+    Basis normal_basis;
+    bool normal_basis_ready = false;
     const float near_distance = MAX(0.001f, (float)projection.get_z_near());
     const float far_distance = MAX(near_distance + 0.001f, (float)projection.get_z_far());
     const Color default_color(1.0f, 1.0f, 1.0f, 1.0f);
@@ -4353,6 +4478,10 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
             if (unshaded_value.get_type() == Variant::BOOL) material_unshaded = (bool)unshaded_value;
         }
         surface_albedo *= instance_color;
+        if (has_normals && !material_unshaded && !normal_basis_ready) {
+            normal_basis = model_view.basis.inverse().transposed();
+            normal_basis_ready = true;
+        }
         if (alpha_scissor_threshold < 0.0f) alpha_scissor_threshold = 0.0f;
         if (alpha_scissor_threshold > 1.0f) alpha_scissor_threshold = 1.0f;
         material_specular = CLAMP(material_specular, 0.0f, 1.0f);
@@ -4361,16 +4490,22 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
         emission_energy = MAX(0.0f, emission_energy);
         normal_scale = CLAMP(normal_scale, 0.0f, 1.0f);
         const bool normal_map_requested = normal_texture.is_valid();
+        /* Godot's unshaded SpatialMaterial ignores normal maps. Do not let an
+         * inactive normal texture force the otherwise supported Xenos frame
+         * onto the CPU fallback. */
+        const bool normal_map_active = normal_map_requested && !material_unshaded;
         const bool normal_map_attributes_valid = has_normals && has_tangents && has_uvs;
-        if (gpu_backend && (normal_map_requested || use_alpha_scissor || surface_transparent)) {
+        const bool need_normal_attributes = has_normals && !material_unshaded;
+        const bool need_tangent_attributes = normal_map_active && normal_map_attributes_valid;
+        if (gpu_backend && (normal_map_active || use_alpha_scissor || surface_transparent)) {
             gpu_backend->mark_unsupported();
         }
-        if (normal_map_requested && !normal_map_attributes_valid && !unsupported_tangent_logged) {
+        if (normal_map_active && !normal_map_attributes_valid && !unsupported_tangent_logged) {
             unsupported_tangent_logged = true;
             xsdk_log_write("godot 3D: normal map skipped because the surface has no complete normal, tangent and UV vertex data");
         }
         PoolRealArray::Read tangent_read = tangent_values.read();
-        TextureCacheEntry *normal_texture_entry = normal_map_requested && normal_map_attributes_valid ?
+        TextureCacheEntry *normal_texture_entry = normal_map_active && normal_map_attributes_valid ?
                 get_texture_cache(normal_texture) : NULL;
         Xbox360TextureSamplingView<TextureCacheEntry> normal_texture_sampling;
         if (normal_texture_entry) {
@@ -4480,36 +4615,53 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
          * repeated matrix multiplies and every light evaluation per index.
          * Cache the results lazily once per used vertex for this surface. */
         Vector<Vector3> cached_view_positions;
-        Vector<Vector3> cached_view_normals;
+        Vector<Vector3> cached_projected_positions;
         Vector<Color> cached_lit_colors;
         Vector<Color> cached_local_colors;
         Vector<Vector2> cached_local_uvs;
         Vector<uint8_t> vertex_ready;
         cached_view_positions.resize(vertex_count);
+        const bool cache_projected_vertices = indices.size() > 0 ||
+                primitive == VS::PRIMITIVE_TRIANGLE_STRIP ||
+                primitive == VS::PRIMITIVE_TRIANGLE_FAN;
+        /* Static indexed meshes can be culled before their vertex lighting.
+         * Skinning and blend-shape paths keep the established ordering. */
+        const bool pre_cull_static_vertices = cache_projected_vertices &&
+                !use_skinning && blend_shapes.size() == 0;
+        if (cache_projected_vertices) cached_projected_positions.resize(vertex_count);
+        Vector<uint8_t> position_ready;
+        if (pre_cull_static_vertices) {
+            position_ready.resize(vertex_count);
+            for (int vertex = 0; vertex < vertex_count; ++vertex)
+                position_ready.write[vertex] = 0;
+        }
         cached_local_colors.resize(vertex_count);
         cached_local_uvs.resize(vertex_count);
         vertex_ready.resize(vertex_count);
         for (int vertex = 0; vertex < vertex_count; ++vertex) vertex_ready.write[vertex] = 0;
-        if (has_normals) {
-            cached_view_normals.resize(vertex_count);
-            cached_lit_colors.resize(vertex_count);
-        }
-        const float model_view_handedness = model_view.basis.determinant() < 0.0f ? -1.0f : 1.0f;
+        if (has_normals && !material_unshaded) cached_lit_colors.resize(vertex_count);
+        const float model_view_handedness = need_tangent_attributes ?
+                (model_view.basis.determinant() < 0.0f ? -1.0f : 1.0f) : 1.0f;
         const auto prepare_vertex = [&](int vertex) {
-            if (vertex_ready[vertex]) return;
+            if (vertex_ready[vertex] & 1u) return;
             Vector3 local_position = vertex_read[vertex];
-            Vector3 local_normal = has_normals ? normal_read[vertex] : Vector3();
-            Vector3 local_tangent = has_tangents ?
+            /* Unshaded surfaces never consume normals or tangents. Do not
+             * read/copy those arrays for flat materials; lit and normal-mapped
+             * materials keep their original attribute path. */
+            Vector3 local_normal = need_normal_attributes ? normal_read[vertex] : Vector3();
+            Vector3 local_tangent = need_tangent_attributes ?
                     Vector3(tangent_read[vertex * 4], tangent_read[vertex * 4 + 1],
                             tangent_read[vertex * 4 + 2]) : Vector3();
-            float tangent_handedness = has_tangents ? (float)tangent_read[vertex * 4 + 3] : 1.0f;
+            float tangent_handedness = need_tangent_attributes ?
+                    (float)tangent_read[vertex * 4 + 3] : 1.0f;
             Color local_color = has_colors ? color_read[vertex] : default_color;
             Vector2 local_uv = has_uvs ? uv_read[vertex] : Vector2();
             if (blend_shapes.size() > 0) {
                 const Color base_color = has_colors ? color_read[vertex] : default_color;
                 local_position = vertex_read[vertex] * blend_shape_base_weight;
-                if (has_normals) local_normal = normal_read[vertex] * blend_shape_base_weight;
-                if (has_tangents) {
+                if (need_normal_attributes)
+                    local_normal = normal_read[vertex] * blend_shape_base_weight;
+                if (need_tangent_attributes) {
                     local_tangent = Vector3(tangent_read[vertex * 4],
                             tangent_read[vertex * 4 + 1], tangent_read[vertex * 4 + 2]) *
                             blend_shape_base_weight;
@@ -4524,11 +4676,11 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
                     const float weight = blend_weight_read[shape.shape_index];
                     if (!(weight != 0.0f) || weight != weight) continue;
                     local_position += shape.vertices[vertex] * weight;
-                    if (has_normals) {
+                    if (need_normal_attributes) {
                         local_normal += (shape.has_normals ? shape.normals[vertex] :
                                 normal_read[vertex]) * weight;
                     }
-                    if (has_tangents) {
+                    if (need_tangent_attributes) {
                         if (shape.has_tangents) {
                             local_tangent += Vector3(shape.tangents[vertex * 4],
                                     shape.tangents[vertex * 4 + 1],
@@ -4573,21 +4725,26 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
                 }
                 if (used_weight > 1.0e-6f) {
                     local_position = skin_basis.xform(local_position) + skin_origin;
-                    const float determinant = skin_basis.determinant();
-                    if (has_normals) {
-                        const Basis skin_normal_basis = fabsf(determinant) > 1.0e-8f ?
-                                skin_basis.inverse().transposed() : skin_basis;
-                        local_normal = skin_normal_basis.xform(local_normal).normalized();
-                    }
-                    if (has_tangents) {
-                        local_tangent = skin_basis.xform(local_tangent);
-                        if (determinant < 0.0f) tangent_handedness = -tangent_handedness;
+                    if (need_normal_attributes || need_tangent_attributes) {
+                        const float determinant = skin_basis.determinant();
+                        if (need_normal_attributes) {
+                            const Basis skin_normal_basis = fabsf(determinant) > 1.0e-8f ?
+                                    skin_basis.inverse().transposed() : skin_basis;
+                            local_normal = skin_normal_basis.xform(local_normal).normalized();
+                        }
+                        if (need_tangent_attributes) {
+                            local_tangent = skin_basis.xform(local_tangent);
+                            if (determinant < 0.0f) tangent_handedness = -tangent_handedness;
+                        }
                     }
                 }
             }
-            const Vector3 view_position = model_view.xform(local_position);
+            const Vector3 view_position = pre_cull_static_vertices && position_ready[vertex] ?
+                    cached_view_positions[vertex] : model_view.xform(local_position);
             cached_view_positions.write[vertex] = view_position;
-            if (has_normals) {
+            if (pre_cull_static_vertices) position_ready.write[vertex] = 1u;
+            if (has_normals && !material_unshaded) {
+                const Color base_color = surface_albedo * local_color;
                 Vector3 transformed_normal = normal_basis.xform(local_normal).normalized();
                 if (normal_texture_entry) {
                     const Vector2 uv = local_uv;
@@ -4598,24 +4755,25 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
                         (float)((packed_sample >> 8) & 255u) / 255.0f,
                         (float)(packed_sample & 255u) / 255.0f
                     };
-                    const float normal_vector[3] = { transformed_normal.x, transformed_normal.y, transformed_normal.z };
+                    const float normal_vector[3] = {
+                        transformed_normal.x, transformed_normal.y, transformed_normal.z
+                    };
                     const Vector3 tangent_view = model_view.basis.xform(local_tangent);
-                    const float tangent_vector[3] = { tangent_view.x, tangent_view.y, tangent_view.z };
+                    const float tangent_vector[3] = {
+                        tangent_view.x, tangent_view.y, tangent_view.z
+                    };
                     float mapped_normal[3];
                     xbox360_apply_tangent_space_normal_map(normal_vector, tangent_vector,
                             tangent_handedness * model_view_handedness,
                             normal_sample, normal_scale, mapped_normal);
                     transformed_normal = Vector3(mapped_normal[0], mapped_normal[1], mapped_normal[2]);
                 }
-                cached_view_normals.write[vertex] = transformed_normal;
-                const Color base_color = surface_albedo * local_color;
                 cached_lit_colors.write[vertex] = xbox360_shade_vertex(base_color,
                         transformed_normal, view_position, ambient, lights, instance->layer_mask,
                         emission_enabled, emission, emission_energy, emission_operator,
-                        material_specular, material_roughness, material_metallic,
-                        material_unshaded);
+                        material_specular, material_roughness, material_metallic, false);
             }
-            vertex_ready.write[vertex] = 1;
+            vertex_ready.write[vertex] |= 1u;
         };
 
         const int first_triangle = primitive == VS::PRIMITIVE_TRIANGLES ? 0 : 2;
@@ -4645,6 +4803,77 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
             }
             if (ia < 0 || ib < 0 || ic < 0 || ia >= vertex_count || ib >= vertex_count || ic >= vertex_count) continue;
 
+            if (pre_cull_static_vertices) {
+                const auto get_static_view_position = [&](int vertex) -> Vector3 {
+                    if (!position_ready[vertex]) {
+                        cached_view_positions.write[vertex] =
+                                model_view.xform(vertex_read[vertex]);
+                        position_ready.write[vertex] = 1u;
+                    }
+                    return cached_view_positions[vertex];
+                };
+                const Vector3 pre_a = get_static_view_position(ia);
+                const Vector3 pre_b = get_static_view_position(ib);
+                const Vector3 pre_c = get_static_view_position(ic);
+                const float pre_depth_a = -pre_a.z;
+                const float pre_depth_b = -pre_b.z;
+                const float pre_depth_c = -pre_c.z;
+                const bool pre_depths_finite = pre_depth_a == pre_depth_a &&
+                        pre_depth_b == pre_depth_b && pre_depth_c == pre_depth_c &&
+                        fabsf(pre_depth_a) <= FLT_MAX && fabsf(pre_depth_b) <= FLT_MAX &&
+                        fabsf(pre_depth_c) <= FLT_MAX;
+                if (pre_depths_finite &&
+                        ((pre_depth_a < near_distance && pre_depth_b < near_distance &&
+                          pre_depth_c < near_distance) ||
+                         (pre_depth_a > far_distance && pre_depth_b > far_distance &&
+                          pre_depth_c > far_distance))) {
+                    continue;
+                }
+                /* Only cull before lighting if this triangle does not cross a
+                 * clip plane. Otherwise clipping may change the polygon fan and
+                 * the original screen-space cull remains authoritative. */
+                const bool pre_depths_inside = pre_depths_finite &&
+                        pre_depth_a >= near_distance && pre_depth_a <= far_distance &&
+                        pre_depth_b >= near_distance && pre_depth_b <= far_distance &&
+                        pre_depth_c >= near_distance && pre_depth_c <= far_distance;
+                if (pre_depths_inside) {
+                    const int source_vertices[3] = { ia, ib, ic };
+                    Vector3 projected[3];
+                    bool projection_valid = true;
+                    for (int vertex = 0; vertex < 3; ++vertex) {
+                        const int source_vertex = source_vertices[vertex];
+                        if ((vertex_ready[source_vertex] & 2u) == 0u) {
+                            cached_projected_positions.write[source_vertex] =
+                                    projection.xform(cached_view_positions[source_vertex]);
+                            /* The later clipped-triangle projection path uses
+                             * the same cache/flag. Mark it here so every
+                             * surviving indexed vertex is projected once, not
+                             * once for pre-cull and again for rasterization. */
+                            vertex_ready.write[source_vertex] |= 2u;
+                        }
+                        projected[vertex] = cached_projected_positions[source_vertex];
+                        if (!(projected[vertex].x == projected[vertex].x) ||
+                                !(projected[vertex].y == projected[vertex].y) ||
+                                !(projected[vertex].z == projected[vertex].z)) {
+                            projection_valid = false;
+                            break;
+                        }
+                    }
+                    if (projection_valid) {
+                        const double x0 = (projected[0].x * 0.5 + 0.5) * (double)width;
+                        const double y0 = (0.5 - projected[0].y * 0.5) * (double)height;
+                        const double x1 = (projected[1].x * 0.5 + 0.5) * (double)width;
+                        const double y1 = (0.5 - projected[1].y * 0.5) * (double)height;
+                        const double x2 = (projected[2].x * 0.5 + 0.5) * (double)width;
+                        const double y2 = (0.5 - projected[2].y * 0.5) * (double)height;
+                        const double pre_screen_area = (x1 - x0) * (y2 - y0) -
+                                (y1 - y0) * (x2 - x0);
+                        if (xbox360_software_3d_should_cull(pre_screen_area, material_cull_mode))
+                            continue;
+                    }
+                }
+            }
+
             prepare_vertex(ia);
             prepare_vertex(ib);
             prepare_vertex(ic);
@@ -4652,50 +4881,89 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
             const Vector3 view_b = cached_view_positions[ib];
             const Vector3 view_c = cached_view_positions[ic];
             Vector3 face_normal(0.0f, 0.0f, 0.0f);
-            if (!has_normals) {
+            if (!has_normals && !material_unshaded) {
                 face_normal = (view_b - view_a).cross(view_c - view_a);
                 if (face_normal.length_squared() < 1.0e-12f) continue;
                 face_normal.normalize();
             }
 
-            const Color c0 = has_normals ? cached_lit_colors[ia] :
-                    xbox360_shade_vertex(surface_albedo * cached_local_colors[ia],
-                            face_normal, view_a, ambient, lights, instance->layer_mask,
-                            emission_enabled, emission, emission_energy, emission_operator,
-                            material_specular, material_roughness, material_metallic,
-                            material_unshaded);
-            const Color c1 = has_normals ? cached_lit_colors[ib] :
-                    xbox360_shade_vertex(surface_albedo * cached_local_colors[ib],
-                            face_normal, view_b, ambient, lights, instance->layer_mask,
-                            emission_enabled, emission, emission_energy, emission_operator,
-                            material_specular, material_roughness, material_metallic,
-                            material_unshaded);
-            const Color c2 = has_normals ? cached_lit_colors[ic] :
-                    xbox360_shade_vertex(surface_albedo * cached_local_colors[ic],
-                            face_normal, view_c, ambient, lights, instance->layer_mask,
-                            emission_enabled, emission, emission_energy, emission_operator,
-                            material_specular, material_roughness, material_metallic,
-                            material_unshaded);
+            const auto shade_triangle_vertex = [&](int vertex, const Vector3 &position) -> Color {
+                const Color base_color = surface_albedo * cached_local_colors[vertex];
+                if (material_unshaded && !emission_enabled) return base_color;
+                if (has_normals && !material_unshaded) return cached_lit_colors[vertex];
+                return xbox360_shade_vertex(base_color, face_normal, position, ambient, lights,
+                        instance->layer_mask, emission_enabled, emission, emission_energy,
+                        emission_operator, material_specular, material_roughness,
+                        material_metallic, material_unshaded);
+            };
+            const Color c0 = shade_triangle_vertex(ia, view_a);
+            const Color c1 = shade_triangle_vertex(ib, view_b);
+            const Color c2 = shade_triangle_vertex(ic, view_c);
 
             Xbox360ClipVertex clip_a[8];
             Xbox360ClipVertex clip_b[8];
-            clip_a[0].view_position = view_a; clip_a[0].color = c0;
-            clip_a[1].view_position = view_b; clip_a[1].color = c1;
-            clip_a[2].view_position = view_c; clip_a[2].color = c2;
+            clip_a[0].view_position = view_a; clip_a[0].color = c0; clip_a[0].source_vertex = ia;
+            clip_a[1].view_position = view_b; clip_a[1].color = c1; clip_a[1].source_vertex = ib;
+            clip_a[2].view_position = view_c; clip_a[2].color = c2; clip_a[2].source_vertex = ic;
             clip_a[0].uv = has_uvs ? cached_local_uvs[ia] : Vector2();
             clip_a[1].uv = has_uvs ? cached_local_uvs[ib] : Vector2();
             clip_a[2].uv = has_uvs ? cached_local_uvs[ic] : Vector2();
-            int clipped_count = xbox360_clip_depth_plane(clip_a, 3, clip_b, near_distance, true);
-            if (clipped_count < 3) continue;
-            clipped_count = xbox360_clip_depth_plane(clip_b, clipped_count, clip_a, far_distance, false);
-            if (clipped_count < 3) continue;
+            const float depth0 = -view_a.z;
+            const float depth1 = -view_b.z;
+            const float depth2 = -view_c.z;
+            const bool finite_depths = depth0 == depth0 && depth1 == depth1 && depth2 == depth2 &&
+                    fabsf(depth0) <= FLT_MAX && fabsf(depth1) <= FLT_MAX &&
+                    fabsf(depth2) <= FLT_MAX;
+            bool need_near_clip = true;
+            bool need_far_clip = true;
+            if (finite_depths) {
+                if ((depth0 < near_distance && depth1 < near_distance && depth2 < near_distance) ||
+                        (depth0 > far_distance && depth1 > far_distance && depth2 > far_distance)) {
+                    continue;
+                }
+                need_near_clip = depth0 < near_distance || depth1 < near_distance || depth2 < near_distance;
+                need_far_clip = depth0 > far_distance || depth1 > far_distance || depth2 > far_distance;
+            }
+
+            Xbox360ClipVertex *clipped_vertices = clip_a;
+            int clipped_count = 3;
+            if (need_near_clip) {
+                clipped_count = xbox360_clip_depth_plane(clip_a, 3, clip_b, near_distance, true);
+                clipped_vertices = clip_b;
+                if (clipped_count < 3) continue;
+            }
+            if (need_far_clip) {
+                Xbox360ClipVertex *output_vertices = clipped_vertices == clip_a ? clip_b : clip_a;
+                clipped_count = xbox360_clip_depth_plane(clipped_vertices, clipped_count,
+                        output_vertices, far_distance, false);
+                clipped_vertices = output_vertices;
+                if (clipped_count < 3) continue;
+            }
 
             for (int fan = 1; fan + 1 < clipped_count; ++fan) {
-                const Xbox360ClipVertex *cv[3] = { &clip_a[0], &clip_a[fan], &clip_a[fan + 1] };
+                const Xbox360ClipVertex *cv[3] = {
+                    &clipped_vertices[0], &clipped_vertices[fan], &clipped_vertices[fan + 1]
+                };
                 Xbox360Software3DVertex screen[3];
                 bool valid = true;
                 for (int v = 0; v < 3; ++v) {
-                    const Vector3 ndc = projection.xform(cv[v]->view_position);
+                    const int source_vertex = cv[v]->source_vertex;
+                    Vector3 ndc;
+                    if (cache_projected_vertices && source_vertex >= 0 &&
+                            source_vertex < vertex_count) {
+                        /* vertex_ready uses 1 for prepared and 2 for both
+                         * prepared and projected; this avoids a second cache
+                         * bitmap and keeps projection lazy until the triangle
+                         * survives near/far clipping. */
+                        if ((vertex_ready[source_vertex] & 2u) == 0u) {
+                            cached_projected_positions.write[source_vertex] =
+                                    projection.xform(cv[v]->view_position);
+                            vertex_ready.write[source_vertex] |= 2u;
+                        }
+                        ndc = cached_projected_positions[source_vertex];
+                    } else {
+                        ndc = projection.xform(cv[v]->view_position);
+                    }
                     if (!(ndc.x == ndc.x) || !(ndc.y == ndc.y) || !(ndc.z == ndc.z)) {
                         valid = false;
                         break;
@@ -4732,14 +5000,28 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
                                 screen[1].depth, screen[2].depth);
                         transparent_triangles.push_back(pending);
                     } else {
+                        bool deferred = false;
                         if (gpu_backend && !use_texture && !use_alpha_scissor) {
                             gpu_backend->submit_triangle(screen[0], screen[1], screen[2],
                                     perspective_correct, near_distance, far_distance);
+                            /* MSAA resolves in render_scene, so it cannot wait. */
+                            if (gpu_backend->will_present() && !renderer.multisampling()) {
+                                DeferredTriangle pending;
+                                pending.vertices[0] = screen[0];
+                                pending.vertices[1] = screen[1];
+                                pending.vertices[2] = screen[2];
+                                pending.perspective_correct = perspective_correct;
+                                if (deferred_triangles.empty()) deferred_renderer = renderer;
+                                deferred_triangles.push_back(pending);
+                                deferred = true;
+                            }
                         }
-                        renderer.draw_triangle(screen[0], screen[1], screen[2], perspective_correct,
-                                texture_pixels, texture_width, texture_height,
-                                texture_repeat, texture_filter, texture_mirrored_repeat,
-                                alpha_scissor, use_texture ? &texture_sampling.sampling : NULL);
+                        if (!deferred) {
+                            renderer.draw_triangle(screen[0], screen[1], screen[2], perspective_correct,
+                                    texture_pixels, texture_width, texture_height,
+                                    texture_repeat, texture_filter, texture_mirrored_repeat,
+                                    alpha_scissor, use_texture ? &texture_sampling.sampling : NULL);
+                        }
                     }
                 }
             }
@@ -4776,6 +5058,25 @@ void RasterizerSceneXbox360::render_mesh_instance(InstanceBase *instance, RID me
     }
 }
 
+bool RasterizerSceneXbox360::flush_deferred() {
+    const bool background = deferred_background_pixels != 0;
+    if (background) {
+        /* Only a full-screen frame is deferred, at the current scene size. */
+        const size_t count = (size_t)width * (size_t)height;
+        for (size_t i = 0; i < count; ++i)
+            deferred_background_pixels[i] = deferred_background_color;
+        deferred_background_pixels = 0;
+    }
+    if (deferred_triangles.empty()) return background;
+    for (uint32_t i = 0; i < deferred_triangles.size(); ++i) {
+        const DeferredTriangle &triangle = deferred_triangles[i];
+        deferred_renderer.draw_triangle(triangle.vertices[0], triangle.vertices[1],
+                triangle.vertices[2], triangle.perspective_correct);
+    }
+    deferred_triangles.clear();
+    return true;
+}
+
 void RasterizerSceneXbox360::render_scene(const Transform &p_cam_transform,
         const CameraMatrix &p_cam_projection, const int p_eye, bool p_cam_ortogonal,
         InstanceBase **p_cull_result, int p_cull_count, RID *p_light_cull_result,
@@ -4806,14 +5107,17 @@ void RasterizerSceneXbox360::render_scene(const Transform &p_cam_transform,
         xsdk_log_write("godot 3D: reflection probes and reflection atlases are unsupported");
     }
     if (!pixels || !depth_buffer || width <= 0 || height <= 0) return;
+    const double scene_start_ms = xbox360_monotonic_ms();
 
     EnvironmentData *environment = environment_owner.getornull(p_environment);
 
     /* A shadow/reflection atlas can exist on every viewport even when no
      * visible instance uses it. Only an actual caster or active probe forces
      * the software fallback. */
-    bool gpu_scene_supported = !transparent_target && !gpu_shadow_requested &&
-            p_reflection_probe_cull_count <= 0 && !p_reflection_probe.is_valid() &&
+    bool gpu_scene_supported = !transparent_target &&
+            xbox360_xenos_sample_count_supported((uint32_t)renderer.get_sample_count()) &&
+            !gpu_shadow_requested && p_reflection_probe_cull_count <= 0 &&
+            !p_reflection_probe.is_valid() &&
             p_reflection_probe_pass == 0;
     uint32_t gpu_background = gpu_backend ? gpu_backend->get_clear_color() : 0xFF000000u;
     if (environment) {
@@ -4846,7 +5150,10 @@ void RasterizerSceneXbox360::render_scene(const Transform &p_cam_transform,
     /* Reseed the sample planes from the base surfaces: an earlier clear or a
      * 2D overlay may have changed them since the last resolve. */
     renderer.sync_samples();
-    renderer.clear_depth();
+    /* clear_render_target already cleared this scene's depth plane. Avoid
+     * writing the full 720p depth buffer a second time before rendering. */
+    if (!depth_clear_provided) renderer.clear_depth();
+    depth_clear_provided = false;
     ++cache_frame;
     transparent_triangles.clear();
     Color ambient(0.22f, 0.22f, 0.22f, 1.0f);
@@ -4896,7 +5203,14 @@ void RasterizerSceneXbox360::render_scene(const Transform &p_cam_transform,
                     environment->background_color.b * environment->background_energy, 1.0f);
             const uint32_t packed = pack_color(bg);
             const size_t count = (size_t)width * (size_t)height;
-            for (size_t i = 0; i < count; ++i) pixels[i] = packed;
+            if (gpu_backend && gpu_backend->will_present() && !renderer.multisampling()) {
+                /* Filling now would be wasted, and a later fallback's delayed
+                 * clear would paint over it. */
+                deferred_background_pixels = pixels;
+                deferred_background_color = packed;
+            } else {
+                for (size_t i = 0; i < count; ++i) pixels[i] = packed;
+            }
         }
     }
 
@@ -4927,12 +5241,18 @@ void RasterizerSceneXbox360::render_scene(const Transform &p_cam_transform,
         }
     }
 
+    const double geometry_start_ms = xbox360_monotonic_ms();
     if (p_cull_result && p_cull_count > 0) {
         for (int i = 0; i < p_cull_count; ++i) {
             InstanceBase *instance = p_cull_result[i];
             if (!instance || !instance->visible) continue;
 
-            if (gpu_backend && instance->base_type != VS::INSTANCE_MESH) {
+            /* Immediate geometry and MultiMesh instances are expanded into
+             * the same CPU-prepared triangle stream below. Their supported
+             * opaque/untextured surfaces can therefore share one Xenos draw. */
+            if (gpu_backend && instance->base_type != VS::INSTANCE_MESH &&
+                    instance->base_type != VS::INSTANCE_IMMEDIATE &&
+                    instance->base_type != VS::INSTANCE_MULTIMESH) {
                 gpu_backend->mark_unsupported();
             }
             if (instance->base_type == VS::INSTANCE_MESH) {
@@ -5057,6 +5377,8 @@ void RasterizerSceneXbox360::render_scene(const Transform &p_cam_transform,
         }
     }
 
+    const double geometry_ms = xbox360_monotonic_ms() - geometry_start_ms;
+    const double transparent_start_ms = xbox360_monotonic_ms();
     /* Render opaque geometry first, then transparent triangles back-to-front.
      * Blended fragments do not write depth in the software rasterizer, so the
      * depth buffer still rejects transparent fragments hidden by opaque ones.
@@ -5103,10 +5425,14 @@ void RasterizerSceneXbox360::render_scene(const Transform &p_cam_transform,
         }
     }
     transparent_triangles.clear();
+    const double transparent_ms = xbox360_monotonic_ms() - transparent_start_ms;
 
     /* Collapse multisampled geometry into the base colour/depth surfaces
      * before post-processing, which reads them directly. */
+    const double resolve_start_ms = xbox360_monotonic_ms();
     renderer.resolve_samples();
+    const double resolve_ms = xbox360_monotonic_ms() - resolve_start_ms;
+    const double post_start_ms = xbox360_monotonic_ms();
 
     /* CPU screen-space reflection: reconstruct view-space position and a
      * depth-gradient normal, reflect the view ray, then march it through the
@@ -5516,6 +5842,12 @@ void RasterizerSceneXbox360::render_scene(const Transform &p_cam_transform,
         }
     }
     prune_texture_cache();
+    const double post_ms = xbox360_monotonic_ms() - post_start_ms;
+    const double scene_total_ms = xbox360_monotonic_ms() - scene_start_ms;
+    xbox360_log_scene_sample(scene_total_ms, geometry_ms, transparent_ms, resolve_ms,
+            post_ms, (uint32_t)MAX(0, p_cull_count),
+            (uint32_t)MAX(0, transparent_count),
+            gpu_backend && gpu_backend->will_present());
 }
 
 bool RasterizerSceneXbox360::free(RID p_rid) {
@@ -5537,6 +5869,7 @@ bool RasterizerSceneXbox360::free(RID p_rid) {
 RasterizerXbox360::RasterizerXbox360() :
         canvas_xbox360(&storage_xbox360), scene_xbox360(&storage_xbox360) {
     scene_xbox360.set_gpu_backend(&gpu_backend);
+    gpu_backend.set_reject_listener(&RasterizerXbox360::on_gpu_frame_rejected, this);
     canvas_xbox360.set_gpu_backend(&gpu_backend);
     framebuffer = 0;
     upload_buffer = 0;
@@ -5625,7 +5958,7 @@ void RasterizerXbox360::initialize() {
 
     uint32_t actual_width = 0;
     uint32_t actual_height = 0;
-    NTSTATUS status = xsdk_present_open(XSDK_DISPLAY_720P, 2, 1, &actual_width, &actual_height);
+    NTSTATUS status = xsdk_present_open(XSDK_DISPLAY_720P, 3, 1, &actual_width, &actual_height);
     if (!NT_SUCCESS(status)) {
         xsdk_log_write("godot: xsdk_present_open failed: 0x%08X", (unsigned)status);
         xsdk_gpu_close();
@@ -5700,8 +6033,8 @@ void RasterizerXbox360::initialize() {
     texture_ready = true;
     /* Optional acceleration subset: failed shader or resource initialization
      * leaves the existing CPU renderer and presenter usable. */
-    gpu_opt_in = GLOBAL_DEF("rendering/xbox360/experimental_xenos_gpu", true);
-    if (!gpu_backend.initialize(width, height)) {
+    gpu_opt_in = GLOBAL_DEF("rendering/xbox360/experimental_xenos_gpu", false);
+    if (gpu_opt_in && !gpu_backend.initialize(width, height)) {
         xsdk_log_write("godot: Xenos scene backend unavailable; retaining software renderer");
     }
     set_global_gpu_ready(true);
@@ -5711,6 +6044,12 @@ void RasterizerXbox360::initialize() {
 
 void RasterizerXbox360::begin_frame(double p_frame_step) {
     gpu_backend.begin_frame();
+    scene_xbox360.discard_deferred();
+    deferred_cpu_clear_pending = false;
+    deferred_cpu_clear_pixels = 0;
+    deferred_cpu_clear_depth = 0;
+    deferred_cpu_clear_pixel_count = 0;
+    gpu_screen_blit_deferred = false;
     gpu_screen_target = RID();
     (void)p_frame_step;
     /* Every frame starts on the display target; each active Godot Viewport
@@ -5730,11 +6069,51 @@ void RasterizerXbox360::begin_frame(double p_frame_step) {
 
 void RasterizerXbox360::flush_current_render_target() {
     if (current_render_target.is_valid()) {
+        /* Accepted Xenos frames resolve directly to the presentation buffer. */
+        if (current_render_target == gpu_screen_target && gpu_backend.will_present()) return;
         storage_xbox360.render_target_update_texture(current_render_target);
     }
 }
 
+void RasterizerXbox360::apply_deferred_cpu_clear() {
+    if (!deferred_cpu_clear_pending || !deferred_cpu_clear_pixels ||
+            !deferred_cpu_clear_depth || deferred_cpu_clear_pixel_count == 0) return;
+    for (uint32_t i = 0; i < deferred_cpu_clear_pixel_count; ++i) {
+        deferred_cpu_clear_pixels[i] = deferred_cpu_clear_color;
+        deferred_cpu_clear_depth[i] = FLT_MAX;
+    }
+    deferred_cpu_clear_pending = false;
+    deferred_cpu_clear_pixels = 0;
+    deferred_cpu_clear_depth = 0;
+    deferred_cpu_clear_pixel_count = 0;
+}
+
+/* Once an operation rejects the GPU frame, reconstruct the CPU colour/depth
+ * starting point before replaying the saved opaque triangles. */
+void RasterizerXbox360::on_gpu_frame_rejected(void *p_self) {
+    RasterizerXbox360 *self = static_cast<RasterizerXbox360 *>(p_self);
+    const bool clear_was_deferred = self->deferred_cpu_clear_pending;
+    const bool blit_was_deferred = self->gpu_screen_blit_deferred;
+    self->apply_deferred_cpu_clear();
+    const bool replayed = self->scene_xbox360.flush_deferred();
+    if ((replayed || clear_was_deferred || blit_was_deferred) &&
+            self->gpu_screen_target.is_valid()) {
+        self->storage_xbox360.render_target_update_texture(self->gpu_screen_target);
+    }
+    if (blit_was_deferred) {
+        RasterizerStorageXbox360::RenderTargetData *target =
+                self->storage_xbox360.render_target_get_data(self->gpu_screen_target);
+        if (target && target->pixels && target->width == (int)self->width &&
+                target->height == (int)self->height) {
+            memcpy(self->framebuffer, target->pixels,
+                    (size_t)self->width * (size_t)self->height * sizeof(uint32_t));
+        }
+        self->gpu_screen_blit_deferred = false;
+    }
+}
+
 void RasterizerXbox360::configure_current_render_target() {
+    scene_xbox360.reset_depth_clear_provided();
     current_framebuffer = framebuffer;
     current_depthbuffer = depthbuffer;
     current_width = width;
@@ -5829,29 +6208,70 @@ void RasterizerXbox360::clear_render_target(const Color &p_color) {
             gpu_backend.reject_nested_viewport();
         else gpu_backend.set_clear_color(color);
     }
+
     const size_t count = (size_t)current_width * (size_t)current_height;
+    const bool gpu_clear_can_be_deferred = gpu_opt_in && gpu_backend.is_initialized() &&
+            gpu_backend.is_frame_supported() && !gpu_backend.will_present() &&
+            current_render_target.is_valid() && current_render_target == gpu_screen_target &&
+            active_target && !transparent_target && active_target->msaa_samples <= 1 &&
+            current_framebuffer == active_target->pixels &&
+            current_depthbuffer == active_target->depth &&
+            current_width == width && current_height == height &&
+            count == (size_t)width * (size_t)height && count <= UINT32_MAX;
+    if (gpu_clear_can_be_deferred) {
+        /* The accepted Xenos frame clears colour/depth in eDRAM. The CPU
+         * surfaces are only needed if a later operation rejects that frame. */
+        deferred_cpu_clear_pending = true;
+        deferred_cpu_clear_color = color;
+        deferred_cpu_clear_pixels = current_framebuffer;
+        deferred_cpu_clear_depth = current_depthbuffer;
+        deferred_cpu_clear_pixel_count = (uint32_t)count;
+        scene_xbox360.mark_depth_clear_provided();
+        return;
+    }
+
     for (size_t i = 0; i < count; ++i) current_framebuffer[i] = color;
-    if (current_render_target.is_valid()) {
-        RasterizerStorageXbox360::RenderTargetData *target =
-                storage_xbox360.render_target_get_data(current_render_target);
-        if (target) {
-            for (size_t i = 0; i < count; ++i) target->depth[i] = FLT_MAX;
-        }
-    } else if (current_depthbuffer) {
+    if (current_depthbuffer) {
         for (size_t i = 0; i < count; ++i) current_depthbuffer[i] = FLT_MAX;
     }
+    scene_xbox360.mark_depth_clear_provided();
 }
 
 void RasterizerXbox360::blit_render_target_to_screen(RID p_render_target,
         const Rect2 &p_screen_rect, int p_screen) {
+    const bool full_screen_gpu_blit = gpu_opt_in && gpu_backend.will_present() &&
+            p_render_target == gpu_screen_target &&
+            p_screen_rect == Rect2(0, 0, width, height);
+    if (full_screen_gpu_blit) {
+        /* The GPU resolve already writes this exact image into the front
+         * buffer. Avoid publishing a CPU ViewportTexture and blending every
+         * pixel back over the display framebuffer. */
+        gpu_screen_blit_deferred = true;
+        return;
+    }
     if (!gpu_opt_in || p_render_target != gpu_screen_target ||
             p_screen_rect != Rect2(0, 0, width, height)) gpu_backend.reject_screen_blit();
+    /* A frame with no scene never rejects, so the delayed clear is still due. */
+    if (p_render_target == gpu_screen_target) apply_deferred_cpu_clear();
     (void)p_screen;
     if (!framebuffer || width == 0 || height == 0) return;
     RasterizerStorageXbox360::RenderTargetData *target =
             storage_xbox360.render_target_get_data(p_render_target);
     if (!target || !target->pixels || target->width <= 0 || target->height <= 0) return;
     storage_xbox360.render_target_update_texture(p_render_target);
+
+    /* Opaque, full-size, non-flipped targets are a direct copy rather than a
+     * per-pixel source-over operation. Retain the general path for all other
+     * rectangles, alpha modes and viewport transforms. */
+    if (!(target->flags & (1u << RasterizerStorage::RENDER_TARGET_TRANSPARENT)) &&
+            !(target->flags & (1u << RasterizerStorage::RENDER_TARGET_VFLIP)) &&
+            target->width == (int)width && target->height == (int)height &&
+            p_screen_rect == Rect2(0, 0, width, height)) {
+        const size_t pixel_count = (size_t)width * (size_t)height;
+        if (target->pixels != framebuffer)
+            memcpy(framebuffer, target->pixels, pixel_count * sizeof(uint32_t));
+        return;
+    }
 
     const float left = p_screen_rect.position.x;
     const float top = p_screen_rect.position.y;
@@ -5969,30 +6389,84 @@ void RasterizerXbox360::set_boot_image(const Ref<Image> &p_image, const Color &p
 
 void RasterizerXbox360::present_frame() {
     if (!display_open || !texture_ready || !framebuffer || !upload_buffer) return;
+    const double call_start_ms = xbox360_monotonic_ms();
     uint32_t address = 0;
     const NTSTATUS status = xsdk_present_begin(&address, PRESENT_TIMEOUT_MS);
     if (!NT_SUCCESS(status)) {
         xsdk_log_write("godot: xsdk_present_begin failed: 0x%08X", (unsigned)status);
+        /* No presentation buffer was acquired, so the GPU cannot consume this
+         * frame. Reconstruct the CPU image now instead of carrying staged
+         * geometry/clear state into the next frame. */
+        apply_deferred_cpu_clear();
+        (void)scene_xbox360.flush_deferred();
+        if (gpu_screen_blit_deferred) {
+            RasterizerStorageXbox360::RenderTargetData *target =
+                    storage_xbox360.render_target_get_data(gpu_screen_target);
+            if (target && target->pixels && target->width == (int)width &&
+                    target->height == (int)height) {
+                storage_xbox360.render_target_update_texture(gpu_screen_target);
+                memcpy(framebuffer, target->pixels,
+                        (size_t)width * (size_t)height * sizeof(uint32_t));
+            }
+            gpu_screen_blit_deferred = false;
+        }
         return;
     }
+    const double begin_wait_ms = xbox360_monotonic_ms() - call_start_ms;
     if (gpu_backend.present(address)) {
+        /* The frame was resolved to the real presentation buffer. Retire the
+         * CPU replay copy: a later fallback must never replay a GPU-presented
+         * frame. */
+        scene_xbox360.discard_deferred();
+        deferred_cpu_clear_pending = false;
+        deferred_cpu_clear_pixels = 0;
+        deferred_cpu_clear_depth = 0;
+        deferred_cpu_clear_pixel_count = 0;
+        gpu_screen_blit_deferred = false;
         xsdk_present_end();
+        xbox360_log_present_sample(xbox360_monotonic_ms() - call_start_ms,
+                begin_wait_ms, 0.0, 0.0, true);
         return;
+    }
+
+    /* A late submit failure may occur after we skipped the CPU clear and
+     * full-screen blit. Reconstruct the framebuffer before the software
+     * presenter reads it. Earlier rejections have already replayed the same
+     * deferred triangles, so flush_deferred() is safe and idempotent. */
+    apply_deferred_cpu_clear();
+    (void)scene_xbox360.flush_deferred();
+    if (gpu_screen_blit_deferred) {
+        RasterizerStorageXbox360::RenderTargetData *target =
+                storage_xbox360.render_target_get_data(gpu_screen_target);
+        if (target && target->pixels && target->width == (int)width &&
+                target->height == (int)height) {
+            storage_xbox360.render_target_update_texture(gpu_screen_target);
+            memcpy(framebuffer, target->pixels, (size_t)width * (size_t)height * sizeof(uint32_t));
+        }
+        gpu_screen_blit_deferred = false;
     }
     volatile uint32_t *front_buffer = xsdk_present_pixels(address);
     if (!front_buffer) {
         xsdk_log_write("godot: xsdk_present_pixels returned null for address 0x%08X", (unsigned)address);
         xsdk_present_end();
+        xbox360_log_present_sample(xbox360_monotonic_ms() - call_start_ms,
+                begin_wait_ms, 0.0, 0.0, false);
         return;
     }
     xsdk_texture_attach(&display_texture, front_buffer);
     const size_t pixel_count = (size_t)width * (size_t)height;
+    const double convert_start_ms = xbox360_monotonic_ms();
     for (size_t i = 0; i < pixel_count; ++i) {
         upload_buffer[i] = xbox360_argb_to_frontbuffer_word(framebuffer[i]);
     }
+    const double convert_ms = xbox360_monotonic_ms() - convert_start_ms;
+    const double upload_start_ms = xbox360_monotonic_ms();
     xsdk_texture_upload_rows(&display_texture, 0, 0, height, upload_buffer,
             (uint32_t)(width * sizeof(uint32_t)));
+    const double upload_ms = xbox360_monotonic_ms() - upload_start_ms;
     xsdk_present_end();
+    xbox360_log_present_sample(xbox360_monotonic_ms() - call_start_ms,
+            begin_wait_ms, convert_ms, upload_ms, false);
 }
 
 void RasterizerXbox360::end_frame(bool p_swap_buffers) {

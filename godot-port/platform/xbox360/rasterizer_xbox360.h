@@ -1,6 +1,7 @@
 #ifndef RASTERIZER_XBOX360_H
 #define RASTERIZER_XBOX360_H
 
+#include "core/local_vector.h"
 #include "drivers/dummy/rasterizer_dummy.h"
 #include "software_canvas.h"
 #include "software_3d.h"
@@ -637,6 +638,17 @@ class RasterizerSceneXbox360 : public RasterizerSceneDummy {
                 mipmaps(false), anisotropic(false), srgb(false) {}
     };
 
+    /* CPU work for triangles the Xenos path is expected to present. */
+    struct DeferredTriangle {
+        Xbox360Software3DVertex vertices[3];
+        bool perspective_correct;
+    };
+    LocalVector<DeferredTriangle> deferred_triangles;
+    Xbox360Software3D deferred_renderer;
+    /* ENV_BG_COLOR fill, held back with the triangles drawn over it. */
+    uint32_t *deferred_background_pixels = 0;
+    uint32_t deferred_background_color = 0;
+
     struct TransparentTriangle {
         Xbox360Software3DVertex vertices[3];
         RID texture;
@@ -696,6 +708,7 @@ private:
     uint32_t unsupported_scene_instances_logged;
     bool transparent_order_conflict_logged;
     bool transparent_target;
+    bool depth_clear_provided;
     bool sky_ambient_cache_valid;
     RID sky_ambient_cache_panorama;
     uint32_t sky_ambient_cache_revision;
@@ -748,11 +761,18 @@ public:
     }
     void clear_depth();
     void set_gpu_backend(Xbox360XenosGpuBackend *p_backend) { gpu_backend = p_backend; }
+    void discard_deferred() {
+        deferred_triangles.clear();
+        deferred_background_pixels = 0;
+    }
+    bool flush_deferred();
     void set_transparent_target(bool p_transparent) {
         transparent_target = p_transparent;
         if (p_transparent && gpu_backend) gpu_backend->mark_unsupported();
     }
     void set_frame_delta(float p_delta) { frame_delta = p_delta; }
+    void mark_depth_clear_provided() { depth_clear_provided = true; }
+    void reset_depth_clear_provided() { depth_clear_provided = false; }
 
     virtual RID environment_create();
     virtual RID light_instance_create(RID p_light);
@@ -862,6 +882,12 @@ class RasterizerXbox360 : public RasterizerDummy {
     Xbox360XenosGpuBackend gpu_backend;
     bool gpu_opt_in = false;
     RID gpu_screen_target;
+    bool deferred_cpu_clear_pending = false;
+    uint32_t deferred_cpu_clear_color = 0xFF000000u;
+    uint32_t *deferred_cpu_clear_pixels = 0;
+    float *deferred_cpu_clear_depth = 0;
+    uint32_t deferred_cpu_clear_pixel_count = 0;
+    bool gpu_screen_blit_deferred = false;
     uint32_t *framebuffer;
     uint32_t *upload_buffer;
     float *depthbuffer;
@@ -879,8 +905,10 @@ class RasterizerXbox360 : public RasterizerDummy {
 
     static Rasterizer *_create_current();
     void present_frame();
+    void apply_deferred_cpu_clear();
     void flush_current_render_target();
     void configure_current_render_target();
+    static void on_gpu_frame_rejected(void *p_self);
     bool claim_gpu_screen_target(RID p_render_target);
 
 public:

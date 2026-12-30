@@ -12,11 +12,14 @@ This document records the staged work for the existing direct-Xenos path. It doe
 The Godot renderer has an experimental in-engine Xenos path for a narrow 3D subset:
 
 - xsdk opens the Xenos GPU and display.
-- The backend loads the bootstrap's precompiled vertex and pixel shaders and patches a float4 position/colour vertex layout.
+- The backend loads the bootstrap's precompiled vertex and pixel shaders and patches a float4 position plus normalized RGBA8 colour layout (`XSDK_VERTEX_UBYTE4N`, big-endian `W,Z,Y,X` component remap). The packed 20-byte vertex format reduces the three-slot stream from 4.5 MiB to about 2.81 MiB.
 - Godot still performs scene traversal, transforms, near/far clipping, vertex lighting and triangle preparation on the CPU.
-- Eligible opaque, untextured triangles are copied to a bounded GPU vertex buffer, rasterized with Xenos depth testing, resolved to the current present buffer and fenced.
-- Textures, transparent geometry, CanvasItems, custom material passes, render targets, post-processing, shadow/reflection requests and non-mesh instances reject the GPU path; the CPU renderer remains the fallback.
-- The CPU scene rasterizer still draws eligible triangles while the GPU list is being prepared. The current path therefore demonstrates GPU command submission but **does not yet save CPU rasterization work or establish a performance win**.
+- Eligible opaque, untextured triangles are copied to a bounded GPU vertex buffer, rasterized with Xenos depth testing, resolved to the current present buffer and fenced. The current branch uses three display buffers and three matching vertex-buffer slots; the GPU resolve is queued, and a slot fence is waited only when that slot is reused.
+- After a successful resolve, the backend may reuse the resulting eDRAM colour/depth clear on the next frame when xSDK's `system_draws` counter is unchanged and both clear colours match. Otherwise it emits the original six-vertex full-screen background quad. A 300-frame `XENOS PERF` line reports `bg_drawn` and `bg_reused` counts. Host tests validate the reuse predicate and zero-background frame plan; physical Xenos rendering/performance remains unverified.
+- Textures, transparent geometry, CanvasItems, custom material passes, nested viewports, post-processing, shadow/reflection requests and particle instances reject the GPU path; supported opaque/untextured Immediate and MultiMesh surfaces can be expanded into the same triangle stream.
+- PR #32 defers CPU triangle rasterization, CPU depth/colour clears, CPU ViewportTexture publication and the CPU full-screen composite for a fully accepted GPU frame. If an operation rejects the frame, the deferred CPU clear is restored and saved triangles are replayed; a late submit failure also reconstructs the display framebuffer before software presentation.
+- The CPU fallback avoids a duplicate depth clear when Godot has already cleared the target, uses a direct full-screen copy for opaque non-flipped targets, and skips per-triangle near/far clipping when the triangle is already within both planes. These changes have host tests/build checks, but no console FPS gain has yet been measured.
+- On-console presenter diagnostics report GPU/CPU presented-frame counts, monotonic CPU presenter time, front-buffer wait, pixel conversion/upload time and xSDK missed/late-vblank statistics.
 
 The baseline does not claim GPU feature parity, GPU scene transforms, GPU texture sampling or runtime validation on physical hardware.
 
@@ -57,6 +60,7 @@ Every candidate must include a break-even workload description and report CPU pr
 - [x] Keep Xenos device/shader/vertex-buffer initialization optional; failure leaves CPU rendering available.
 - [x] Bound the current GPU vertex list and reject unsupported frames before submission.
 - [x] Add a host-testable frame-plan helper that tracks GPU readiness, scene ordering, sticky rejection reasons, vertex capacity and triangle-list completeness.
+- [x] Add a bounded indexed stream with exact vertex deduplication, packed 20-byte position/colour records, three independently fenced upload slots, single-sample eligibility and device-close retention for submissions without a usable fence.
 - [x] Preflight the complete background clear and each triangle's three vertices before recording them.
 - [x] Require an explicit Godot clear before accepting the GPU scene; `clear_mode=NEVER`/keep-previous frames fall back rather than being overwritten by a synthetic full-screen clear.
 - [x] Run the frame-plan unit tests through the normal host CI suite.
@@ -70,16 +74,16 @@ Every candidate must include a break-even workload description and report CPU pr
 
 **Goal:** decide whether a complete presented frame is GPU-supported before omitting any CPU raster work.
 
-- [ ] Introduce a complete typed, bounded per-frame command list. A first fixed-capacity preflight ledger is now present in `xenos_frame_plan.h`: it records the final clear, scene begin, coalesced opaque-triangle ranges and named rejection events, and is sealed at presentation. It does not yet record viewport/target identity, material state, texture revisions or replayable payloads; host validation is pending for this change.
+- [ ] Introduce a complete typed, bounded per-frame command list. A first fixed-capacity preflight ledger is present in `xenos_frame_plan.h`: it records the final clear, scene begin, coalesced opaque-triangle ranges and named rejection events, and is sealed at presentation. PR #32 adds a limited deferred fallback for the current accepted subset: it delays CPU triangle rasterization and restores the deferred clear/replays saved triangles when a wired late rejection occurs. The ledger still lacks viewport/target identity, complete material/texture state and replayable payloads for all operations; the fallback is not yet demonstrated across all Godot callback combinations.
 - [ ] Extend the ledger with stable viewport/target identifiers, material/texture revision snapshots and draw-order metadata; never retain transient pointers into Godot-owned arrays.
 - [ ] Collect the full frame, including scene, CanvasItems, screen blits and viewport composition, before deciding the execution path.
 - [ ] Reject a frame if any draw or state transition is unsupported; keep a reason mask and once-per-feature diagnostics.
-- [ ] Provide complete CPU fallback. Either replay the recorded CPU reference operations after a GPU rejection or retain the existing CPU pass until the full preflight has finished.
+- [ ] Provide complete CPU fallback for every present-affecting operation. The current narrow path restores the deferred clear and saved opaque triangles on its wired rejection callbacks, but it does not yet capture/replay every scene, CanvasItem, viewport and presentation operation; add end-to-end VisualServer fixtures before broadening CPU-raster skips.
 - [ ] Make command-list overflow, malformed primitives and missing resources reject deterministically without partial submission.
 - [ ] Add tests for late unsupported CanvasItems, transparent objects after opaque meshes, nested viewports, repeated clears, overflow and zero-draw frames.
 - [ ] Add a host model proving that no frame is presented by GPU unless every present-affecting operation was accepted.
 
-**Exit criteria:** for tested scenes, GPU submission and CPU fallback produce deterministic, complete frames; only then may the CPU triangle rasterizer be skipped on accepted frames.
+**Exit criteria:** for tested scenes, GPU submission and CPU fallback produce deterministic, complete frames. The current direct-Xenos skip remains experimental and opt-in; do not broaden it or change the default path until callback-order and late-rejection coverage is complete and physical-console parity/lifetime checks pass.
 
 ## Milestone 2 — native mesh buffers and indexed geometry
 
@@ -171,4 +175,4 @@ Every candidate must include a break-even workload description and report CPU pr
 
 ## Current implementation boundary
 
-The current Xenos path is a bring-up milestone, not a complete hardware renderer. It issues actual xsdk GPU commands for a restricted 3D triangle path, but it duplicates CPU rasterization, uses precompiled bootstrap shaders and has not established target correctness or a speedup. Milestone 0 hardens the frame-recording contract. Milestones 1–7 remain open until their individual acceptance criteria are met.
+The current Xenos path is a bring-up milestone, not a complete hardware renderer. It issues actual xsdk GPU commands for a restricted 3D triangle path and avoids CPU rasterization and full-screen CPU publication/composition only when the entire frame remains eligible. Scene traversal, transforms, near/far clipping when needed, vertex lighting and triangle preparation still run on the CPU; precompiled bootstrap shaders remain in use. Unsupported frames reconstruct the CPU target and replay deferred triangles. Host checks and cross-builds do not establish physical-console correctness or a performance result. Milestones 0–7 remain open until their individual acceptance criteria are met.
