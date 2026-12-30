@@ -1284,6 +1284,7 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::submit_and_present() {
     result = vkResetCommandBuffer(state->command_buffer, 0);
     if (result != VK_SUCCESS) {
         cancel_frame_resource_pin();
+        fail_frame_preflight(state->frame_preflight);
         state->initialized = false;
         state->frame_open = false;
         return from_vk(result);
@@ -1296,6 +1297,7 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::submit_and_present() {
     result = vkBeginCommandBuffer(state->command_buffer, &begin_info);
     if (result != VK_SUCCESS) {
         cancel_frame_resource_pin();
+        fail_frame_preflight(state->frame_preflight);
         state->initialized = false;
         state->frame_open = false;
         return from_vk(result);
@@ -1332,6 +1334,7 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::submit_and_present() {
     result = vkEndCommandBuffer(state->command_buffer);
     if (result != VK_SUCCESS) {
         cancel_frame_resource_pin();
+        fail_frame_preflight(state->frame_preflight);
         state->initialized = false;
         state->frame_open = false;
         return from_vk(result);
@@ -1340,6 +1343,7 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::submit_and_present() {
     result = vkResetFences(state->device, 1, &state->frame_fence);
     if (result != VK_SUCCESS) {
         cancel_frame_resource_pin();
+        fail_frame_preflight(state->frame_preflight);
         state->initialized = false;
         state->frame_open = false;
         return from_vk(result);
@@ -1468,22 +1472,21 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::wait_idle(uint32_t timeou
 
 void Xbox360Vulkan4xenonGpuDevice::shutdown() {
     if (!state) return;
-    bool device_idle = true;
     if (state->device != VK_NULL_HANDLE) {
+        /* Teardown is terminal: stop submissions, try to drain the queue, then
+         * destroy every child allocation while the VkDevice is still valid.
+         * On device loss Vulkan has already stopped useful queue execution. */
         const VkResult idle_result = vkDeviceWaitIdle(state->device);
-        device_idle = idle_result == VK_SUCCESS;
-        if (device_idle) {
+        if (idle_result == VK_SUCCESS) {
             state->completed_fence_value = state->submitted_fence_value;
             state->submission_pending = false;
-            cancel_frame_resource_pin();
-            collect_retired_resources();
         }
+        cancel_frame_resource_pin();
+        for (uint32_t i = 0; i < Xbox360GpuResourceRegistry::MAX_VERSIONS; ++i)
+            destroy_native_vertex_buffer(state->device, &state->persistent_vertex_buffers[i]);
+        collect_retired_resources();
     }
     if (state->device != VK_NULL_HANDLE) {
-        if (device_idle) {
-            for (uint32_t i = 0; i < Xbox360GpuResourceRegistry::MAX_VERSIONS; ++i)
-                destroy_native_vertex_buffer(state->device, &state->persistent_vertex_buffers[i]);
-        }
         if (state->pipeline != VK_NULL_HANDLE)
             vkDestroyPipeline(state->device, state->pipeline, NULL);
         if (state->pipeline_layout != VK_NULL_HANDLE)
