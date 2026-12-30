@@ -7,6 +7,8 @@ on:
       - "docs/XENOS_BACKEND_DESIGN.md"
       - "docs/XENOS_GPU_RENDERER_ROADMAP.md"
       - "godot-port/platform/xbox360/**"
+      - "tests/xbox360_vulkan4xenon_smoke.cpp"
+      - "scripts/build_vulkan4xenon_smoke.sh"
       - ".github/workflows/vulkan4xenon-validation.yml"
   workflow_dispatch:
 
@@ -126,6 +128,16 @@ jobs:
             > "$V4X_ROOT/build/SHA256SUMS"
           (cd "$V4X_ROOT/build" && sha256sum -c SHA256SUMS)
 
+
+      - name: Build Godot Vulkan4xenon API adapter smoke XEX
+        run: |
+          set -euo pipefail
+          XSDK_ROOT="$XSDK_ROOT" \
+          XSDK_TOOLCHAIN="$XSDK_TOOLCHAIN" \
+          V4X_ROOT="$V4X_ROOT" \
+          BUILD_DIR="$GITHUB_WORKSPACE/build/vulkan4xenon-smoke" \
+            bash scripts/build_vulkan4xenon_smoke.sh
+
       - name: Upload Vulkan4xenon validation outputs
         uses: actions/upload-artifact@v4
         with:
@@ -135,5 +147,6 @@ jobs:
             /tmp/vulkan4xenon/build/vulkan4xenon_test.xex
             /tmp/vulkan4xenon/build/vkbench.xex
             /tmp/vulkan4xenon/build/SHA256SUMS
+            build/vulkan4xenon-smoke/xbox360_vulkan4xenon_smoke.xex
           if-no-files-found: error
           retention-days: 14
