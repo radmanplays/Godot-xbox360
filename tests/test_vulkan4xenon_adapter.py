@@ -146,8 +146,16 @@ class Vulkan4xenonAdapterTests(unittest.TestCase):
                         source.index("struct Xbox360Vulkan4xenonGpuDevice::State")]
         command_alloc_failure = upload[upload.index("vkAllocateCommandBuffers"):
                                        upload.index("VkCommandBufferBeginInfo")]
+        self.assertLess(command_alloc_failure.index("vkUnmapMemory(device, staging_memory)"),
+                        command_alloc_failure.index("vkDestroyBuffer(device, staging_buffer"))
         self.assertLess(command_alloc_failure.index("vkDestroyBuffer(device, staging_buffer"),
                         command_alloc_failure.index("vkFreeMemory(device, staging_memory"))
+        successful_upload_cleanup = upload[upload.index("vkFreeCommandBuffers(device, command_pool"):
+                                           upload.index("if (result != VK_SUCCESS)", upload.index("vkFreeCommandBuffers(device, command_pool"))]
+        self.assertLess(successful_upload_cleanup.index("vkUnmapMemory(device, staging_memory)"),
+                        successful_upload_cleanup.index("vkDestroyBuffer(device, staging_buffer"))
+        self.assertLess(successful_upload_cleanup.index("vkDestroyBuffer(device, staging_buffer"),
+                        successful_upload_cleanup.index("vkFreeMemory(device, staging_memory"))
         queue_drain_failure = upload[upload.index("result = vkQueueWaitIdle(queue)"):
                                      upload.index("vkFreeCommandBuffers(device, command_pool")]
         self.assertIn("RESULT_DEVICE_LOST", queue_drain_failure)
