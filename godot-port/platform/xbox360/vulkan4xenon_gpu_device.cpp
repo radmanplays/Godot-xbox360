@@ -685,6 +685,11 @@ struct Xbox360Vulkan4xenonGpuDevice::State {
     VkShaderModule fragment_shader;
     VkPipelineLayout pipeline_layout;
     VkPipeline pipeline;
+    VkShaderModule texture_vertex_shader;
+    VkShaderModule texture_fragment_shader;
+    VkDescriptorSetLayout texture_descriptor_set_layout;
+    VkPipelineLayout texture_pipeline_layout;
+    VkPipeline texture_pipeline;
 
     VkBuffer vertex_buffer;
     VkDeviceMemory vertex_memory;
@@ -715,10 +720,14 @@ struct Xbox360Vulkan4xenonGpuDevice::State {
     bool frame_uses_index_buffer;
     uint32_t persistent_index_count;
     Xbox360GpuResourceRegistry::Reference frame_index_resource_reference;
+    bool frame_uses_texture;
+    uint32_t textured_vertex_count;
+    Xbox360GpuResourceRegistry::Reference frame_texture_reference;
     Xbox360GpuResourceRegistry resource_registry;
     Xbox360GpuFramePreflight frame_preflight;
     NativeVertexBufferResource persistent_vertex_buffers[Xbox360GpuResourceRegistry::MAX_VERSIONS];
     NativeIndexBufferResource persistent_index_buffers[Xbox360GpuResourceRegistry::MAX_VERSIONS];
+    NativeTextureResource persistent_textures[Xbox360GpuResourceRegistry::MAX_VERSIONS];
 
     State() :
             instance(VK_NULL_HANDLE), physical_device(VK_NULL_HANDLE),
@@ -727,7 +736,11 @@ struct Xbox360Vulkan4xenonGpuDevice::State {
             depth_memory(VK_NULL_HANDLE), depth_view(VK_NULL_HANDLE),
             render_pass(VK_NULL_HANDLE), vertex_shader(VK_NULL_HANDLE),
             fragment_shader(VK_NULL_HANDLE), pipeline_layout(VK_NULL_HANDLE),
-            pipeline(VK_NULL_HANDLE), vertex_buffer(VK_NULL_HANDLE),
+            pipeline(VK_NULL_HANDLE), texture_vertex_shader(VK_NULL_HANDLE),
+            texture_fragment_shader(VK_NULL_HANDLE),
+            texture_descriptor_set_layout(VK_NULL_HANDLE),
+            texture_pipeline_layout(VK_NULL_HANDLE), texture_pipeline(VK_NULL_HANDLE),
+            vertex_buffer(VK_NULL_HANDLE),
             vertex_memory(VK_NULL_HANDLE), mapped_vertices(NULL), vertex_capacity(0), estimated_swapchain_bytes(0),
             base_reserved_bytes(0),
             command_pool(VK_NULL_HANDLE), command_buffer(VK_NULL_HANDLE),
@@ -738,6 +751,7 @@ struct Xbox360Vulkan4xenonGpuDevice::State {
             submitted_fence_value(0), completed_fence_value(0),
             frame_uses_persistent_vertex_buffer(false), persistent_vertex_count(0),
             frame_uses_index_buffer(false), persistent_index_count(0),
+            frame_uses_texture(false), textured_vertex_count(0),
             resource_registry(0) {
         memset(images, 0, sizeof(images));
         memset(color_views, 0, sizeof(color_views));
