@@ -138,8 +138,21 @@ class Vulkan4xenonAdapterTests(unittest.TestCase):
             "resource_registry.pin(to_registry_reference(texture_reference))",
             "state->frame_texture_reference, resource_fence_value",
             "destroy_native_texture",
+            "row[(size_t)x * 4u + 3u] != 255u",
+            "return Xbox360GpuDevice::RESULT_DEVICE_LOST;",
         ):
             self.assertIn(token, source)
+        upload = source[source.index("static Xbox360GpuDevice::Result allocate_native_texture_rgba8"):
+                        source.index("struct Xbox360Vulkan4xenonGpuDevice::State")]
+        command_alloc_failure = upload[upload.index("vkAllocateCommandBuffers"):
+                                       upload.index("VkCommandBufferBeginInfo")]
+        self.assertLess(command_alloc_failure.index("vkDestroyBuffer(device, staging_buffer"),
+                        command_alloc_failure.index("vkFreeMemory(device, staging_memory"))
+        queue_drain_failure = upload[upload.index("result = vkQueueWaitIdle(queue)"):
+                                     upload.index("vkFreeCommandBuffers(device, command_pool")]
+        self.assertIn("RESULT_DEVICE_LOST", queue_drain_failure)
+        self.assertNotIn("vkDestroyBuffer", queue_drain_failure)
+        self.assertNotIn("vkFreeMemory", queue_drain_failure)
         self.assertIn("device.create_texture_rgba8(2, 2", smoke)
         self.assertIn("device.draw_opaque_textured_triangles(textured_triangle, 3, texture)", smoke)
         self.assertIn("device.update_texture_rgba8(texture.handle", smoke)
