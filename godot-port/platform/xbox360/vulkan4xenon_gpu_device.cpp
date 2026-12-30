@@ -111,15 +111,45 @@ struct NativeTextureResource {
     uint32_t width;
     uint32_t height;
     bool linear_filter;
+    VkBuffer upload_buffer;
+    VkDeviceMemory upload_memory;
+    void *upload_mapped;
+    VkCommandBuffer upload_command_buffer;
 
     NativeTextureResource() : occupied(false), image(VK_NULL_HANDLE),
             memory(VK_NULL_HANDLE), view(VK_NULL_HANDLE), sampler(VK_NULL_HANDLE),
             descriptor_pool(VK_NULL_HANDLE), descriptor_set(VK_NULL_HANDLE),
-            allocation_size(0), width(0), height(0), linear_filter(false) {}
+            allocation_size(0), width(0), height(0), linear_filter(false),
+            upload_buffer(VK_NULL_HANDLE), upload_memory(VK_NULL_HANDLE),
+            upload_mapped(NULL), upload_command_buffer(VK_NULL_HANDLE) {}
 };
 
-static void destroy_native_texture(VkDevice device, NativeTextureResource *resource) {
+static void destroy_native_texture_upload(VkDevice device, VkCommandPool command_pool,
+        NativeTextureResource *resource) {
     if (!resource) return;
+    if (resource->upload_command_buffer != VK_NULL_HANDLE &&
+            command_pool != VK_NULL_HANDLE) {
+        vkFreeCommandBuffers(device, command_pool, 1, &resource->upload_command_buffer);
+        resource->upload_command_buffer = VK_NULL_HANDLE;
+    }
+    if (resource->upload_mapped && resource->upload_memory != VK_NULL_HANDLE) {
+        vkUnmapMemory(device, resource->upload_memory);
+        resource->upload_mapped = NULL;
+    }
+    if (resource->upload_buffer != VK_NULL_HANDLE) {
+        vkDestroyBuffer(device, resource->upload_buffer, NULL);
+        resource->upload_buffer = VK_NULL_HANDLE;
+    }
+    if (resource->upload_memory != VK_NULL_HANDLE) {
+        vkFreeMemory(device, resource->upload_memory, NULL);
+        resource->upload_memory = VK_NULL_HANDLE;
+    }
+}
+
+static void destroy_native_texture(VkDevice device, VkCommandPool command_pool,
+        NativeTextureResource *resource) {
+    if (!resource) return;
+    destroy_native_texture_upload(device, command_pool, resource);
     if (resource->descriptor_pool != VK_NULL_HANDLE)
         vkDestroyDescriptorPool(device, resource->descriptor_pool, NULL);
     if (resource->sampler != VK_NULL_HANDLE)
