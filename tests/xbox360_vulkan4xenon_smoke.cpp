@@ -115,6 +115,65 @@ static bool run_cycle() {
         result = device.destroy_index_buffer(updated_index_buffer.handle);
     if (result == Xbox360GpuDevice::RESULT_OK)
         result = device.destroy_vertex_buffer(updated_vertex_buffer.handle);
+
+    /* A 2x2 RGBA8 checkerboard exercises upload, transition, descriptor and
+     * sampled-texture shaders. Replace it after the draw is pinned in the
+     * current frame: revision 1 must survive until that frame's fence retires. */
+    const uint8_t texture_pixels_a[16] = {
+        255, 255, 255, 255,   32, 96, 224, 255,
+        32, 224, 96, 255,     255, 192, 32, 255
+    };
+    const uint8_t texture_pixels_b[16] = {
+        224, 48, 48, 255,     32, 208, 112, 255,
+        32, 96, 224, 255,     255, 224, 64, 255
+    };
+    Xbox360GpuDevice::TextureVertex textured_triangle[3] = {};
+    textured_triangle[0].position[0] = 0.0f;
+    textured_triangle[0].position[1] = -0.75f;
+    textured_triangle[0].position[2] = 0.1f;
+    textured_triangle[0].position[3] = 1.0f;
+    textured_triangle[0].uv[0] = 0.5f;
+    textured_triangle[0].uv[1] = 0.0f;
+    textured_triangle[1].position[0] = -0.75f;
+    textured_triangle[1].position[1] = 0.75f;
+    textured_triangle[1].position[2] = 0.1f;
+    textured_triangle[1].position[3] = 1.0f;
+    textured_triangle[1].uv[0] = 0.0f;
+    textured_triangle[1].uv[1] = 1.0f;
+    textured_triangle[2].position[0] = 0.75f;
+    textured_triangle[2].position[1] = 0.75f;
+    textured_triangle[2].position[2] = 0.1f;
+    textured_triangle[2].position[3] = 1.0f;
+    textured_triangle[2].uv[0] = 1.0f;
+    textured_triangle[2].uv[1] = 1.0f;
+
+    Xbox360GpuDevice::ResourceReference texture;
+    if (result == Xbox360GpuDevice::RESULT_OK)
+        result = device.create_texture_rgba8(2, 2, texture_pixels_a, 8, false, &texture);
+    if (result == Xbox360GpuDevice::RESULT_OK)
+        result = device.begin_frame();
+    if (result == Xbox360GpuDevice::RESULT_OK)
+        result = device.clear(0xFF202040u);
+    if (result == Xbox360GpuDevice::RESULT_OK)
+        result = device.draw_opaque_textured_triangles(textured_triangle, 3, texture);
+
+    Xbox360GpuDevice::ResourceReference updated_texture;
+    if (result == Xbox360GpuDevice::RESULT_OK)
+        result = device.update_texture_rgba8(texture.handle, 2, 2,
+                texture_pixels_b, 8, true, &updated_texture);
+    if (result == Xbox360GpuDevice::RESULT_OK)
+        result = device.submit_and_present();
+
+    if (result == Xbox360GpuDevice::RESULT_OK)
+        result = device.begin_frame();
+    if (result == Xbox360GpuDevice::RESULT_OK)
+        result = device.clear(0xFF202040u);
+    if (result == Xbox360GpuDevice::RESULT_OK)
+        result = device.draw_opaque_textured_triangles(textured_triangle, 3, updated_texture);
+    if (result == Xbox360GpuDevice::RESULT_OK)
+        result = device.submit_and_present();
+    if (result == Xbox360GpuDevice::RESULT_OK)
+        result = device.destroy_texture(updated_texture.handle);
     if (result == Xbox360GpuDevice::RESULT_OK)
         result = device.wait_idle(10000);
 
