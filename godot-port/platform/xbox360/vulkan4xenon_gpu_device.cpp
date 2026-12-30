@@ -1,6 +1,7 @@
 #include "vulkan4xenon_gpu_device.h"
 
 #include <float.h>
+#include <stddef.h>
 #include <new>
 #include <stdint.h>
 #include <stdlib.h>
@@ -17,10 +18,7 @@ namespace {
 enum {
     VULKAN4XENON_IMAGE_COUNT = 3,
     VULKAN4XENON_MAX_IMAGES = 4,
-    VULKAN4XENON_FRAME_VERTEX_LIMIT = 32768,
-    VULKAN4XENON_REQUIRED_FEATURES =
-            Xbox360GpuDevice::FEATURE_OPAQUE_TRIANGLES |
-            Xbox360GpuDevice::FEATURE_DEPTH_TEST
+    VULKAN4XENON_FRAME_VERTEX_LIMIT = 32768
 };
 
 static const char *const INSTANCE_EXTENSIONS[] = {
@@ -99,6 +97,7 @@ struct Xbox360Vulkan4xenonGpuDevice::State {
     VkDeviceMemory vertex_memory;
     void *mapped_vertices;
     uint32_t vertex_capacity;
+    uint64_t estimated_swapchain_bytes;
 
     VkCommandPool command_pool;
     VkCommandBuffer command_buffer;
@@ -123,7 +122,7 @@ struct Xbox360Vulkan4xenonGpuDevice::State {
             render_pass(VK_NULL_HANDLE), vertex_shader(VK_NULL_HANDLE),
             fragment_shader(VK_NULL_HANDLE), pipeline_layout(VK_NULL_HANDLE),
             pipeline(VK_NULL_HANDLE), vertex_buffer(VK_NULL_HANDLE),
-            vertex_memory(VK_NULL_HANDLE), mapped_vertices(NULL), vertex_capacity(0),
+            vertex_memory(VK_NULL_HANDLE), mapped_vertices(NULL), vertex_capacity(0), estimated_swapchain_bytes(0),
             command_pool(VK_NULL_HANDLE), command_buffer(VK_NULL_HANDLE),
             image_acquired(VK_NULL_HANDLE), render_complete(VK_NULL_HANDLE),
             frame_fence(VK_NULL_HANDLE), image_index(0), vertex_count(0),
@@ -245,14 +244,22 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::query_capabilities() {
     vkGetPhysicalDeviceMemoryProperties(state->physical_device, &memory);
     if (memory.memoryHeapCount == 0 || memory.memoryTypeCount == 0) return RESULT_UNSUPPORTED;
 
-    VkPhysicalDeviceMemoryProperties required_memory;
-    memset(&required_memory, 0, sizeof(required_memory));
-    vkGetPhysicalDeviceMemoryProperties(state->physical_device, &required_memory);
+    VkPhysicalDeviceQueueFamilyProperties queue_families[4];
+    uint32_t queue_family_count = 4;
+    vkGetPhysicalDeviceQueueFamilyProperties(
+            state->physical_device, &queue_family_count, queue_families);
+    if (queue_family_count == 0 ||
+            (queue_families[0].queueFlags & VK_QUEUE_GRAPHICS_BIT) == 0 ||
+            queue_families[0].queueCount == 0) {
+        xsdk_log_write("vulkan4xenon adapter: queue family 0 is not a graphics queue");
+        return RESULT_UNSUPPORTED;
+    }
+
     const VkMemoryPropertyFlags gpu_upload_flags =
             VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT |
             VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
             VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
-    if (find_memory_type(required_memory, 0xFFFFFFFFu, gpu_upload_flags) == UINT32_MAX) {
+    if (find_memory_type(memory, 0xFFFFFFFFu, gpu_upload_flags) == UINT32_MAX) {
         xsdk_log_write("vulkan4xenon adapter: no coherent host-visible device-local memory type");
         return RESULT_UNSUPPORTED;
     }
@@ -286,6 +293,10 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::query_capabilities() {
             state->physical_device, state->surface, &surface_caps);
     if (result != VK_SUCCESS) return from_vk(result);
     if ((surface_caps.supportedUsageFlags & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) == 0 ||
+            (surface_caps.currentExtent.width != UINT32_MAX &&
+             surface_caps.currentExtent.width != config.width) ||
+            (surface_caps.currentExtent.height != UINT32_MAX &&
+             surface_caps.currentExtent.height != config.height) ||
             surface_caps.minImageCount > VULKAN4XENON_IMAGE_COUNT ||
             (surface_caps.maxImageCount != 0 && surface_caps.maxImageCount < VULKAN4XENON_IMAGE_COUNT) ||
             surface_caps.maxImageArrayLayers < 1) {
@@ -389,6 +400,8 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::create_device_and_swapcha
     if (result != VK_SUCCESS) return from_vk(result);
     if (state->image_count < 2 || state->image_count > VULKAN4XENON_MAX_IMAGES)
         return RESULT_UNSUPPORTED;
+    state->estimated_swapchain_bytes = (uint64_t)config.width *
+            (uint64_t)config.height * 4u * (uint64_t)state->image_count;
 
     for (uint32_t i = 0; i < state->image_count; ++i) {
         VkImageViewCreateInfo view;
@@ -438,6 +451,14 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::create_render_resources()
     VkPhysicalDeviceMemoryProperties memory;
     memset(&memory, 0, sizeof(memory));
     vkGetPhysicalDeviceMemoryProperties(state->physical_device, &memory);
+    const uint64_t required_budget = state->estimated_swapchain_bytes +
+            (uint64_t)depth_requirements.size +
+            required_vertex_bytes(config.max_frame_vertices);
+    if (required_budget > config.memory_budget_bytes) {
+        xsdk_log_write("vulkan4xenon adapter: target/vertex resources need %llu bytes, budget is %u",
+                (unsigned long long)required_budget, (unsigned)config.memory_budget_bytes);
+        return RESULT_OUT_OF_MEMORY;
+    }
     const uint32_t depth_memory_type = find_memory_type(
             memory, depth_requirements.memoryTypeBits, gpu_memory_flags);
     if (depth_memory_type == UINT32_MAX) return RESULT_UNSUPPORTED;
@@ -529,6 +550,9 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::create_render_resources()
     VkMemoryRequirements buffer_requirements;
     memset(&buffer_requirements, 0, sizeof(buffer_requirements));
     vkGetBufferMemoryRequirements(state->device, state->vertex_buffer, &buffer_requirements);
+    const uint64_t actual_budget = state->estimated_swapchain_bytes +
+            (uint64_t)depth_requirements.size + (uint64_t)buffer_requirements.size;
+    if (actual_budget > config.memory_budget_bytes) return RESULT_OUT_OF_MEMORY;
     const uint32_t buffer_memory_type = find_memory_type(
             memory, buffer_requirements.memoryTypeBits, gpu_memory_flags);
     if (buffer_memory_type == UINT32_MAX) return RESULT_UNSUPPORTED;
@@ -760,6 +784,7 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::begin_frame() {
 Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::clear(uint32_t argb8) {
     if (!state || !state->frame_open || state->frame_rejected || state->vertex_count != 0)
         return RESULT_INVALID_STATE;
+    if ((argb8 >> 24) != 0xFFu) return RESULT_UNSUPPORTED;
     state->clear_argb = argb8;
     state->clear_set = true;
     return RESULT_OK;
@@ -773,7 +798,8 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::draw_opaque_triangles(
         state->frame_rejected = true;
         return RESULT_INVALID_ARGUMENT;
     }
-    if (vertex_count > state->vertex_capacity - state->vertex_count) {
+    if (state->vertex_count > state->vertex_capacity ||
+            vertex_count > state->vertex_capacity - state->vertex_count) {
         state->frame_rejected = true;
         return RESULT_OUT_OF_MEMORY;
     }
@@ -786,6 +812,9 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::draw_opaque_triangles(
             }
         }
         if (vertices[i].position[3] <= 0.0f ||
+                vertices[i].color[0] < 0.0f || vertices[i].color[0] > 1.0f ||
+                vertices[i].color[1] < 0.0f || vertices[i].color[1] > 1.0f ||
+                vertices[i].color[2] < 0.0f || vertices[i].color[2] > 1.0f ||
                 vertices[i].color[3] < 0.999f || vertices[i].color[3] > 1.001f) {
             state->frame_rejected = true;
             return RESULT_UNSUPPORTED;
