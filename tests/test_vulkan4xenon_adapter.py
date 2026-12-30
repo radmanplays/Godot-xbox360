@@ -101,12 +101,13 @@ class Vulkan4xenonAdapterTests(unittest.TestCase):
             self.assertIn(token, public)
         for token in (
             "VK_BUFFER_USAGE_INDEX_BUFFER_BIT",
-            "VkIndexType",
+            "VK_INDEX_TYPE_UINT32",
             "vkCmdBindIndexBuffer",
             "vkCmdDrawIndexed",
             "resource_registry.pin(to_registry_reference(vertex_reference))",
             "resource_registry.pin(to_registry_reference(index_reference))",
-            "resource_registry.mark_submitted(state->frame_index_resource_reference",
+            "resource_registry.mark_submitted(",
+            "state->frame_index_resource_reference, resource_fence_value",
             "destroy_native_index_buffer",
             "RESOURCE_INDEX_BUFFER",
         ):
