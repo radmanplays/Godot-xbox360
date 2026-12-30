@@ -1559,7 +1559,7 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::submit_and_present() {
         if (native_index < 0) {
             state->frame_rejected = true;
             cancel_frame_resource_pin();
-            cancel_frame_index_pin();
+        cancel_frame_index_pin();
             fail_frame_preflight(state->frame_preflight);
             return RESULT_INVALID_STATE;
         }
@@ -1572,7 +1572,7 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::submit_and_present() {
         if (native_index < 0) {
             state->frame_rejected = true;
             cancel_frame_resource_pin();
-            cancel_frame_index_pin();
+        cancel_frame_index_pin();
             fail_frame_preflight(state->frame_preflight);
             return RESULT_INVALID_STATE;
         }
@@ -1588,6 +1588,7 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::submit_and_present() {
     if (result != VK_SUCCESS) {
         cancel_frame_resource_pin();
         cancel_frame_index_pin();
+        cancel_frame_index_pin();
         fail_frame_preflight(state->frame_preflight);
         state->initialized = false;
         state->frame_open = false;
@@ -1600,7 +1601,8 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::submit_and_present() {
             10000000000ull, state->image_acquired, VK_NULL_HANDLE, &state->image_index);
     if (result != VK_SUCCESS && result != VK_SUBOPTIMAL_KHR) {
         cancel_frame_resource_pin();
-            cancel_frame_index_pin();
+        cancel_frame_index_pin();
+        cancel_frame_index_pin();
         fail_frame_preflight(state->frame_preflight);
         state->initialized = false;
         state->frame_open = false;
@@ -1609,7 +1611,8 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::submit_and_present() {
     result = vkResetCommandBuffer(state->command_buffer, 0);
     if (result != VK_SUCCESS) {
         cancel_frame_resource_pin();
-            cancel_frame_index_pin();
+        cancel_frame_index_pin();
+        cancel_frame_index_pin();
         fail_frame_preflight(state->frame_preflight);
         state->initialized = false;
         state->frame_open = false;
@@ -1623,7 +1626,8 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::submit_and_present() {
     result = vkBeginCommandBuffer(state->command_buffer, &begin_info);
     if (result != VK_SUCCESS) {
         cancel_frame_resource_pin();
-            cancel_frame_index_pin();
+        cancel_frame_index_pin();
+        cancel_frame_index_pin();
         fail_frame_preflight(state->frame_preflight);
         state->initialized = false;
         state->frame_open = false;
@@ -1666,7 +1670,8 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::submit_and_present() {
     result = vkEndCommandBuffer(state->command_buffer);
     if (result != VK_SUCCESS) {
         cancel_frame_resource_pin();
-            cancel_frame_index_pin();
+        cancel_frame_index_pin();
+        cancel_frame_index_pin();
         fail_frame_preflight(state->frame_preflight);
         state->initialized = false;
         state->frame_open = false;
@@ -1676,7 +1681,8 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::submit_and_present() {
     result = vkResetFences(state->device, 1, &state->frame_fence);
     if (result != VK_SUCCESS) {
         cancel_frame_resource_pin();
-            cancel_frame_index_pin();
+        cancel_frame_index_pin();
+        cancel_frame_index_pin();
         fail_frame_preflight(state->frame_preflight);
         state->initialized = false;
         state->frame_open = false;
@@ -1687,7 +1693,7 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::submit_and_present() {
     if (state->frame_uses_persistent_vertex_buffer) {
         if (state->submitted_fence_value == UINT64_MAX) {
             cancel_frame_resource_pin();
-            cancel_frame_index_pin();
+        cancel_frame_index_pin();
             fail_frame_preflight(state->frame_preflight);
             state->initialized = false;
             state->frame_open = false;
@@ -1699,7 +1705,7 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::submit_and_present() {
                         state->frame_resource_reference, resource_fence_value);
         if (pin_result != Xbox360GpuResourceRegistry::RESULT_OK) {
             cancel_frame_resource_pin();
-            cancel_frame_index_pin();
+        cancel_frame_index_pin();
             fail_frame_preflight(state->frame_preflight);
             state->initialized = false;
             state->frame_open = false;
@@ -1711,7 +1717,7 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::submit_and_present() {
                             state->frame_index_resource_reference, resource_fence_value);
             if (index_pin_result != Xbox360GpuResourceRegistry::RESULT_OK) {
                 state->completed_fence_value = resource_fence_value;
-                cancel_frame_index_pin();
+            cancel_frame_index_pin();
                 collect_retired_resources();
                 fail_frame_preflight(state->frame_preflight);
                 state->initialized = false;
@@ -1741,7 +1747,7 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::submit_and_present() {
             collect_retired_resources();
         } else {
             cancel_frame_resource_pin();
-            cancel_frame_index_pin();
+        cancel_frame_index_pin();
         }
         state->initialized = false;
         state->frame_open = false;
