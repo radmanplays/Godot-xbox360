@@ -2910,6 +2910,8 @@ void Xbox360Vulkan4xenonGpuDevice::abort_frame() {
     state->persistent_vertex_count = 0;
     state->persistent_index_count = 0;
     state->textured_vertex_count = 0;
+    state->affine_vertex_count = 0;
+    state->frame_uses_affine = false;
     state->clear_set = false;
     state->frame_rejected = true;
     state->frame_open = false;
@@ -2978,6 +2980,23 @@ void Xbox360Vulkan4xenonGpuDevice::shutdown() {
             vkDestroyShaderModule(state->device, state->fragment_shader, NULL);
         if (state->texture_descriptor_set_layout != VK_NULL_HANDLE)
             vkDestroyDescriptorSetLayout(state->device, state->texture_descriptor_set_layout, NULL);
+        if (state->transform_pipeline != VK_NULL_HANDLE)
+            vkDestroyPipeline(state->device, state->transform_pipeline, NULL);
+        if (state->transform_pipeline_layout != VK_NULL_HANDLE)
+            vkDestroyPipelineLayout(state->device, state->transform_pipeline_layout, NULL);
+        if (state->transform_vertex_shader != VK_NULL_HANDLE)
+            vkDestroyShaderModule(state->device, state->transform_vertex_shader, NULL);
+        if (state->transform_descriptor_pool != VK_NULL_HANDLE)
+            vkDestroyDescriptorPool(state->device, state->transform_descriptor_pool, NULL);
+        if (state->transform_descriptor_set_layout != VK_NULL_HANDLE)
+            vkDestroyDescriptorSetLayout(state->device, state->transform_descriptor_set_layout, NULL);
+        if (state->mapped_transform_uniforms &&
+                state->transform_uniform_memory != VK_NULL_HANDLE)
+            vkUnmapMemory(state->device, state->transform_uniform_memory);
+        if (state->transform_uniform_buffer != VK_NULL_HANDLE)
+            vkDestroyBuffer(state->device, state->transform_uniform_buffer, NULL);
+        if (state->transform_uniform_memory != VK_NULL_HANDLE)
+            vkFreeMemory(state->device, state->transform_uniform_memory, NULL);
         for (uint32_t i = 0; i < state->image_count; ++i) {
             if (state->framebuffers[i] != VK_NULL_HANDLE)
                 vkDestroyFramebuffer(state->device, state->framebuffers[i], NULL);
