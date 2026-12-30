@@ -36,14 +36,26 @@ static void test_complete_frame_acceptance() {
     assert(preflight.begin_frame() == Preflight::RESULT_OK);
     assert(preflight.record(clear_op()) == Preflight::RESULT_OK);
     assert(preflight.record(triangle_op(6, 192)) == Preflight::RESULT_OK);
+    assert(preflight.record(unsupported_op(Preflight::OP_PERSISTENT_VERTEX_BUFFER)) ==
+            Preflight::RESULT_INVALID_ARGUMENT);
+    assert(preflight.get_reject_reason() == Preflight::REJECT_MALFORMED_OPERATION);
+    assert(preflight.abort_frame() == Preflight::RESULT_OK);
+
+    assert(preflight.begin_frame() == Preflight::RESULT_OK);
+    assert(preflight.record(clear_op()) == Preflight::RESULT_OK);
+    assert(preflight.record(triangle_op(6, 192)) == Preflight::RESULT_OK);
+    Preflight::Operation persistent;
+    persistent.type = Preflight::OP_PERSISTENT_VERTEX_BUFFER;
+    persistent.vertex_count = 3;
+    assert(preflight.record(persistent) == Preflight::RESULT_OK);
     assert(preflight.record(triangle_op(3, 96)) == Preflight::RESULT_OK);
     assert(preflight.finish_preflight() == Preflight::RESULT_OK);
     assert(preflight.get_state() == Preflight::STATE_ACCEPTED);
     assert(preflight.requires_cpu_fallback());
 
     const Preflight::Stats &stats = preflight.get_stats();
-    assert(stats.operation_count == 3);
-    assert(stats.vertex_count == 9);
+    assert(stats.operation_count == 4);
+    assert(stats.vertex_count == 12);
     assert(stats.upload_bytes == 288);
     assert(preflight.mark_submitted() == Preflight::RESULT_OK);
     assert(preflight.get_state() == Preflight::STATE_SUBMITTED);
