@@ -2353,7 +2353,7 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::create_texture_rgba8(
             state->resource_registry.create(Xbox360GpuResourceRegistry::RESOURCE_TEXTURE,
                     native.allocation_size, &handle);
     if (registry_result != Xbox360GpuResourceRegistry::RESULT_OK) {
-        destroy_native_texture(state->device, &native);
+        destroy_native_texture(state->device, state->command_pool, &native);
         return from_registry(registry_result);
     }
     Xbox360GpuResourceRegistry::Reference reference;
@@ -2363,7 +2363,7 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::create_texture_rgba8(
         (void)state->resource_registry.destroy(handle);
         state->completed_fence_value = state->submitted_fence_value;
         collect_retired_resources();
-        destroy_native_texture(state->device, &native);
+        destroy_native_texture(state->device, state->command_pool, &native);
         return from_registry(resolve_result);
     }
     native.reference = reference;
@@ -2415,7 +2415,7 @@ Xbox360GpuDevice::Result Xbox360Vulkan4xenonGpuDevice::update_texture_rgba8(
             state->resource_registry.update(to_registry_handle(handle),
                     native.allocation_size, &next_reference);
     if (registry_result != Xbox360GpuResourceRegistry::RESULT_OK) {
-        destroy_native_texture(state->device, &native);
+        destroy_native_texture(state->device, state->command_pool, &native);
         return from_registry(registry_result);
     }
     native.reference = next_reference;
@@ -2990,7 +2990,7 @@ void Xbox360Vulkan4xenonGpuDevice::shutdown() {
         for (uint32_t i = 0; i < Xbox360GpuResourceRegistry::MAX_VERSIONS; ++i) {
             destroy_native_vertex_buffer(state->device, &state->persistent_vertex_buffers[i]);
             destroy_native_index_buffer(state->device, &state->persistent_index_buffers[i]);
-            destroy_native_texture(state->device, &state->persistent_textures[i]);
+            destroy_native_texture(state->device, state->command_pool, &state->persistent_textures[i]);
         }
         collect_retired_resources();
     }
