@@ -190,6 +190,9 @@ class Vulkan4xenonAdapterTests(unittest.TestCase):
             self.assertIn(token, shader_source)
         for token in (
             "maxUniformBufferRange >= 256u",
+            "VK_FORMAT_R32G32B32A32_SFLOAT",
+            "VK_FORMAT_R32_SFLOAT",
+            "VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT",
             "FEATURE_AFFINE_TRANSFORMS",
             "VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT",
             "VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER",
