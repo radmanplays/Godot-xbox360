@@ -189,7 +189,7 @@ static Xbox360GpuDevice::Result allocate_native_texture_rgba8(
     vkGetPhysicalDeviceFormatProperties(physical_device, VK_FORMAT_R8G8B8A8_UNORM,
             &format_properties);
     const VkFormatFeatureFlags needed_features = VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT |
-            (linear_filter ? VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT : (VkFormatFeatureFlags)0);
+            (linear_filter ? (VkFormatFeatureFlags)VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT : (VkFormatFeatureFlags)0);
     if ((format_properties.optimalTilingFeatures & needed_features) != needed_features)
         return Xbox360GpuDevice::RESULT_UNSUPPORTED;
 
