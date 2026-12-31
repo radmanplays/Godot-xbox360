@@ -101,6 +101,16 @@ static void test_capability_and_resource_limits() {
     Device::Capabilities caps = make_capabilities();
     Device::Config defaults;
     assert(Device::validate_config(defaults, caps, required) == Device::RESULT_OK);
+    assert(Device::required_vertex_bytes(6) == 6u * sizeof(Device::Vertex));
+
+    /* A nominal device-wide budget must also fit the CPU-visible vertex
+     * staging allocation before native resources are created. */
+    Device::Config over_budget = defaults;
+    over_budget.max_frame_vertices = 32768;
+    over_budget.memory_budget_bytes = (uint32_t)(Device::required_vertex_bytes(32768) - 1u);
+    assert(Device::validate_config(over_budget, caps, required) == Device::RESULT_OUT_OF_MEMORY);
+    over_budget.memory_budget_bytes = (uint32_t)Device::required_vertex_bytes(32768);
+    assert(Device::validate_config(over_budget, caps, required) == Device::RESULT_OK);
 
     Device::Config config;
     config.width = 1280;

@@ -2,7 +2,7 @@
 
 **Decision:** prototype a Vulkan4xenon-backed renderer behind an API-neutral Xbox 360 GPU interface. Keep the existing CPU renderer as the reference/fallback and retain the direct-Xenos path as a low-level bring-up reference. Do not extend the direct-Xenos renderer as the primary feature path until the Vulkan4xenon integration spike is evaluated.
 
-**Pinned evaluation source:** [xenosworks/vulkan4xenon](https://github.com/xenosworks/vulkan4xenon) at `077b5e2a6e1d2944922e1402c712b5e50bcc3740` (2026-12-05). This is an evaluation pin, not yet a runtime dependency of Godot.
+**Pinned evaluation source:** [xenosworks/vulkan4xenon](https://github.com/xenosworks/vulkan4xenon) at `077b5e2a6e1d2944922e1402c712b5e50bcc3740` (2026-12-05). This is an evaluation pin. The new standalone adapter smoke target links this revision in CI; the Godot runtime does not link it yet.
 
 ## Why this is the preferred experiment
 
@@ -56,8 +56,8 @@ Do not try to call Godot 3.5's GLES renderer through a pretend GL implementation
 - [x] Record the pinned Vulkan4xenon's documented device, command, format, shader, synchronization and presentation limits in [GPU_RENDERER_COMPATIBILITY.md](GPU_RENDERER_COMPATIBILITY.md).
 - [x] Separate low-level Vulkan capabilities from features that are not yet implemented in Godot's renderer; explicitly list first-slice candidates and exclusions.
 - [x] Map the first-slice candidates to the Xbox 360 rasterizer's frame, scene, canvas, storage and render-target callback boundaries in `GPU_RENDERER_COMPATIBILITY.md`.
-- [ ] Build representative GLSL/SPIR-V/xost shader fixtures and verify them with the pinned toolchain.
-- [ ] Add host-testable capability and resource-limit checks before writing the device adapter.
+- [x] Bundle a known-good opaque triangle GLSL/SPIR-V/xost fixture from this exact pin; host validation checks byte sizes and the SPIR-V FNV-1a keys in the bundle.
+- [x] Add host-testable vertex staging-budget validation and an adapter capability gate for display mode, FIFO, BGRA8 colour attachment, D24S8 depth, graphics queue and coherent GPU-visible memory.
 
 **Exit gate:** every operation in the initial renderer scope has a known Vulkan4xenon support path, a Godot callback mapping, a tested shader path and a CPU fallback behavior.
 
@@ -65,28 +65,34 @@ Do not try to call Godot 3.5's GLES renderer through a pretend GL implementation
 
 - [x] Add `xbox360_gpu_device.h`, an API-neutral lifecycle/frame interface with no Vulkan or xsdk types in its public contract.
 - [x] Add a host fake-device test for capability reporting, clear + triangle recording, capacity rejection, whole-frame non-submission and shutdown state.
-- [ ] Implement the Vulkan4xenon adapter against the pinned headers/library; own instance, device, queue, display surface, swapchain, command pool and fences.
-- [ ] Route clear + coloured triangle through the adapter using a pinned SPIR-V/xost shader bundle.
-- [ ] Build and link the adapter in the PowerPC workflow; run the smoke XEX on physical hardware and compare with CPU/direct-Xenos output.
-- [ ] Wire adapter selection behind an experimental setting without changing the default CPU fallback.
+- [x] Implement the first `Xbox360Vulkan4xenonGpuDevice` adapter slice against the pinned headers/library. It owns instance/device/queue, full-screen display surface, FIFO swapchain, colour/depth targets, command pool/buffer, semaphores, fence, mapped vertex buffer and graphics pipeline behind the API-neutral interface.
+- [x] Route frame clear + opaque coloured triangle-list submission through that adapter using the pinned SPIR-V/xost shader bundle.
+- [x] Build and link a standalone adapter smoke XEX in the pinned PowerPC workflow and publish it as a CI artifact.
+- [ ] Run the smoke XEX on physical hardware (it shows the triangle for about 3 s, three times over, and logs PASS/FAIL), verify visible output and repeated clean startup/shutdown, then compare with CPU/direct-Xenos output.
+- [ ] Integrate adapter selection into the Godot rasterizer behind a new experimental setting without changing the default CPU fallback. Do this only after the standalone ownership/presentation path passes the hardware gate; the current adapter is not yet a Godot game renderer.
 
 **Exit gate:** the same smoke scene renders correctly on physical hardware with clean repeated startup/shutdown and no fence/resource reuse errors. Host fake-device tests are contract tests only; they do not prove Vulkan4xenon device operation.
 
 ### Step 3 — implement GPU resources and basic 3D
 
-- Add revisioned vertex/index buffers and defer updates/frees until the last referencing fence completes.
-- Move model/view/projection transforms to vertex shaders for the supported mesh subset.
-- Add RGBA8/BC texture upload, filtering/wrap, basic materials, depth and blend state.
-- Keep unsupported resources on the CPU path.
+- [x] Add an API-neutral, host-tested resource-version registry with generation-safe handles, byte-budget accounting, frame-recording pins, fence-tagged submissions and deferred-retirement identities.
+- [x] Connect revisioned native Vulkan4xenon vertex and index buffers to create/update/draw/destroy operations. Same-sized content changes create new immutable revisions; recorded and in-flight references retire only after their queue fence.
+- [x] Add a restricted RGBA8 sampled-texture path with staged upload, image-layout transitions, image view, sampler, descriptor set and a pinned SPIR-V/xost textured-triangle pipeline.
+- [x] Account native vertex/index/image allocations in the adapter's resource budget and reject resource-kind mismatches, unsupported formats/filtering, invalid indices and non-opaque texture pixels.
+- [ ] Connect Godot mesh/texture RIDs and resource revisions to these native objects and preserve their lifetime across storage callbacks.
+- [ ] Move model/view/projection transforms to vertex shaders and add Godot transform/uniform packing for the supported mesh subset.
+- [ ] Add BC texture variants, mip chains, repeat/mirror wrap, material variants and tested blend modes.
+- Keep unsupported resources and operations on the CPU path.
 
 **Exit gate:** a documented set of meshes/materials renders with CPU/GPU image parity within a stated tolerance.
 
 ### Step 4 — whole-frame preflight and fallback
 
-- Record all draws, clears, target changes, CanvasItems, blits and viewport composition before selecting the renderer.
-- Reject the whole GPU frame if any operation is unsupported, malformed or over budget.
-- Preserve the CPU path until preflight has completed; only skip CPU raster work for a fully accepted frame.
-- Test late unsupported operations, nested Viewports, transparent ordering, clears, and command/resource overflow.
+- [x] Add a host-testable API-neutral preflight state machine for clear, transient opaque triangles, persistent vertex/index buffers and sampled-texture triangles. It accounts operations, vertices and upload bytes; preserves the first rejection; and blocks submission after a late unsupported operation.
+- [x] Use that state machine inside the standalone Vulkan4xenon adapter. Adapter submission reaches the submitted state only after queue submission, presentation and queue-idle completion; all error/abort paths retain the CPU fallback requirement and cancel recording pins safely.
+- [ ] Wire preflight into `RasterizerXbox360` and record every draw, clear, target change, CanvasItem, blit and viewport-composition operation before selecting a renderer.
+- [ ] Preserve the CPU path until engine-wide preflight has completed; only skip CPU raster work for a fully accepted and successfully submitted frame.
+- [ ] Test late unsupported operations, nested Viewports, transparent ordering, clears, and command/resource overflow through the actual Godot callback paths.
 
 **Exit gate:** no partially rendered GPU frame can replace a complete CPU frame.
 
@@ -108,6 +114,8 @@ Do not try to call Godot 3.5's GLES renderer through a pretend GL implementation
 
 ## Current state and honesty boundary
 
-The in-engine direct-Xenos backend remains a narrow opaque/untextured 3D bring-up path. Godot prepares candidate geometry on the CPU, but accepted frames now defer CPU triangle rasterization and replay the saved triangles when a later operation rejects the frame. This removes that CPU raster work in the supported source path, but no end-to-end CPU-time reduction or speedup has been established on physical hardware. The current PowerPC build validates the Godot Xbox 360 runtime/templates, not Vulkan4xenon integration. The editor exporter workflow validates exporter compilation and its smoke fixture, not runtime console export correctness.
+The in-engine direct-Xenos backend remains a narrow opaque/untextured 3D bring-up path. Godot prepares candidate geometry on the CPU, but accepted frames defer CPU triangle rasterization and replay saved triangles after wired late rejection. No end-to-end speedup has been measured on a physical console.
 
-The compatibility matrix is now documented, but no Vulkan4xenon code is linked into Godot at this decision point. No Xbox 360 hardware is available in this environment, so visual correctness, boot behavior and performance must be confirmed by a physical-console test.
+A standalone `Xbox360Vulkan4xenonGpuDevice` now implements a first-slice Vulkan4xenon adapter for one full-screen BGRA8/D24S8 pass. It owns the display surface/swapchain, depth target, pipelines, command resources and synchronization objects. It supports transient opaque triangles, revisioned persistent vertex/index buffers (including indexed draws), and a restricted sampled RGBA8 opaque-texture path with nearest/linear clamp sampling and one mip level. The API-neutral resource registry is connected to these native buffer and image allocations: updates create immutable revisions, command recording pins exact revisions, and native objects are destroyed only after their last-use queue serial completes. The pinned triangle and textured-triangle SPIR-V/xost fixtures are bundled and host-validated. The adapter's preflight state machine is used by its own frame operations and rejects unsupported/malformed operations or over-budget commands before submit. CI builds a dedicated `xbox360_vulkan4xenon_smoke.xex` that exercises transient, persistent, indexed and textured draws plus buffer/texture revision updates. This is still a standalone device smoke target, **not the Godot renderer**: Godot mesh/texture RIDs and all `RasterizerXbox360` operations do not yet feed it, and it does not capture CPU replay payloads. Showcase and Basic3D remain on their existing render paths. PowerPC compile/link is not physical-console rendering proof; visible output, ownership coexistence, repeated teardown, pixel parity and performance still need real-hardware validation.
+
+The next gate is to run the adapter XEX on real hardware, verify pixels and repeated device teardown, then integrate the adapter behind an experimental setting while retaining whole-frame CPU fallback. No console visual correctness or performance result is claimed.
