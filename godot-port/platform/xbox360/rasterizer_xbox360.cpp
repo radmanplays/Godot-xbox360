@@ -14,6 +14,7 @@
 #include "material_helpers.h"
 #include "rendering_features.h"
 #include "texture_format_helpers.h"
+#include "xenos_fallback.h"
 
 #include "core/image.h"
 #include "core/print_string.h"
@@ -6076,12 +6077,10 @@ void RasterizerXbox360::flush_current_render_target() {
 }
 
 void RasterizerXbox360::apply_deferred_cpu_clear() {
-    if (!deferred_cpu_clear_pending || !deferred_cpu_clear_pixels ||
-            !deferred_cpu_clear_depth || deferred_cpu_clear_pixel_count == 0) return;
-    for (uint32_t i = 0; i < deferred_cpu_clear_pixel_count; ++i) {
-        deferred_cpu_clear_pixels[i] = deferred_cpu_clear_color;
-        deferred_cpu_clear_depth[i] = FLT_MAX;
-    }
+    if (!deferred_cpu_clear_pending ||
+            !xbox360_apply_deferred_cpu_clear(deferred_cpu_clear_pixels,
+                    deferred_cpu_clear_depth, deferred_cpu_clear_pixel_count,
+                    deferred_cpu_clear_color)) return;
     deferred_cpu_clear_pending = false;
     deferred_cpu_clear_pixels = 0;
     deferred_cpu_clear_depth = 0;

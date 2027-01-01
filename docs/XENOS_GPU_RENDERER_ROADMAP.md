@@ -79,6 +79,7 @@ Every candidate must include a break-even workload description and report CPU pr
 - [ ] Collect the full frame, including scene, CanvasItems, screen blits and viewport composition, before deciding the execution path.
 - [ ] Reject a frame if any draw or state transition is unsupported; keep a reason mask and once-per-feature diagnostics.
 - [ ] Provide complete CPU fallback for every present-affecting operation. The current narrow path restores the deferred clear and saved opaque triangles on its wired rejection callbacks, but it does not yet capture/replay every scene, CanvasItem, viewport and presentation operation; add end-to-end VisualServer fixtures before broadening CPU-raster skips.
+- [ ] Replace source-only coverage for deferred clear reconstruction with host behavior tests. PR #35 extracts the colour/depth clear into `xenos_fallback.h`, adds a compiled C++ fixture for valid and invalid snapshots, and checks rejection callback ordering in `tests/test_xenos_backend.py`. CI is pending; this does not yet prove complete scene/CanvasItem/Viewport replay or pixel parity.
 - [ ] Make command-list overflow, malformed primitives and missing resources reject deterministically without partial submission.
 - [ ] Add tests for late unsupported CanvasItems, transparent objects after opaque meshes, nested viewports, repeated clears, overflow and zero-draw frames.
 - [ ] Add a host model proving that no frame is presented by GPU unless every present-affecting operation was accepted.

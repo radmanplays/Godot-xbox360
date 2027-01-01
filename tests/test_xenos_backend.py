@@ -474,6 +474,35 @@ class XenosBackendTests(unittest.TestCase):
         ):
             self.assertIn(token, plan)
 
+    def test_deferred_cpu_clear_fallback_is_host_tested_and_ordered(self):
+        with tempfile.TemporaryDirectory() as temp:
+            executable = Path(temp) / "xenos_fallback"
+            subprocess.check_call([
+                "c++", "-std=c++11", "-Wall", "-Wextra", "-Werror",
+                "-I", str(PORT),
+                str(ROOT / "tests/test_xenos_fallback.cpp"),
+                "-o", str(executable),
+            ])
+            subprocess.check_call([str(executable)])
+
+        source = (PORT / "rasterizer_xbox360.cpp").read_text(encoding="utf-8")
+        apply_clear = source[source.index("void RasterizerXbox360::apply_deferred_cpu_clear"):
+                             source.index("void RasterizerXbox360::on_gpu_frame_rejected")]
+        self.assertIn("xbox360_apply_deferred_cpu_clear(", apply_clear)
+        self.assertLess(apply_clear.index("xbox360_apply_deferred_cpu_clear("),
+                        apply_clear.index("deferred_cpu_clear_pending = false;"))
+
+        callback = source[source.index("void RasterizerXbox360::on_gpu_frame_rejected"):
+                          source.index("void RasterizerXbox360::configure_current_render_target")]
+        restore = callback.index("apply_deferred_cpu_clear()")
+        replay = callback.index("scene_xbox360.flush_deferred()")
+        publish = callback.index("render_target_update_texture")
+        copy_back = callback.index("memcpy(self->framebuffer, target->pixels")
+        self.assertLess(restore, replay)
+        self.assertLess(replay, publish)
+        self.assertLess(publish, copy_back)
+        self.assertIn("self->gpu_screen_blit_deferred = false;", callback)
+
     def test_fallback_keeps_background_colour_and_clears_empty_frames(self):
         source = (Path(__file__).resolve().parent.parent /
                   "godot-port/platform/xbox360/rasterizer_xbox360.cpp").read_text(encoding="utf-8")
