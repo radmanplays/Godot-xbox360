@@ -247,7 +247,7 @@ Continue this stage alongside later integration only after the active engine-ser
 
 ### Subtasks: gaps found in the December 2026 review
 
-- [ ] Replace source-string assertions (`assertIn` over `.cpp` text) with behaviour tests where the code can be moved into a host-buildable helper.
+- [ ] Replace source-string assertions (`assertIn` over `.cpp` text) with behaviour tests where the code can be moved into a host-buildable helper. IN PROGRESS: PR #35 moves deferred CPU clear reconstruction into `xenos_fallback.h`, adds a compiled C++ behavior fixture, and checks the rejection callback order; CI is pending and the wider fallback path remains source-checked.
 - [ ] Wire or delete the helpers no renderer path calls (fog ramps, shadow depth/PCF, normal-map decode and frame interpolation, LOD selector, canvas batch key). Godot 3.5.3 has no fog ramp, so those two are delete candidates.
 - [ ] Split `rasterizer_xbox360.cpp` and `rendering_features.h` by subsystem.
 - [ ] Verify XEX and manifest agreement in the PowerPC workflow (title fields, size, SHA-256) with `scripts/xex_metadata.py`, so the artifact audit does not depend on a manual download.
