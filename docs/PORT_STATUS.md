@@ -163,6 +163,10 @@ The Godot mbedTLS module is enabled in the platform detector. Its entropy source
 - Export a real project with real templates and run it on a console; the CI smoke test uses synthetic XEX templates.
 - Build debug/release templates with the pinned local toolchain, validate resulting XEX metadata on target, and publish the versioned bundle with checksums.
 
+## Deferred Xenos fallback validation — PR #35
+
+The production rasterizer now uses `xenos_fallback.h` to restore a deferred CPU colour/depth clear when an eligible Xenos frame is rejected. `tests/test_xenos_fallback.cpp` exercises valid restoration and null/zero-length rejection without partial writes; `tests/test_xenos_backend.py` compiles/runs that fixture and checks the wired rejection callback order (clear restore, deferred triangle replay, render-target publication, then framebuffer copy). PR #35 CI is pending. This is a narrow host-testable component, not proof of complete CanvasItem/Viewport fallback, visual parity, or a fix for issue #34. Physical-console validation remains outstanding.
+
 ## Validation performed here
 
 - Host-suite entry point: `bash scripts/run_host_tests.sh`; this suite passed locally in the current session, including XEX metadata, release tooling, OS/TLS helpers, rendering reference and benchmark smoke tests.
